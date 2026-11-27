@@ -15,6 +15,8 @@ EXTRA = {
     "minimise": "M5 12h14",
     "maximise": "M6 6h12v12H6z",
     "external": "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+    "chevron-down": "M6 9l6 6 6-6",
+    "check": "M5 12.5l4.5 4.5L19 7.5",
     "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M12 11v6 M12 7.5v.01",
     # The Board view (DESIGN.md § Components).
     "chipset": "M6 6h12v12H6z M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M8.5 8.5l2.4 2.4 M15.5 8.5l-2.4 2.4 M8.5 15.5l2.4-2.4 M15.5 15.5l-2.4-2.4 M9 3v3 M12 3v3 M15 3v3 M9 18v3 M12 18v3 M15 18v3",

@@ -205,6 +205,8 @@ pub struct Main {
     theme_pref: Option<Mode>,
     engine: usize,
     engines_open: bool,
+    /// The filter dropdown is open.
+    filter_open: bool,
     scanning: bool,
     last_scan: Option<(u8, u8)>,
     changes: Option<usize>,
@@ -331,6 +333,7 @@ impl Main {
             },
             engine: 0,
             engines_open: false,
+            filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
             scanning: true,
             last_scan: None,
             changes: None,
@@ -834,6 +837,11 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if this.filter_open {
+                    this.filter_open = false;
+                    cx.notify();
+                    return;
+                }
                 if this.about_open {
                     this.about_open = false;
                     cx.notify();
@@ -1587,67 +1595,202 @@ impl Main {
 
     /// The filter chips: connection, then state, then Clear when any is on.
     fn chips(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let chip = |f: Filter, cx: &mut Context<Self>| {
-            let on = self.filters.contains(&f);
+        let n = self.filters.len();
+        let on = n > 0;
+        let button = div()
+            .id("filter-button")
+            .flex_none()
+            .h(px(28.0))
+            .px(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .border_1()
+            .border_color(if on || self.filter_open {
+                t.accent
+            } else {
+                t.line
+            })
+            .when(on, |e| e.bg(t.sel_bg))
+            .when(!on, |e| e.bg(t.raised).hover(|e| e.bg(t.row_hover)))
+            .text_size(px(12.0))
+            .text_color(if on { t.text } else { t.muted })
+            .tooltip(tip(t, "Show only some connections or states"))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.filter_open = !this.filter_open;
+                cx.notify();
+            }))
+            .child(ico("filter", 13.0, if on { t.accent } else { t.faint }))
+            .child("Filter")
+            .when(on, |e| {
+                e.child(
+                    div()
+                        .px(px(5.0))
+                        .rounded_full()
+                        .bg(t.accent)
+                        .text_color(t.bg)
+                        .font_family(MONO)
+                        .text_size(px(10.5))
+                        .child(n.to_string()),
+                )
+            })
+            .child(ico("chevron-down", 11.0, t.faint));
+
+        // The menu: connection filters widen each other, state filters narrow.
+        let row = |f: Filter, cx: &mut Context<Self>| {
+            let checked = self.filters.contains(&f);
             div()
-                .id(SharedString::from(format!("chip-{}", f.label())))
-                .flex_none()
-                .h(px(26.0))
-                .px(px(9.0))
+                .id(SharedString::from(format!("filter-{}", f.label())))
+                .h(px(30.0))
+                .px(px(8.0))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .rounded_full()
+                .gap(px(8.0))
+                .rounded(px(6.0))
                 .cursor_pointer()
-                .border_1()
-                .border_color(if on { t.accent } else { t.line })
-                .when(on, |e| e.bg(t.sel_bg).text_color(t.text))
-                .when(!on, |e| {
-                    e.text_color(t.muted)
-                        .hover(|e| e.bg(t.row_hover).border_color(t.hover_ring))
-                })
-                .text_size(px(12.0))
-                .tooltip(tip(t, f.tip()))
+                .hover(|e| e.bg(t.row_hover))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)))
-                .child(ico(f.icon(), 12.0, if on { t.accent } else { t.faint }))
-                .child(f.label())
+                .child(
+                    div()
+                        .size(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.0))
+                        .border_1()
+                        .border_color(if checked { t.accent } else { t.line })
+                        .when(checked, |e| e.bg(t.accent))
+                        .when(checked, |e| e.child(ico("check", 12.0, t.bg))),
+                )
+                .child(ico(
+                    f.icon(),
+                    14.0,
+                    if checked { t.accent } else { t.muted },
+                ))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(78.0))
+                        .text_color(t.text)
+                        .child(f.label()),
+                )
+                .child(
+                    line_w(f.tip(), 200.0)
+                        .text_size(px(11.0))
+                        .text_color(t.faint),
+                )
         };
-        let mut row = div()
-            .flex_1()
-            .min_w_0()
+        let heading = |text: &'static str| {
+            div()
+                .px(px(8.0))
+                .pt(px(6.0))
+                .pb(px(2.0))
+                .text_size(px(11.0))
+                .text_color(t.faint)
+                .child(text)
+        };
+        let mut menu = div()
+            .id("filter-menu")
+            .occlude()
+            .mt(px(4.0))
+            .w(px(360.0))
+            .p(px(4.0))
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0));
+            .flex_col()
+            .rounded(px(10.0))
+            .bg(t.raised)
+            .shadow(t.float())
+            .text_size(px(12.0))
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.filter_open = false;
+                cx.notify();
+            }))
+            .child(heading("Connection: show any of these"));
         for f in Filter::CONNECTION {
-            row = row.child(chip(f, cx));
+            menu = menu.child(row(f, cx));
         }
-        row = row.child(div().w(px(1.0)).h(px(18.0)).mx(px(2.0)).bg(t.line));
+        menu = menu
+            .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
+            .child(heading("State: only devices that are"));
         for f in Filter::STATE {
-            row = row.child(chip(f, cx));
+            menu = menu.child(row(f, cx));
         }
-        if !self.filters.is_empty() {
-            row = row.child(
+        menu = menu
+            .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
+            .child(
                 div()
-                    .id("chip-clear")
-                    .flex_none()
-                    .h(px(26.0))
+                    .id("filter-clear")
+                    .h(px(28.0))
                     .px(px(8.0))
                     .flex()
                     .items_center()
-                    .rounded_full()
+                    .rounded(px(6.0))
                     .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(t.accent)
-                    .hover(|e| e.bg(t.row_hover))
+                    .text_color(if on { t.accent } else { t.faint })
+                    .when(on, |e| e.hover(|e| e.bg(t.row_hover)))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.filters.clear();
                         cx.notify();
                     }))
-                    .child("Clear"),
+                    .child("Clear filters"),
+            );
+
+        // The filters that are on, each with a remove button.
+        let mut active = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .overflow_hidden();
+        for f in self.filters.iter().copied() {
+            active = active.child(
+                div()
+                    .id(SharedString::from(format!("active-{}", f.label())))
+                    .flex_none()
+                    .h(px(24.0))
+                    .pl(px(8.0))
+                    .pr(px(4.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded_full()
+                    .bg(t.sel_bg)
+                    .text_size(px(11.5))
+                    .child(ico(f.icon(), 11.0, t.accent))
+                    .child(f.label())
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("active-x-{}", f.label())))
+                            .size(px(16.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .hover(|e| e.bg(t.row_hover))
+                            .tooltip(tip(t, format!("Remove the {} filter", f.label())))
+                            .on_click(
+                                cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)),
+                            )
+                            .child(ico("close", 9.0, t.muted)),
+                    ),
             );
         }
-        row.into_any_element()
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().flex_none().child(button).when(self.filter_open, |e| {
+                e.child(gpui::deferred(gpui::anchored().child(menu)).with_priority(1))
+            }))
+            .child(active)
+            .into_any_element()
     }
 
     fn card(

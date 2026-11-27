@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Changed
+- The filter chips are now a Filter dropdown with checkboxes, grouped by connection and state; filters that are on show as removable pills.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
