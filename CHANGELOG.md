@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to Plugged. Dates are UTC.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-27
+
+The first build, for Windows 10 and 11 (x64).
+
+### Added
+- Every device on the computer, grouped into physical devices and by connection: memory, USB, PCIe, storage, Bluetooth, displays, audio and network. Software and virtual devices are hidden.
+- Running speed next to what each device can do: USB (1.5 Mbps to 10 Gbps), PCIe generation and lane width, memory MT/s and clock.
+- Memory: each RAM module with size, DDR type, slot, channel, maker and part number; slots used and peak bandwidth.
+- A KPI strip (devices, links at full speed, slow links, dropouts, driver problems) and an Issues tab with what to try.
+- Slow links and narrow PCIe slots, missing drivers and Windows problem codes (naming the part of the device that has the problem), and drive dropouts.
+- Port cards and a table view, a detail panel per device, polling rate for mice and keyboards, battery and connection state for Bluetooth devices.
+- Search online for the selected device by model and hardware ID (Google, DuckDuckGo, Bing or a hardware-ID site), Copy ID, and Open Device Manager.
+- Scan for hardware changes (F5) and live updates when something is plugged in or removed.
+- Dark and light themes that follow Windows, with a toggle.
+- The `plugged` command: `plugged list`, `ports`, `issues` and `report --md/--json/--csv`.
+
+### Safety
+- Plugged only reads. It never changes drivers, devices or settings, and never asks for administrator rights.

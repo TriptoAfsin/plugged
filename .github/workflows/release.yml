@@ -1,0 +1,104 @@
+name: Release
+
+# A v* tag builds the Windows downloads and publishes the release (modelled
+# on Kitab's). Run it by hand to build the downloads as workflow artifacts
+# only, without touching releases. macOS and Linux join in milestone M3.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev" >> "$GITHUB_OUTPUT"
+          fi
+      # The C runtime linked in: no Visual C++ Redistributable needed.
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p plugged -p plugged-cli
+      - name: Stage
+        shell: pwsh
+        run: |
+          $d = "dist\Plugged"
+          New-Item -ItemType Directory -Force "$d\bin" | Out-Null
+          Copy-Item target\release\plugged.exe $d
+          Copy-Item target\release\plugged-cli.exe "$d\bin\plugged.exe"
+          Copy-Item README.md $d
+          Copy-Item CHANGELOG.md $d
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\Plugged\* -DestinationPath "dist\Plugged_${{ steps.v.outputs.version }}_x64_portable.zip"
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\..\dist\Plugged" packaging\windows\plugged.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum -- *.zip *_setup.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Artifacts (manual run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugged-windows
+          path: |
+            dist/*.zip
+            dist/*_setup.exe
+            dist/SHA256SUMS.txt
+      - name: Publish the release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          V="${TAG#v}"
+          NOTES=$(sed -n "/## \[$V\]/,/## \[/p" CHANGELOG.md | sed '$d' | tail -n +2)
+          [ -z "$NOTES" ] && NOTES="See CHANGELOG.md for details."
+          {
+            echo "$NOTES"
+            echo
+            echo "## Downloads"
+            echo "| File | What it is |"
+            echo "|---|---|"
+            echo "| \`Plugged_${V}_x64_setup.exe\` | Installs for your account, with no administrator prompt. Start menu shortcut; optional desktop icon and \`plugged\` command. |"
+            echo "| \`Plugged_${V}_x64_portable.zip\` | Unzip anywhere and run \`plugged.exe\`. The command is \`bin\\\\plugged.exe\`. |"
+            echo
+            echo "Windows 10 (1809) or later, x64. Windows on Arm runs the x64 build through emulation. macOS and Linux are coming."
+            echo
+            echo "## Unsigned build"
+            echo "This download isn't code-signed yet. If SmartScreen says \"Windows protected your PC\", choose **More info**, then **Run anyway**. Check the download against the SHA-256 checksums below."
+            echo
+            echo "## SHA-256 checksums"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > body.md
+          gh release create "$TAG" dist/*_setup.exe dist/*.zip dist/SHA256SUMS.txt \
+            --title "Plugged $V" --notes-file body.md --latest
