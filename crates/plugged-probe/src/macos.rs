@@ -444,7 +444,11 @@ pub fn snapshot() -> Snapshot {
         let product = dev
             .as_ref()
             .and_then(|d| dict_string(d, "Product Name"))
-            .unwrap_or_else(|| "Drive".into());
+            .unwrap_or_else(|| match interconnect.as_str() {
+                "Apple Fabric" | "PCI-Express" => "Built-in drive".into(),
+                "" => "Drive".into(),
+                other => format!("{other} drive"),
+            });
         let name = tidy(&product);
         let external = proto
             .as_ref()
@@ -632,7 +636,9 @@ fn read_memory() -> Memory {
                     rated_mts: mts,
                     configured_mts: mts,
                     manufacturer: crate::smbios::maker(
-                        &s(m, "dimm_manufacturer").unwrap_or_default(),
+                        &s(m, "dimm_manufacturer")
+                            .filter(|x| !x.eq_ignore_ascii_case("unknown"))
+                            .unwrap_or_default(),
                         &p,
                     ),
                     part: p,
@@ -649,7 +655,9 @@ fn read_memory() -> Memory {
                 kind: kind(&s(top, "dimm_type").unwrap_or_default()),
                 rated_mts: 0,
                 configured_mts: 0,
-                manufacturer: s(top, "dimm_manufacturer").unwrap_or_default(),
+                manufacturer: s(top, "dimm_manufacturer")
+                    .filter(|x| !x.eq_ignore_ascii_case("unknown"))
+                    .unwrap_or_default(),
                 part: String::new(),
                 form: "",
             });
