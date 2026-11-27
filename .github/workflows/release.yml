@@ -51,7 +51,17 @@ jobs:
           **Device reading works on Windows today.** The macOS and Linux builds open and show a notice until their device probes land.
 
           ## Unsigned builds
-          These downloads aren't code-signed yet. On Windows, SmartScreen may say "Windows protected your PC": choose More info, then Run anyway. On macOS, if the first launch says Plugged is damaged or can't be verified, run \`xattr -cr /Applications/Plugged.app\` in Terminal once (the Homebrew cask does this for you). Check any download against the SHA-256 checksums at the end of these notes.
+          These downloads aren't code-signed yet. Check any download against the SHA-256 checksums at the end of these notes.
+
+          **Windows:** if SmartScreen says "Windows protected your PC", choose More info, then Run anyway.
+
+          **macOS:** if the first launch says Plugged "is damaged" or "cannot be verified", it isn't damaged: macOS says this about any app that isn't notarised. After dragging Plugged to Applications, run this once in Terminal:
+
+          \`\`\`
+          xattr -cr /Applications/Plugged.app
+          \`\`\`
+
+          Or on macOS 15 and later, try to open it once, then click Open Anyway in System Settings › Privacy & Security. The Homebrew cask (\`brew install --cask triptoafsin/tap/plugged\`) clears the flag for you.
           EOF
           ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
             -f tag_name="$TAG" -f name="Plugged $VERSION" \

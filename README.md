@@ -79,10 +79,37 @@ Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/rele
 | System | Download |
 |---|---|
 | Windows 10/11 | `Plugged_<v>_x64_setup.exe` (installs for your account, no admin prompt) or the portable `.zip` |
-| macOS 13+ | `Plugged_<v>_aarch64.dmg` (Apple silicon) or `_x86_64.dmg` (Intel), or `brew install --cask triptoafsin/tap/plugged` |
-| Linux | `.deb`, `.rpm`, `.AppImage`, `.flatpak` or `.tar.gz` (x86_64; aarch64 except the Flatpak) |
+| macOS 13+ | `Plugged_<v>_aarch64.dmg` (Apple silicon) or `Plugged_<v>_x86_64.dmg` (Intel) |
+| Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage`, `.flatpak` or `.tar.gz` (x86_64; aarch64 except the Flatpak) |
 
-Device reading works on **Windows** today; the macOS and Linux probes are next, and until then those builds open with a notice. The builds aren't code-signed yet: on Windows choose More info › Run anyway; on macOS run `xattr -cr /Applications/Plugged.app` once (the Homebrew cask does it for you).
+Or with Homebrew on macOS:
+
+```bash
+brew install --cask triptoafsin/tap/plugged
+```
+
+The cask clears macOS's quarantine flag after installing (see below), so Plugged opens straight away.
+
+Device reading works on **Windows** today. The macOS and Linux probes are next; until then those builds open with a notice.
+
+**Unsigned builds.** The downloads aren't code-signed yet. Every release lists the SHA-256 checksum of each file.
+
+On Windows, SmartScreen may say "Windows protected your PC": choose More info, then Run anyway.
+
+On macOS, the first launch may say Plugged "is damaged and can't be opened" or "cannot be verified". It isn't damaged: macOS says this about any app that isn't signed and notarised. After dragging Plugged to Applications, either:
+
+- run this once in Terminal, then open Plugged as usual:
+
+  ```bash
+  xattr -cr /Applications/Plugged.app
+  ```
+
+- or, on macOS 15 (Sequoia) and later: try to open Plugged once, then go to System Settings › Privacy & Security, scroll to Security and click Open Anyway.
+- or, on macOS 14 and earlier: right-click Plugged in Applications and choose Open, then Open again.
+
+**Flatpak.** Install the bundle with `flatpak install --user Plugged_*_x86_64.flatpak`; Flatpak fetches the Freedesktop runtime from [Flathub](https://flathub.org/setup).
+
+**AppImage.** `chmod +x Plugged_*.AppImage` and run it. The `.tar.gz` installs for your user with `./install.sh` (and `./install.sh --remove` takes it away).
 
 ## Privacy
 
