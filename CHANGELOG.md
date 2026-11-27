@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-27
+
 ### Added
 - Board view (Ctrl+3): which devices get PCIe lanes from the CPU and which share the chipset's link, the board's PCIe and M.2 slots, and where each device is plugged in (back panel, front panel, on the board), with an optional drawing of the board. Slow slots are marked and their tooltips explain why.
 - Tell Plugged where a device is plugged in (Back / Front / Board) from the detail panel; it's remembered per port.

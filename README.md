@@ -16,11 +16,11 @@
 A small, fast, native hardware inspector for Windows, macOS and Linux, written in Rust with GPUI.</p>
 
 <p align="center">
-  <img src="docs/screenshots/main-dark-cards.png" width="900" alt="Plugged main window in the dark theme: KPI tiles, port cards and the detail panel for a USB SSD running at half speed">
+  <img src="docs/screenshots/main-dark-cards.png" width="900" alt="Plugged main window in the dark theme: KPI tiles, filter chips, port cards with lane bars, and the detail panel for a sound card with a Windows problem code">
 </p>
 
 > [!NOTE]
-> **Early days.** Device reading works on Windows, macOS and Linux; Windows has the most detail so far. The screenshots are mockups with sample data. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
+> **Early days.** Device reading works on Windows, macOS and Linux; Windows has the most detail so far. The screenshots are of the real app on a Windows desktop; the tray popover below is still a mockup. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
 
 ## Why
 
@@ -36,12 +36,13 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Bottlenecks explained**: which part limits the speed (port, hub, slot or device) and which free port would do better.
 - **Search online** for any device, by model and hardware ID (never your drive labels or serials), on Google, DuckDuckGo, Bing or a hardware-ID site.
 - **Scan for hardware changes** (F5), plus live updates whenever something is plugged in or removed.
-- **Tray popover** with issues and recently connected devices.
+- **Board view**: which devices get PCIe lanes from the CPU and which share the chipset's link, the board's PCIe and M.2 slots, and whether each device is on the back panel, the front panel or the board itself, with an optional drawing of the board.
+- **Tray popover** with issues and recently connected devices (planned).
 
 <table>
   <tr>
     <td><img src="docs/screenshots/main-light-cards.png" alt="Main window, light theme, cards view"></td>
-    <td><img src="docs/screenshots/main-dark-table.png" alt="Main window, dark theme, table view with an NVMe drive in a slow slot selected"></td>
+    <td><img src="docs/screenshots/main-dark-table.png" alt="Main window, dark theme, table view: running speed against rated speed for every device"></td>
   </tr>
   <tr>
     <td align="center">Cards, light</td>
@@ -49,13 +50,29 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
   </tr>
   <tr>
     <td><img src="docs/screenshots/main-light-table.png" alt="Main window, light theme, table view"></td>
-    <td><img src="docs/screenshots/main-dark-issues.png" alt="Main window, dark theme, Issues tab listing a drive dropout, a missing driver and two slow links"></td>
+    <td><img src="docs/screenshots/main-dark-issues.png" alt="Main window, dark theme, Issues tab listing a problem code and four NVMe drives and a Wi-Fi card on narrow PCIe links"></td>
   </tr>
   <tr>
     <td align="center">Table, light</td>
     <td align="center">Issues, dark</td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/board-dark-lanes.png" alt="Board view, dark theme, lane map: the CPU's lanes to the graphics card and two NVMe drives, and six devices sharing the chipset's PCIe 4.0 x4 link"></td>
+    <td><img src="docs/screenshots/board-dark-placement.png" alt="Board view, dark theme, placement: devices on the back panel, the front panel and on the board"></td>
+  </tr>
+  <tr>
+    <td align="center">Board: lane map</td>
+    <td align="center">Board: placement</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/board-light-drawing.png" alt="Board view, light theme, drawing of the board with the back panel, CPU, memory, PCIe and M.2 slots, SATA and the chipset"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Board: drawing, light</td>
+  </tr>
 </table>
+
+<p align="center"><i>Planned tray popover (mockup):</i></p>
 
 <p align="center">
   <img src="docs/screenshots/tray-dark.png" width="360" alt="Tray popover, dark theme">

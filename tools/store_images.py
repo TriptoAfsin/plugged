@@ -88,7 +88,11 @@ SCREENS = [
      "Slow links, narrow PCIe slots, missing drivers and drive dropouts, with what to try."),
     ("03-table.png", "main-dark-table.png", "Running at, against capable of.",
      "The table view lines up every device's running speed beside its rated speed."),
-    ("04-light.png", "main-light-cards.png", "Light or dark.",
+    ("04-board.png", "board-dark-lanes.png", "CPU lanes or chipset lanes.",
+     "See which devices share the chipset's one link to the CPU, and which slots run narrow."),
+    ("05-placement.png", "board-dark-placement.png", "Back, front or on the board.",
+     "Where each device is plugged in, and the slot or port it uses."),
+    ("06-light.png", "main-light-cards.png", "Light or dark.",
      "Dark and light themes that follow Windows, with a toggle."),
 ]
 

@@ -96,14 +96,16 @@ Free and open source (AGPL 3.0)
 
 ## Screenshots (Desktop, upload in this order)
 
-Make them first: see [README.md](README.md) (the captures in `docs/screenshots` are mockups and can't be used). Upload from `screenshots/`. Each one's caption (max 200) goes in the box under it.
+Upload from `screenshots/` (made from the real captures in `docs/screenshots` on 2026-11-27). Each one's caption (max 200) goes in the box under it.
 
 | File | Caption |
 |---|---|
 | `01-cards.png` | `Every device next to the link it really uses, with a bar for each link` |
 | `02-issues.png` | `Slow links, narrow PCIe slots, missing drivers and drive dropouts, with what to try` |
 | `03-table.png` | `The table view: running speed beside rated speed for every device` |
-| `04-light.png` | `Dark and light themes that follow Windows` |
+| `04-board.png` | `Board view: which devices get lanes from the CPU and which share the chipset's link` |
+| `05-placement.png` | `Where each device is plugged in: back panel, front panel or on the board` |
+| `06-light.png` | `Dark and light themes that follow Windows` |
 
 `tools/store_images.py --screenshots` writes them at 2560×1440 PNG. The Store accepts 1366×768 up to 3840×2160, and up to 10 screenshots. A shot of the memory modules would be a good addition.
 
