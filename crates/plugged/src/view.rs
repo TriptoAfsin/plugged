@@ -31,6 +31,110 @@ actions!(
     ]
 );
 
+/// The filter chips beside the find box. Connection chips widen each other
+/// (USB or SATA); state chips narrow the result (and slow).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Filter {
+    Usb,
+    UsbC,
+    Pcie,
+    Nvme,
+    Sata,
+    Bluetooth,
+    Display,
+    Memory,
+    Slow,
+    Problems,
+}
+
+impl Filter {
+    const CONNECTION: [Filter; 8] = [
+        Filter::Usb,
+        Filter::UsbC,
+        Filter::Pcie,
+        Filter::Nvme,
+        Filter::Sata,
+        Filter::Bluetooth,
+        Filter::Display,
+        Filter::Memory,
+    ];
+    const STATE: [Filter; 2] = [Filter::Slow, Filter::Problems];
+
+    fn label(self) -> &'static str {
+        match self {
+            Filter::Usb => "USB",
+            Filter::UsbC => "USB-C",
+            Filter::Pcie => "PCIe",
+            Filter::Nvme => "NVMe",
+            Filter::Sata => "SATA",
+            Filter::Bluetooth => "Bluetooth",
+            Filter::Display => "Display",
+            Filter::Memory => "Memory",
+            Filter::Slow => "Slow",
+            Filter::Problems => "Problems",
+        }
+    }
+
+    fn tip(self) -> &'static str {
+        match self {
+            Filter::Usb => "Devices on USB",
+            Filter::UsbC => "Devices plugged into a USB-C port",
+            Filter::Pcie => "PCIe devices and slots: graphics cards, NVMe drives, network cards",
+            Filter::Nvme => "NVMe drives",
+            Filter::Sata => "SATA drives",
+            Filter::Bluetooth => "Bluetooth devices and radios",
+            Filter::Display => "Monitors and graphics",
+            Filter::Memory => "RAM modules",
+            Filter::Slow => "Only links running slower than the device can go",
+            Filter::Problems => "Only devices with a missing driver, a problem code or a dropout",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Filter::Usb => "usb",
+            Filter::UsbC => "usbc",
+            Filter::Pcie => "pcie",
+            Filter::Nvme => "nvme",
+            Filter::Sata => "sata",
+            Filter::Bluetooth => "bluetooth",
+            Filter::Display => "monitor",
+            Filter::Memory => "ram",
+            Filter::Slow => "bolt",
+            Filter::Problems => "warn",
+        }
+    }
+
+    fn test(self, d: &Device, snap: &Snapshot, issues: &[Issue]) -> bool {
+        let port = d.port.as_deref().and_then(|p| snap.port(p));
+        match self {
+            Filter::Usb => d.bus == Bus::Usb,
+            Filter::UsbC => port.is_some_and(|p| p.kind == plugged_core::PortKind::UsbC),
+            Filter::Pcie => {
+                d.bus == Bus::Pcie
+                    || matches!(d.running, Some(plugged_core::Speed::Pcie { .. }))
+                    || port.is_some_and(|p| p.kind == plugged_core::PortKind::PcieSlot)
+            }
+            Filter::Nvme => d.bus_label.contains("NVMe"),
+            Filter::Sata => d.bus_label.contains("SATA"),
+            Filter::Bluetooth => d.bus == Bus::Bluetooth,
+            Filter::Display => matches!(
+                d.kind,
+                plugged_core::Kind::Monitor | plugged_core::Kind::Graphics
+            ),
+            Filter::Memory => d.bus == Bus::Memory,
+            Filter::Slow => d.is_slow(),
+            Filter::Problems => {
+                !d.has_driver
+                    || d.problem != 0
+                    || issues
+                        .iter()
+                        .any(|i| i.device == d.id && i.kind != plugged_core::IssueKind::Speed)
+            }
+        }
+    }
+}
+
 const MONO: &str = "Consolas";
 const PANEL_W: f32 = 290.0;
 
@@ -71,6 +175,8 @@ pub struct Main {
     focus: FocusHandle,
     /// The find box: its text and focus (Ctrl+F).
     find: String,
+    /// The filter chips that are on.
+    filters: Vec<Filter>,
     find_focus: FocusHandle,
     _watch: Option<plugged_probe::Watcher>,
     _appearance: Subscription,
@@ -179,6 +285,17 @@ impl Main {
             focus: cx.focus_handle(),
             // PLUGGED_FIND: start with this in the find box (screenshots, testing).
             find: std::env::var("PLUGGED_FIND").unwrap_or_default(),
+            // PLUGGED_FILTER=Usb,Slow: start with chips on (screenshots, testing).
+            filters: std::env::var("PLUGGED_FILTER")
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|n| {
+                    Filter::CONNECTION
+                        .into_iter()
+                        .chain(Filter::STATE)
+                        .find(|f| f.label().eq_ignore_ascii_case(n.trim()))
+                })
+                .collect(),
             find_focus: cx.focus_handle(),
             _watch: watch,
             _appearance: appearance,
@@ -354,15 +471,78 @@ fn tip(
 /// A truncating line `w` pixels wide. GPUI's text element keeps the size of
 /// its first measurement, so text only ends in "…" when its width is known
 /// in pixels up front: callers work it out from the window size.
-fn line_w(text: impl Into<SharedString>, w: f32) -> gpui::Div {
+fn line_w(text: impl Into<SharedString>, w: f32) -> gpui::Stateful<gpui::Div> {
+    let text: SharedString = text.into();
     let w = w.max(8.0);
-    div().w(px(w)).flex_none().overflow_hidden().child(
-        div()
-            .w(px(w))
-            .whitespace_nowrap()
-            .truncate()
-            .child(text.into()),
-    )
+    let id = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut h);
+        (w as u32).hash(&mut h);
+        h.finish()
+    };
+    let el = div()
+        .id(SharedString::from(format!("line-{id:x}")))
+        .w(px(w))
+        .flex_none()
+        .overflow_hidden()
+        .child(
+            div()
+                .w(px(w))
+                .whitespace_nowrap()
+                .truncate()
+                .child(text.clone()),
+        );
+    // Text that may not fit shows in full on hover (estimated generously:
+    // a tooltip on text that just fits does no harm).
+    match TIP_THEME.with(|c| c.borrow().clone()) {
+        Some(t) if text_w(&text, 13.0, false) > w => el.tooltip(tip(&t, text)),
+        _ => el,
+    }
+}
+
+thread_local! {
+    /// The theme of the frame being drawn, for tooltips made deep in helpers.
+    static TIP_THEME: std::cell::RefCell<Option<Theme>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A small battery gauge: a bar and the percentage.
+fn battery(t: &Theme, pct: u8, dim: bool, w: f32) -> gpui::Div {
+    let fg = if dim {
+        t.faint
+    } else if pct <= 15 {
+        t.bad
+    } else if pct <= 30 {
+        t.warn
+    } else {
+        t.ok
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(
+            div()
+                .w(px(w))
+                .h(px(6.0))
+                .rounded(px(3.0))
+                .bg(t.lane_off)
+                .child(
+                    div()
+                        .h_full()
+                        .w(gpui::relative(f32::from(pct.min(100)) / 100.0))
+                        .rounded(px(3.0))
+                        .bg(fg),
+                ),
+        )
+        .child(
+            div()
+                .font_family(MONO)
+                .text_size(px(11.0))
+                .text_color(if dim { t.faint } else { t.text })
+                .child(format!("{pct} %")),
+        )
 }
 
 /// Rough width of `text` at `size` px (Segoe UI or Consolas), for sizing
@@ -465,6 +645,7 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme(window);
+        TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
         self.list_w = f32::from(window.viewport_size().width) - PANEL_W;
         let body: AnyElement = match &self.snap {
             None => div()
@@ -978,7 +1159,7 @@ impl Main {
         };
         // The find box narrows what's shown (cards, table, issues).
         let filtered;
-        let snap = if self.find.trim().is_empty() {
+        let snap = if !self.narrowed() {
             full
         } else {
             filtered = Snapshot {
@@ -1009,7 +1190,7 @@ impl Main {
                 1
             };
             let mut cards = state::cards(snap, self.tab);
-            if self.find.trim().is_empty() && matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
+            if !self.narrowed() && matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
                 let free = state::free_ports(snap);
                 if !free.is_empty() {
                     cards.push(Card {
@@ -1044,11 +1225,15 @@ impl Main {
             }
             grid.into_any_element()
         };
-        let inner: AnyElement = if shown == 0 && !self.find.trim().is_empty() {
+        let inner: AnyElement = if shown == 0 && self.narrowed() {
             div()
                 .p(px(24.0))
                 .text_color(t.faint)
-                .child(format!("Nothing matches “{}”.", self.find.trim()))
+                .child(if self.find.trim().is_empty() {
+                    "Nothing matches these filters.".to_string()
+                } else {
+                    format!("Nothing matches “{}”.", self.find.trim())
+                })
                 .into_any_element()
         } else {
             inner
@@ -1103,10 +1288,40 @@ impl Main {
             hay.push_str(i.kind.label());
         }
         let hay = hay.to_lowercase();
-        self.find
+        let words = self
+            .find
             .to_lowercase()
             .split_whitespace()
-            .all(|w| hay.contains(w))
+            .all(|w| hay.contains(w));
+        let connection: Vec<Filter> = self
+            .filters
+            .iter()
+            .copied()
+            .filter(|f| Filter::CONNECTION.contains(f))
+            .collect();
+        let by_connection =
+            connection.is_empty() || connection.iter().any(|f| f.test(d, snap, &self.issues));
+        let by_state = self
+            .filters
+            .iter()
+            .filter(|f| Filter::STATE.contains(f))
+            .all(|f| f.test(d, snap, &self.issues));
+        words && by_connection && by_state
+    }
+
+    /// The find box or a chip narrows what's shown.
+    fn narrowed(&self) -> bool {
+        !self.find.trim().is_empty() || !self.filters.is_empty()
+    }
+
+    fn toggle(&mut self, f: Filter, cx: &mut Context<Self>) {
+        match self.filters.iter().position(|x| *x == f) {
+            Some(i) => {
+                self.filters.remove(i);
+            }
+            None => self.filters.push(f),
+        }
+        cx.notify();
     }
 
     /// The find box above the list (Ctrl+F; Esc clears it).
@@ -1153,7 +1368,8 @@ impl Main {
                 window.focus(&this.find_focus);
                 cx.notify();
             }))
-            .w(px(300.0))
+            .w(px(240.0))
+            .flex_none()
             .h(px(28.0))
             .px(px(9.0))
             .flex()
@@ -1214,14 +1430,84 @@ impl Main {
             .px(px(14.0))
             .pt(px(12.0))
             .child(field)
-            .child(div().text_size(px(11.5)).text_color(t.faint).child(
-                if self.find.trim().is_empty() {
-                    "Ctrl+F".to_string()
-                } else {
-                    format!("{shown} of {total}")
-                },
-            ))
+            .child(self.chips(t, cx))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(11.5))
+                    .text_color(t.faint)
+                    .child(if self.narrowed() {
+                        format!("{shown} of {total}")
+                    } else {
+                        "Ctrl+F".to_string()
+                    }),
+            )
             .into_any_element()
+    }
+
+    /// The filter chips: connection, then state, then Clear when any is on.
+    fn chips(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let chip = |f: Filter, cx: &mut Context<Self>| {
+            let on = self.filters.contains(&f);
+            div()
+                .id(SharedString::from(format!("chip-{}", f.label())))
+                .flex_none()
+                .h(px(26.0))
+                .px(px(9.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded_full()
+                .cursor_pointer()
+                .border_1()
+                .border_color(if on { t.accent } else { t.line })
+                .when(on, |e| e.bg(t.sel_bg).text_color(t.text))
+                .when(!on, |e| {
+                    e.text_color(t.muted)
+                        .hover(|e| e.bg(t.row_hover).border_color(t.hover_ring))
+                })
+                .text_size(px(12.0))
+                .tooltip(tip(t, f.tip()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)))
+                .child(ico(f.icon(), 12.0, if on { t.accent } else { t.faint }))
+                .child(f.label())
+        };
+        let mut row = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0));
+        for f in Filter::CONNECTION {
+            row = row.child(chip(f, cx));
+        }
+        row = row.child(div().w(px(1.0)).h(px(18.0)).mx(px(2.0)).bg(t.line));
+        for f in Filter::STATE {
+            row = row.child(chip(f, cx));
+        }
+        if !self.filters.is_empty() {
+            row = row.child(
+                div()
+                    .id("chip-clear")
+                    .flex_none()
+                    .h(px(26.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(px(12.0))
+                    .text_color(t.accent)
+                    .hover(|e| e.bg(t.row_hover))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.filters.clear();
+                        cx.notify();
+                    }))
+                    .child("Clear"),
+            );
+        }
+        row.into_any_element()
     }
 
     fn card(
@@ -1372,26 +1658,36 @@ impl Main {
                         15.0,
                         if on { t.accent } else { t.muted },
                     ))
-                    .child(
-                        line_w(
-                            d.name.clone(),
-                            inner - 31.0 - text_w(&state::speed_text(d), 11.0, true) - 8.0,
-                        )
-                        .flex_1()
-                        .text_color(if d.connected {
-                            t.text
-                        } else {
-                            t.faint
-                        }),
-                    )
-                    .child(
-                        div()
+                    .child({
+                        let right = match d.battery {
+                            Some(_) => {
+                                22.0 + 6.0
+                                    + text_w("100 %", 11.0, true)
+                                    + if d.connected { 0.0 } else { 34.0 }
+                            }
+                            None => text_w(&state::speed_text(d), 11.0, true),
+                        };
+                        line_w(d.name.clone(), inner - 31.0 - right - 8.0)
+                            .flex_1()
+                            .text_color(if d.connected { t.text } else { t.faint })
+                    })
+                    .child(match d.battery {
+                        Some(b) => div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(battery(t, b, !d.connected, 22.0))
+                            .when(!d.connected, |e| {
+                                e.child(div().text_size(px(11.0)).text_color(t.faint).child("off"))
+                            }),
+                        None => div()
                             .flex_none()
                             .font_family(MONO)
                             .text_size(px(11.0))
                             .text_color(if d.connected { speed_fg } else { t.faint })
                             .child(state::speed_text(d)),
-                    ),
+                    }),
             );
         }
         el.child(rows).into_any_element()
@@ -1535,7 +1831,7 @@ impl Main {
         let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
         let snap = self.snap.as_ref();
         for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
-            self.find.trim().is_empty()
+            !self.narrowed()
                 || snap
                     .and_then(|s| s.device(&issue.device).map(|d| self.matches(d, s)))
                     .unwrap_or(false)
@@ -1677,9 +1973,7 @@ impl Main {
         if let Some(hz) = d.polling_hz {
             facts.push(("Polling", format!("{hz} Hz"), true));
         }
-        if let Some(b) = d.battery {
-            facts.push(("Battery", format!("{b} %"), true));
-        }
+        // Battery has its own gauge below the facts.
         if let (Some(v), Some(pid)) = (d.vendor_id, d.product_id) {
             facts.push(("Vendor", format!("0x{v:04X} : 0x{pid:04X}"), true));
         }
@@ -1719,7 +2013,28 @@ impl Main {
                     .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
             );
         }
-        p = p.child(grid).child(div().h(px(1.0)).flex_none().bg(t.line));
+        p = p.child(grid);
+        if let Some(b) = d.battery {
+            p = p.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .text_size(px(12.0))
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_none()
+                            .text_color(t.faint)
+                            .child("Battery"),
+                    )
+                    .child(battery(t, b, !d.connected, 110.0))
+                    .when(!d.connected, |e| {
+                        e.child(div().text_color(t.faint).child("last known"))
+                    }),
+            );
+        }
+        p = p.child(div().h(px(1.0)).flex_none().bg(t.line));
 
         // Search online: split button, engine menu, what it searches for.
         let engine = ENGINES[self.engine];
