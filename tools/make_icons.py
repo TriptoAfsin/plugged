@@ -28,6 +28,7 @@ for name, d in sorted(paths.items()):
         'stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
         f'<path d="{d}"/></svg>\n',
         encoding="utf-8",
+        newline="\n",
     )
 
 rows = "\n".join(
@@ -38,5 +39,6 @@ Path("crates/plugged/src/icons_list.rs").write_text(
     f"pub const ICONS: &[(&str, &[u8])] = &[\n{rows}\n"
     '    ("brand/glyph.svg", include_bytes!("../../../assets/brand/plugged-glyph.svg")),\n];\n',
     encoding="utf-8",
+    newline="\n",
 )
 print(f"{len(paths)} icons")
