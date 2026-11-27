@@ -1,0 +1,93 @@
+<p align="center">
+  <img src="assets/brand/png/plugged-256.png" width="128" height="128" alt="Plugged app icon">
+</p>
+
+<h1 align="center">Plugged</h1>
+
+<p align="center"><b>See what's plugged into your computer, how it's connected, and whether it runs at full speed.</b><br>
+A small, fast, native hardware inspector for Windows, macOS and Linux, written in Rust with GPUI.</p>
+
+<p align="center">
+  <img src="docs/screenshots/main-dark-cards.png" width="900" alt="Plugged main window in the dark theme: KPI tiles, port cards and the detail panel for a USB SSD running at half speed">
+</p>
+
+> [!NOTE]
+> **Plugged is in design.** The screenshots are mockups with sample data; there's no download yet. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
+
+## Why
+
+Device Manager lists your hardware but never tells you that your 10 Gbps SSD is stuck at 5 Gbps because of the port it's in, that your NVMe drive sits in a PCIe 3.0 slot, or that your external drive keeps dropping out. Plugged puts every device next to the link it's actually using, and says in one plain sentence what's wrong and what to try.
+
+## What it shows
+
+- **Every device, grouped by connection or by kind**: USB, PCIe, NVMe and SATA storage, Bluetooth, displays, audio. Mice, keyboards, controllers, monitors, speakers, headsets, webcams and printers included. Virtual and software devices are hidden unless you ask for them.
+- **Running at vs capable of** for every link: USB 1.1 to USB4, PCIe generation and lane width, SATA, display modes, Bluetooth codec and battery where the system reports them.
+- **A KPI strip** at the top: devices, how many run at full speed, slow links, dropouts, missing drivers. Click one to see the issues behind it.
+- **Drive dropouts**: drives that disconnect and come back on their own, counted with times.
+- **Bottlenecks explained**: which part limits the speed (port, hub, slot or device) and which free port would do better.
+- **Search online** for any device, by model and hardware ID (never your drive labels or serials), on Google, DuckDuckGo, Bing or a hardware-ID site.
+- **Scan for hardware changes** (F5), plus live updates whenever something is plugged in or removed.
+- **Tray popover** with issues and recently connected devices.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/main-light-cards.png" alt="Main window, light theme, cards view"></td>
+    <td><img src="docs/screenshots/main-dark-table.png" alt="Main window, dark theme, table view with an NVMe drive in a slow slot selected"></td>
+  </tr>
+  <tr>
+    <td align="center">Cards, light</td>
+    <td align="center">Table, dark</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/main-light-table.png" alt="Main window, light theme, table view"></td>
+    <td><img src="docs/screenshots/main-dark-issues.png" alt="Main window, dark theme, Issues tab listing a drive dropout, a missing driver and two slow links"></td>
+  </tr>
+  <tr>
+    <td align="center">Table, light</td>
+    <td align="center">Issues, dark</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/tray-dark.png" width="360" alt="Tray popover, dark theme">
+  <img src="docs/screenshots/tray-light.png" width="360" alt="Tray popover, light theme">
+</p>
+
+## Safe by design
+
+Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
+
+## Planned features
+
+| | |
+|---|---|
+| **First release (Windows)** | Inventory, running vs capable speeds, cards and table views, KPI strip and Issues, drive dropouts, bottleneck explainer, tray popover, Search online, Scan, event log, notifications, Safe eject, offline vendor and product names, driver details, Markdown/JSON/CSV report, dark and light themes, portable build, auto-update |
+| **Next** | Best free port, PCIe lane map, USB power budget, display link check, live throughput, drive health (SMART), device and port names, device history, `plugged` CLI, command palette, filter syntax (`bus:usb speed:<5gbps`), topology tree view, raw properties, accent colour, translations |
+| **Then** | macOS and Linux at the same level, USB-C charging and cable details where the system exposes them |
+
+The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).
+
+## Fast and light
+
+Event-driven, no polling, no web view, no background service. Targets: under 400 ms to open, 0 % CPU when idle, under 40 MB of memory with the window open.
+
+## Platforms
+
+Windows 10 22H2 and 11 first, then macOS 13+ (Apple silicon and Intel) and Linux (X11 and Wayland). Downloads will be a Windows installer and portable zip, macOS disk images, and Linux AppImage, deb, rpm, tar.gz and Flatpak.
+
+## Privacy
+
+No telemetry, no accounts. Plugged goes online only to check for updates (once a day, can be turned off) and when you click Search online. Serial numbers and drive labels stay on your computer unless you choose to include them in an exported report.
+
+## For contributors
+
+- [SPECIFICATION.md](SPECIFICATION.md): what Plugged does and where the data comes from on each system.
+- [DESIGN.md](DESIGN.md): colours, type, density, icons and components.
+- [AGENTS.md](AGENTS.md): rules for people and coding agents, starting with "never harm the computer".
+- Mockups: `docs/mockups/`. Regenerate the screenshots and icon PNGs with `bash tools/screenshots.sh` (needs Chrome or Edge).
+
+## Licence
+
+To be decided before the first code is published.
+
+Inspired by [WhatCable](https://www.whatcable.uk/) for macOS and by Windows Device Manager. Not affiliated with either.

@@ -1,0 +1,133 @@
+<!doctype html>
+<!-- Plugged main-window mockup used for README screenshots. Not app code.
+     Query: ?theme=dark|light&view=cards|table|issues&sel=<device id> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plugged mockup</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="icons.js"></script>
+<style>
+html,body{margin:0;background:transparent}
+*{box-sizing:border-box}
+.win{width:1080px;height:680px;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:12.5px;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.mono{font-family:"JetBrains Mono",Consolas,monospace}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;align-items:center}
+svg{display:block;flex-shrink:0}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const theme = q.get('theme') || 'dark', view = q.get('view') || 'cards', selId = q.get('sel') || 'tripto';
+const tab = view === 'issues' ? 'Issues' : 'All';
+const dark = theme === 'dark';
+const t = dark ? {
+bg:'#131418',panel:'#101114',raised:'#1c1d22',well:'#0d0e11',line:'#25262c',text:'#e9eaee',muted:'#a3a6ae',faint:'#868993',accent:'#7aa2f7',selBg:'rgba(122,162,247,.14)',selRing:'inset 0 0 0 1px rgba(122,162,247,.45)',
+ok:'#4cc38a',warn:'#e6b450',bad:'#f07a7a',okBg:'rgba(76,195,138,.13)',warnBg:'rgba(230,180,80,.13)',badBg:'rgba(240,122,122,.13)',neutralBg:'#25262c',laneOff:'#2a2b31',
+elev:'inset 0 1px 0 rgba(255,255,255,.06), 0 0 0 1px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.3)',wellShadow:'inset 0 1px 2px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.05)',frame:'0 0 0 1px #2a2b31'
+} : {
+bg:'#ffffff',panel:'#f7f8fa',raised:'#ffffff',well:'#f0f1f4',line:'#e7e8ec',text:'#17181c',muted:'#50535c',faint:'#686b74',accent:'#2456c9',selBg:'rgba(36,86,201,.08)',selRing:'inset 0 0 0 1px rgba(36,86,201,.35)',
+ok:'#1a7f4e',warn:'#8f5b00',bad:'#c12f2f',okBg:'#e5f4ec',warnBg:'#fff2d9',badBg:'#fde9e9',neutralBg:'#eef0f3',laneOff:'#e6e8ec',
+elev:'0 0 0 1px rgba(20,20,40,.08), 0 1px 2px rgba(20,20,40,.07), 0 2px 6px rgba(20,20,40,.04)',wellShadow:'inset 0 1px 2px rgba(20,20,40,.06), inset 0 0 0 1px rgba(20,20,40,.08)',frame:'0 0 0 1px #d9dbe1'
+};
+const I = (g, s, c) => icon(g, s, c);
+const lvl = { ok:[t.okBg,t.ok], warn:[t.warnBg,t.warn], bad:[t.badBg,t.bad], neutral:[t.neutralBg,t.muted] };
+const D = {
+tripto:{name:'Tripto++ Ultra (M:)',icon:'ssd',speed:'5 Gbps',max:'10 Gbps',bus:'USB 3.2 · UASP',port:'USB-C rear 3',level:'warn',status:'Slow port',query:'Realtek RTL9210 NVMe USB enclosure',facts:[['Vendor','0x0BDA : 0x9210',1],['Chip','Realtek RTL9210',0],['Power','900 mA',0],['Driver','uaspstor.sys',1],['Connected','2 h 14 m',0],['Dropouts','3 today',0]],notes:[['warn','warn','Running at 5 of 10 Gbps. USB-C rear 1 is free and does 10 Gbps.'],['dropout','bad','Dropped out 3 times today, last at 14:02. Back after 2 s.']]},
+pd100x:{name:'PD100X Podcast Microphone',icon:'mic',speed:'12 Mbps',max:'12 Mbps',bus:'USB 2.0 · Full speed',port:'Front hub',level:'ok',status:'OK'},
+c50:{name:'LUMINOUS C50',icon:'webcam',speed:'480 Mbps',max:'480 Mbps',bus:'USB 2.0 · High speed',port:'Front hub',level:'ok',status:'OK'},
+kbd:{name:'USB keyboard',icon:'keyboard',speed:'1000 Hz',max:'1.5 Mbps',bus:'USB 1.1 · Low speed',port:'Front hub',level:'ok',status:'OK'},
+mouse:{name:'Wireless mouse receiver',icon:'mouse',speed:'1000 Hz',max:'12 Mbps',bus:'USB 2.0 · Full speed',port:'USB-A rear 4',level:'ok',status:'OK'},
+gpu:{name:'NVIDIA GeForce GPU',icon:'gpu',speed:'PCIe 4.0 x16',max:'PCIe 4.0 x16',bus:'PCI Express',port:'Slot 1',level:'ok',status:'OK'},
+nvaudio:{name:'NVIDIA High Definition Audio',icon:'sound',speed:'on GPU',max:'—',bus:'PCI Express',port:'Slot 1',level:'ok',status:'OK'},
+nvme:{name:'NVMe SSD (C:)',icon:'nvme',speed:'PCIe 3.0 x4',max:'PCIe 4.0 x4',bus:'PCIe · NVMe',port:'M.2 slot 2',level:'warn',status:'Slow slot'},
+buds:{name:'OnePlus Nord Buds 4 Pro',icon:'earbuds',speed:'LC3 · 80 %',max:'BT 5.4',bus:'Bluetooth LE Audio',port:'BT radio',level:'ok',status:'OK'},
+edifier:{name:'EDIFIER R33BT',icon:'speaker',speed:'SBC',max:'BT 5.0',bus:'Bluetooth A2DP',port:'BT radio',level:'ok',status:'OK'},
+hdd:{name:'HDD (D:)',icon:'hdd',speed:'6 Gb/s',max:'6 Gb/s',bus:'SATA III · AHCI',port:'SATA 2',level:'ok',status:'OK'},
+unknown:{name:'Unknown USB device',icon:'unknown',speed:'480 Mbps',max:'—',bus:'USB 2.0',port:'USB-A rear 2',level:'bad',status:'No driver'},
+mon:{name:'Monitor',icon:'monitor',speed:'4K · 144 Hz',max:'4K · 144 Hz',bus:'DisplayPort 1.4',port:'GPU DP 1',level:'ok',status:'OK'},
+};
+const ports = [
+{name:'USB-C · rear 3',icon:'usbc',badge:'5 / 10 Gbps',level:'warn',lanes:[1,1,0,0],spec:'USB 3.2 Gen 1 · 900 mA',devs:['tripto']},
+{name:'USB-A · front hub',icon:'hub',badge:'480 Mbps',level:'neutral',lanes:[1,0,0,0],spec:'USB 2.0 hub · 4 ports',devs:['pd100x','c50','kbd']},
+{name:'PCIe x16 · slot 1',icon:'pcie',badge:'4.0 x16',level:'ok',lanes:[1,1,1,1],spec:'16 GT/s · 16 lanes',devs:['gpu','nvaudio']},
+{name:'M.2 · slot 2',icon:'nvme',badge:'3.0 / 4.0',level:'warn',lanes:[1,1,0,0],spec:'Chipset · 8 GT/s × 4',devs:['nvme']},
+{name:'Bluetooth radio',icon:'bluetooth',badge:'2 links',level:'neutral',lanes:null,spec:'Internal · on USB 2.0',devs:['buds','edifier']},
+{name:'USB-A · rear 2',icon:'usb',badge:'No driver',level:'bad',lanes:[1,0,0,0],spec:'USB 2.0 · 500 mA',devs:['unknown']},
+{name:'USB-A · rear 4',icon:'usb',badge:'12 Mbps',level:'neutral',lanes:[1,0,0,0],spec:'USB 2.0 · 100 mA',devs:['mouse']},
+{name:'SATA · port 2',icon:'sata',badge:'6 Gb/s',level:'ok',lanes:null,spec:'SATA III · AHCI',devs:['hdd']},
+{name:'DisplayPort 1',icon:'monitor',badge:'4K 144',level:'ok',lanes:null,spec:'DP 1.4 · DSC',devs:['mon']},
+];
+const shortBus = (b) => ({'PCI Express':'PCIe','Bluetooth LE Audio':'BT LE Audio','Bluetooth A2DP':'BT A2DP','DisplayPort 1.4':'DP 1.4','PCIe · NVMe':'NVMe'})[b] ?? b.split(' · ')[0];
+const speedFg = (d) => d.level === 'warn' ? t.warn : d.level === 'bad' ? t.bad : t.muted;
+const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+const tabs = [['All',13],['USB',6],['PCIe',2],['Storage',2],['Bluetooth',2],['Display',1],['Issues',4]].map(([g,n]) => {
+const on = g === tab;
+return `<div class="row" style="height:26px;padding:0 9px;border-radius:7px;gap:6px;background:${on?t.raised:'transparent'};color:${on?t.text:t.muted};box-shadow:${on?t.elev:'none'}">${g}<span class="mono" style="font-size:10.5px;color:${t.faint}">${n}</span></div>`;
+}).join('');
+const seg = (on, g) => `<div class="row" style="width:26px;height:22px;border-radius:6px;justify-content:center;background:${on?t.raised:'transparent'};box-shadow:${on?t.elev:'none'}">${I(g,13,on?t.text:t.faint)}</div>`;
+const titlebar = `<div class="row" style="height:42px;flex-shrink:0;gap:4px;padding:0 8px 0 12px;border-bottom:1px solid ${t.line}">
+${glyph(16, t.accent)}<span style="font-weight:600;padding:0 12px 0 6px">Plugged</span>${tabs}
+<span style="flex-grow:1"></span>
+<div class="row" style="gap:7px;height:26px;width:170px;padding:0 9px;border-radius:7px;background:${t.well};box-shadow:${t.wellShadow};color:${t.faint};font-size:12px">${I('search',13,t.faint)}Find device  Ctrl+F</div>
+<div class="row" style="gap:6px;height:28px;padding:0 8px;color:${t.muted};font-size:12px;margin-left:4px">${I('refresh',14,t.muted)}Scan</div>
+<div class="row" style="gap:2px;padding:2px;border-radius:8px;background:${t.well};box-shadow:${t.wellShadow}">${seg(view==='cards','cards')}${seg(view==='table','table')}</div>
+<div class="row" style="width:28px;height:28px;justify-content:center">${I(dark?'sun':'moon',15,t.muted)}</div>
+<div class="row" style="color:${t.muted};font-size:14px"><span style="width:30px;text-align:center">–</span><span style="width:30px;text-align:center">□</span><span style="width:30px;text-align:center">×</span></div>
+</div>`;
+
+const kpis = [['plug','Devices','13','9 ports',t.accent,t.text,100],['bolt','Full speed','11/13','85 %',t.ok,t.text,85],['warn','Slow links','2','M: · C:',t.warn,t.warn,15],['dropout','Dropouts','3','today · 14:02',t.bad,t.bad,60],['unknown','No driver','1','rear USB 2',t.bad,t.bad,8]]
+.map(([ic,l,v,s,fg,vf,p]) => `<div style="padding:9px 11px;border-radius:10px;background:${t.raised};box-shadow:${t.elev};display:flex;flex-direction:column;gap:4px;min-width:0">
+<span class="row" style="gap:6px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:${t.faint}">${I(ic,12,fg)}${l}</span>
+<span class="row" style="gap:6px;align-items:baseline"><span class="mono" style="font-size:20px;font-weight:500;color:${vf};letter-spacing:-.02em">${v}</span><span class="ell" style="font-size:11px;color:${t.faint}">${s}</span></span>
+<span style="height:3px;border-radius:2px;background:${t.laneOff};display:flex"><span style="width:${p}%;border-radius:2px;background:${fg}"></span></span></div>`).join('');
+const kpiStrip = `<div style="flex-shrink:0;padding:12px 14px 2px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">${kpis}</div>`;
+
+const devLine = (id) => { const d = D[id], on = id === selId;
+return `<div class="row" style="height:28px;padding:0 6px;border-radius:7px;gap:8px;background:${on?t.selBg:'transparent'};box-shadow:${on?t.selRing:'none'}">${I(d.icon,15,on?t.accent:t.muted)}<span class="ell" style="flex-grow:1;min-width:0">${esc(d.name)}</span><span class="mono" style="font-size:11px;color:${speedFg(d)};white-space:nowrap">${d.speed}</span></div>`; };
+const card = (p) => { const [bb, bf] = lvl[p.level];
+const laneC = lvl[p.level === 'neutral' ? 'ok' : p.level][1];
+const lanes = p.lanes ? `<div class="row" style="gap:3px">${p.lanes.map((on) => `<span style="flex-grow:1;height:5px;border-radius:3px;background:${on?laneC:t.laneOff}"></span>`).join('')}</div>` : '';
+return `<div style="background:${t.raised};border-radius:11px;box-shadow:${t.elev};padding:11px 12px;display:flex;flex-direction:column;gap:8px;break-inside:avoid;margin-bottom:10px">
+<div class="row" style="gap:8px">${I(p.icon,15,t.muted)}<span class="ell" style="font-weight:600;flex-grow:1">${p.name}</span><span class="mono" style="font-size:10.5px;padding:2px 7px;border-radius:999px;background:${bb};color:${bf};white-space:nowrap">${p.badge}</span></div>
+${lanes}<div class="mono" style="font-size:11px;color:${t.faint}">${p.spec}</div>
+<div style="display:flex;flex-direction:column;gap:1px;margin:0 -6px">${p.devs.map(devLine).join('')}</div></div>`; };
+const cardsView = `<div style="padding:12px 14px 2px;column-count:3;column-gap:10px">${ports.map(card).join('')}</div>`;
+
+const cols = 'grid-template-columns:minmax(0,1fr) 96px 112px 100px 116px 78px;gap:10px;padding:0 14px';
+const tableView = `<div><div style="display:grid;${cols};height:28px;align-items:center;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:${t.faint};border-bottom:1px solid ${t.line}"><span>Device</span><span>Bus</span><span>Running at</span><span>Capable of</span><span>Port</span><span>Status</span></div>
+${ports.flatMap((p) => p.devs).map((id) => { const d = D[id], on = id === selId;
+return `<div style="display:grid;${cols};height:30px;align-items:center;border-bottom:1px solid ${t.line};background:${on?t.selBg:'transparent'}">
+<span class="row" style="gap:8px;min-width:0">${I(d.icon,15,on?t.accent:t.muted)}<span class="ell">${esc(d.name)}</span></span>
+<span class="ell" style="color:${t.muted}">${shortBus(d.bus)}</span><span class="mono ell" style="font-size:11px;color:${d.level==='ok'?t.text:speedFg(d)}">${d.speed}</span>
+<span class="mono ell" style="font-size:11px;color:${t.faint}">${d.max}</span><span class="ell" style="color:${t.muted}">${d.port}</span><span class="ell" style="color:${lvl[d.level][1]}">${d.status}</span></div>`; }).join('')}</div>`;
+
+const issues = [['dropout',t.bad,'Tripto++ Ultra (M:) dropped out 3 times today','Dropout','tripto'],['warn',t.bad,'Unknown USB device on rear 2 has no driver','Driver','unknown'],['warn',t.warn,'Tripto++ Ultra (M:) runs at 5 of 10 Gbps: try USB-C rear 1','Speed','tripto'],['warn',t.warn,'NVMe SSD (C:) is in a PCIe 3.0 slot; slot 1 does 4.0','Speed','nvme']];
+const issuesView = `<div style="padding:10px 14px;display:flex;flex-direction:column">${issues.map(([ic,fg,tx,k,id]) => `<div class="row" style="height:34px;padding:0 8px;gap:10px;border-bottom:1px solid ${t.line};background:${id===selId&&k==='Dropout'?t.selBg:'transparent'}">${I(ic,14,fg)}<span style="flex-grow:1">${tx}</span><span style="font-size:11px;color:${t.faint}">${k}</span></div>`).join('')}</div>`;
+
+const sd = D[selId];
+const facts = [['Port',sd.port,0],['Running at',sd.speed,1],['Capable of',sd.max,1]].concat(sd.facts || []);
+const panel = `<div style="width:286px;flex-shrink:0;border-left:1px solid ${t.line};background:${t.panel};padding:14px;display:flex;flex-direction:column;gap:12px">
+<div class="row" style="gap:10px"><div class="row" style="width:36px;height:36px;border-radius:9px;background:${t.raised};box-shadow:${t.elev};justify-content:center">${I(sd.icon,20,t.text)}</div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="ell" style="font-weight:600;font-size:13.5px">${esc(sd.name)}</span><span style="color:${t.faint};font-size:11.5px">${sd.bus}</span></div></div>
+${(sd.notes||[]).map(([ic,l,tx]) => `<div style="display:flex;gap:8px;align-items:flex-start;padding:9px 10px;border-radius:9px;background:${lvl[l][0]};line-height:1.4">${I(ic,14,lvl[l][1])}<span>${tx}</span></div>`).join('')}
+<div style="display:grid;grid-template-columns:82px minmax(0,1fr);gap:6px 10px;font-size:12px">${facts.map(([k,v,m]) => `<span style="color:${t.faint}">${k}</span><span class="${m?'mono':''}">${v}</span>`).join('')}</div>
+<div style="height:1px;background:${t.line}"></div>
+<div class="row"><div class="row" style="flex-grow:1;height:30px;gap:8px;padding:0 10px;border-radius:8px 0 0 8px;background:${t.raised};box-shadow:${t.elev}">${I('globe',14,t.accent)}Search online · Google</div><div class="row" style="width:30px;height:30px;margin-left:1px;border-radius:0 8px 8px 0;background:${t.raised};box-shadow:${t.elev};justify-content:center"><span style="transform:rotate(90deg)">${I('chevron',12,t.muted)}</span></div></div>
+<div style="font-size:11px;color:${t.faint};line-height:1.4">Searches for “${sd.query||sd.name}”. Ctrl+Shift+G</div>
+<div class="row" style="gap:6px">${[['copy','Copy ID'],['history','History'],['eject','Eject']].map(([g,l]) => `<div class="row" style="flex-grow:1;height:28px;border-radius:8px;background:${t.raised};box-shadow:${t.elev};justify-content:center;gap:6px">${I(g,13,t.muted)}${l}</div>`).join('')}</div>
+</div>`;
+
+const main = view === 'cards' ? cardsView : view === 'table' ? tableView : issuesView;
+document.getElementById('root').innerHTML = `<div class="win" style="background:${t.bg};color:${t.text};box-shadow:${t.frame}">
+${titlebar}
+<div style="flex-grow:1;min-height:0;display:flex"><div style="flex-grow:1;min-width:0;display:flex;flex-direction:column">${kpiStrip}<div style="flex-grow:1;min-height:0;overflow:hidden">${main}</div></div>${panel}</div>
+<div class="row mono" style="height:24px;flex-shrink:0;border-top:1px solid ${t.line};gap:16px;padding:0 12px;font-size:10.5px;color:${t.faint}"><span class="row" style="gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:${t.ok}"></span>Live</span><span>13 devices · 9 ports</span><span>Last scan 14:06</span><span>RAM 18 MB · CPU 0.0 %</span><span style="margin-left:auto">Mockup · sample data</span></div>
+</div>`;
+</script>
+</body>
+</html>
