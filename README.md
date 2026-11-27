@@ -4,6 +4,14 @@
 
 <h1 align="center">Plugged</h1>
 
+<p align="center">
+  <a href="https://github.com/TriptoAfsin/plugged/releases/latest"><img src="https://img.shields.io/github/v/release/TriptoAfsin/plugged?label=release" alt="Latest release"></a>
+  <a href="https://github.com/TriptoAfsin/plugged/releases"><img src="https://img.shields.io/github/downloads/TriptoAfsin/plugged/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/TriptoAfsin/plugged" alt="Licence: AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational" alt="Windows, macOS and Linux">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange" alt="Built with Rust and GPUI">
+</p>
+
 <p align="center"><b>See what's plugged into your computer, how it's connected, and whether it runs at full speed.</b><br>
 A small, fast, native hardware inspector for Windows, macOS and Linux, written in Rust with GPUI.</p>
 
@@ -12,7 +20,7 @@ A small, fast, native hardware inspector for Windows, macOS and Linux, written i
 </p>
 
 > [!NOTE]
-> **Plugged is in design.** The screenshots are mockups with sample data; there's no download yet. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
+> **Early days.** Device reading works on Windows; macOS and Linux builds are available but their device probes are still to come. The screenshots are mockups with sample data. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
 
 ## Why
 
