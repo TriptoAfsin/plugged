@@ -37,6 +37,10 @@ shot docs/screenshots/main-dark-issues.png  1080 680 "docs/mockups/window.html?t
 shot docs/screenshots/tray-dark.png          396 476 "docs/mockups/tray.html?theme=dark"
 shot docs/screenshots/tray-light.png         396 476 "docs/mockups/tray.html?theme=light"
 
+# GitHub social preview (upload in Settings > General > Social preview).
+"$BROWSER" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1   --window-size=1280,640 --screenshot="$(native docs/social-preview.png)" "$(url docs/mockups/social.html)" >/dev/null 2>&1
+echo "wrote docs/social-preview.png"
+
 # App icon PNGs: the SVG rendered at 1x into a square window.
 for s in 1024 512 256 128 64 48 32 16; do
   "$BROWSER" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \

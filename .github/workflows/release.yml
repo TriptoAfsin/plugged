@@ -49,7 +49,7 @@ jobs:
 
           Or on macOS with Homebrew: \`brew install --cask triptoafsin/tap/plugged\`.
 
-          **Device reading works on Windows today.** The macOS and Linux builds open and show a notice until their device probes land.
+          Plugged reads devices on Windows, macOS and Linux. Bluetooth devices are listed on Windows only for now.
 
           ## Unsigned builds
           These downloads aren't code-signed yet. Check any download against the SHA-256 checksums at the end of these notes.

@@ -1,0 +1,738 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Linux: sysfs for every device, link speed and driver; the kernel's uevent
+//! socket for changes. Every read is of a file under /sys, /proc or
+//! /usr/share; nothing is written, no ioctl is sent, and no root is needed
+//! except for the memory table (shown as a note when it can't be read).
+
+use crate::common::{add_memory, tidy};
+use crate::ids::Ids;
+use plugged_core::model::Driver;
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn read(p: impl AsRef<Path>) -> Option<String> {
+    fs::read_to_string(p)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn hex(p: impl AsRef<Path>) -> Option<u32> {
+    read(p).and_then(|s| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+}
+
+fn dirs(p: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(p)
+        .map(|it| it.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn name_of(p: &Path) -> String {
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn real(p: &Path) -> PathBuf {
+    fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn driver(p: &Path) -> Option<String> {
+    fs::read_link(p.join("driver")).ok().map(|l| name_of(&l))
+}
+
+/// "16.0 GT/s PCIe" → generation 4.
+fn pcie_gen(s: &str) -> Option<u8> {
+    let gts: f32 = s.split_whitespace().next()?.parse().ok()?;
+    Some(match gts {
+        x if x < 3.0 => 1,
+        x if x < 6.0 => 2,
+        x if x < 10.0 => 3,
+        x if x < 20.0 => 4,
+        x if x < 40.0 => 5,
+        _ => 6,
+    })
+}
+
+fn pcie_link(dir: &Path, which: &str) -> Option<Speed> {
+    let generation = pcie_gen(&read(dir.join(format!("{which}_link_speed")))?)?;
+    let width: u8 = read(dir.join(format!("{which}_link_width")))?
+        .parse()
+        .ok()?;
+    (width > 0).then_some(Speed::Pcie { generation, width })
+}
+
+/// "0000:01:00.0" → "bus 1".
+fn pci_bus(addr: &str) -> String {
+    addr.split(':')
+        .nth(1)
+        .and_then(|b| u8::from_str_radix(b, 16).ok())
+        .map(|b| format!("bus {b}"))
+        .unwrap_or_else(|| "slot".into())
+}
+
+fn usb_speed(s: &str) -> Option<Speed> {
+    let mbps: f32 = s.parse().ok()?;
+    Some(Speed::Usb {
+        mbps: if mbps < 2.0 { 1 } else { mbps as u32 },
+    })
+}
+
+/// A USB device's interfaces: (class, subclass, protocol, has a driver, interrupt-IN interval in µs).
+struct Iface {
+    class: u8,
+    sub: u8,
+    proto: u8,
+    bound: bool,
+    driver: Option<String>,
+    interval_us: Option<u32>,
+}
+
+fn interfaces(dev: &Path) -> Vec<Iface> {
+    let base = name_of(dev);
+    fs::read_dir(dev)
+        .map(|it| {
+            it.filter_map(|e| e.ok())
+                .filter(|e| name_of(&e.path()).starts_with(&format!("{base}:")))
+                .map(|e| {
+                    let p = e.path();
+                    let interval_us = fs::read_dir(&p).ok().and_then(|eps| {
+                        eps.filter_map(|e| e.ok())
+                            .map(|e| e.path())
+                            .filter(|ep| name_of(ep).starts_with("ep_"))
+                            .filter(|ep| {
+                                read(ep.join("type")).as_deref() == Some("Interrupt")
+                                    && read(ep.join("direction")).as_deref() == Some("in")
+                            })
+                            .filter_map(|ep| read(ep.join("interval")))
+                            .filter_map(|i| {
+                                if let Some(ms) = i.strip_suffix("ms") {
+                                    ms.parse::<u32>().ok().map(|m| m * 1000)
+                                } else {
+                                    i.strip_suffix("us").and_then(|us| us.parse().ok())
+                                }
+                            })
+                            .min()
+                    });
+                    Iface {
+                        class: hex(p.join("bInterfaceClass")).unwrap_or(0xff) as u8,
+                        sub: hex(p.join("bInterfaceSubClass")).unwrap_or(0) as u8,
+                        proto: hex(p.join("bInterfaceProtocol")).unwrap_or(0) as u8,
+                        bound: driver(&p).is_some(),
+                        driver: driver(&p),
+                        interval_us,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn snapshot() -> Snapshot {
+    let mut snap = Snapshot::default();
+    let pci_ids = Ids::load(&[
+        "/usr/share/hwdata/pci.ids",
+        "/usr/share/misc/pci.ids",
+        "/usr/share/pci.ids",
+    ]);
+    let usb_ids = Ids::load(&[
+        "/usr/share/hwdata/usb.ids",
+        "/usr/share/misc/usb.ids",
+        "/usr/share/usb.ids",
+    ]);
+
+    // ---- USB ------------------------------------------------------------
+    // Device directories are "usbN" (root hubs) and "B-P.P.P"; "B-P:C.I" are
+    // interfaces.
+    let usb: Vec<PathBuf> = dirs("/sys/bus/usb/devices")
+        .into_iter()
+        .filter(|p| {
+            let n = name_of(p);
+            !n.contains(':') && p.join("idVendor").exists()
+        })
+        .collect();
+    let mut usb_by_name: HashMap<String, usize> = HashMap::new();
+    let mut usb_devices: Vec<Device> = Vec::new();
+    let mut bt_port: Option<String> = None;
+    for p in &usb {
+        let n = name_of(p);
+        if n.starts_with("usb") {
+            continue; // root hub
+        }
+        let (vid, pid) = (
+            hex(p.join("idVendor")).unwrap_or(0) as u16,
+            hex(p.join("idProduct")).unwrap_or(0) as u16,
+        );
+        let product = read(p.join("product"))
+            .or_else(|| usb_ids.name(vid, pid))
+            .unwrap_or_else(|| format!("USB device {vid:04x}:{pid:04x}"));
+        let ifs = interfaces(p);
+        let device_class = hex(p.join("bDeviceClass")).unwrap_or(0) as u8;
+        let name = tidy(&product);
+        let classes: Vec<(u8, u8, u8)> = ifs.iter().map(|i| (i.class, i.sub, i.proto)).collect();
+        let kind = crate::common::usb_kind(&classes, device_class, &name);
+
+        // The port: parent hub and port number from the name.
+        let (parent, port_no) = match n.rsplit_once('.') {
+            Some((parent, port)) => (parent.to_string(), port.to_string()),
+            None => {
+                let (bus, port) = n.split_once('-').unwrap_or((&n, "?"));
+                (format!("usb{bus}"), port.to_string())
+            }
+        };
+        let parent_dir = Path::new("/sys/bus/usb/devices").join(&parent);
+        let parent_speed = read(parent_dir.join("speed"))
+            .as_deref()
+            .and_then(usb_speed);
+        let port_id = format!("usb:{parent}:{port_no}");
+        let running = read(p.join("speed")).as_deref().and_then(usb_speed);
+        let bcd = read(p.join("version"))
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .unwrap_or(2.0);
+        let capable = match running {
+            Some(r) if bcd >= 3.0 && r.mbps() < 5_000 => Some(Speed::USB_5G),
+            r => r,
+        };
+        if kind == Kind::BluetoothRadio {
+            let id = format!("bt:{n}");
+            snap.ports.push(Port {
+                id: id.clone(),
+                name: name.clone(),
+                kind: PortKind::BluetoothRadio,
+                bus: Bus::Bluetooth,
+                capable: None,
+                user_visible: false,
+                on_usb2_hub: false,
+                spec: "Bluetooth radio · on USB".into(),
+            });
+            bt_port.get_or_insert(id);
+        }
+        if !snap.ports.iter().any(|x| x.id == port_id) {
+            let on_usb2_hub =
+                !parent.starts_with("usb") && parent_speed.is_some_and(|s| s.mbps() <= 480);
+            snap.ports.push(Port {
+                id: port_id.clone(),
+                name: format!("USB · port {}", n.replace('-', ".")),
+                kind: PortKind::UsbA,
+                bus: Bus::Usb,
+                capable: parent_speed,
+                user_visible: true,
+                on_usb2_hub,
+                spec: format!(
+                    "{} · {}",
+                    parent_speed
+                        .map(|s| s.standard())
+                        .unwrap_or_else(|| "USB".into()),
+                    if parent.starts_with("usb") {
+                        format!("bus {}", parent.trim_start_matches("usb"))
+                    } else {
+                        "hub".into()
+                    }
+                ),
+            });
+        }
+        let mut d = Device::new(format!("usb:{n}"), name.clone(), kind, Bus::Usb);
+        d.port = Some(port_id);
+        d.running = running;
+        d.capable = capable;
+        d.vendor_id = Some(vid);
+        d.product_id = Some(pid);
+        d.manufacturer = read(p.join("manufacturer"))
+            .or_else(|| usb_ids.vendor(vid).map(crate::ids::short_vendor));
+        d.bus_label = running
+            .map(|r| r.standard())
+            .unwrap_or_else(|| "USB".into());
+        d.power_ma = read(p.join("bMaxPower")).and_then(|s| s.trim_end_matches("mA").parse().ok());
+        if let (Some(r), Some(c)) = (running, capable)
+            && r.mbps() < c.mbps()
+        {
+            d.limit = Some(
+                if parent_speed.is_some_and(|s| s.mbps() <= 480) && !parent.starts_with("usb") {
+                    Limit::Hub
+                } else if r.mbps() <= 480 {
+                    Limit::CableOrAdapter
+                } else {
+                    Limit::Unknown
+                },
+            );
+        }
+        if matches!(
+            kind,
+            Kind::Mouse | Kind::Keyboard | Kind::Gamepad | Kind::Receiver
+        ) {
+            d.polling_hz = ifs
+                .iter()
+                .filter_map(|i| i.interval_us)
+                .min()
+                .filter(|&us| us > 0)
+                .map(|us| 1_000_000 / us);
+        }
+        // Standard classes with no driver bound are a missing driver;
+        // vendor-specific ones are often driven from user space.
+        d.has_driver = !ifs
+            .iter()
+            .any(|i| !i.bound && matches!(i.class, 0x01 | 0x02 | 0x03 | 0x07 | 0x08 | 0x0e | 0xe0));
+        d.driver = ifs
+            .iter()
+            .find_map(|i| i.driver.clone())
+            .or_else(|| driver(p))
+            .map(|s| Driver {
+                service: Some(s),
+                inf: None,
+                version: None,
+                date: None,
+                provider: None,
+            });
+        d.hidden = matches!(kind, Kind::Hub | Kind::BluetoothRadio);
+        d.search_query = format!("{name} USB VID_{vid:04X} PID_{pid:04X}");
+        d.raw = vec![
+            ("sysfs".into(), p.display().to_string()),
+            ("bcdUSB".into(), format!("{bcd:.2}")),
+            (
+                "Interfaces".into(),
+                ifs.iter()
+                    .map(|i| format!("{:02x}/{:02x}/{:02x}", i.class, i.sub, i.proto))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+        ];
+        usb_by_name.insert(n.clone(), usb_devices.len());
+        usb_devices.push(d);
+    }
+
+    // ---- PCI ------------------------------------------------------------
+    let mut pci_slot: HashMap<String, String> = HashMap::new();
+    // PCI address → (running link, best link, slot port).
+    type Link = (Option<Speed>, Option<Speed>, Option<String>);
+    let mut pci_link: HashMap<String, Link> = HashMap::new();
+    for p in dirs("/sys/bus/pci/devices") {
+        let addr = name_of(&p);
+        let class = hex(p.join("class")).unwrap_or(0);
+        let base = class >> 8;
+        let (vid, did) = (
+            hex(p.join("vendor")).unwrap_or(0) as u16,
+            hex(p.join("device")).unwrap_or(0) as u16,
+        );
+        let running = pcie_link(&p, "current");
+        let max = pcie_link(&p, "max");
+        // The slot: the parent bridge, which on Linux reports its own limit.
+        let parent = real(&p)
+            .parent()
+            .map(name_of)
+            .filter(|n| n.contains(':') && n.contains('.'));
+        let slot_cap = parent
+            .as_ref()
+            .and_then(|b| pcie_link(&Path::new("/sys/bus/pci/devices").join(b), "max"));
+        let port_id = parent.as_ref().filter(|_| running.is_some()).map(|b| {
+            let id = format!("pcie:{b}");
+            if !snap.ports.iter().any(|x| x.id == id) {
+                let width = match slot_cap.or(max) {
+                    Some(Speed::Pcie { width, .. }) => width,
+                    _ => 1,
+                };
+                snap.ports.push(Port {
+                    id: id.clone(),
+                    name: format!("PCIe x{width} · {}", pci_bus(&addr)),
+                    kind: PortKind::PcieSlot,
+                    bus: Bus::Pcie,
+                    capable: slot_cap.or(max),
+                    user_visible: true,
+                    on_usb2_hub: false,
+                    spec: slot_cap.or(max).map(|c| c.standard()).unwrap_or_default(),
+                });
+            }
+            id
+        });
+        if let Some(id) = &port_id {
+            pci_slot.insert(addr.clone(), id.clone());
+        }
+        pci_link.insert(addr.clone(), (running, max, port_id.clone()));
+        let kind = match base {
+            0x0300 | 0x0302 | 0x0380 => Kind::Graphics,
+            0x0200 | 0x0280 => Kind::Network,
+            0x0403 => Kind::SoundCard,
+            _ => continue, // controllers, bridges and plumbing (F54)
+        };
+        let name = pci_ids
+            .name(vid, did)
+            .unwrap_or_else(|| format!("PCI device {vid:04x}:{did:04x}"));
+        let mut d = Device::new(
+            format!("pci:{addr}"),
+            name.clone(),
+            kind,
+            match kind {
+                Kind::Network => Bus::Network,
+                Kind::SoundCard => Bus::Audio,
+                _ => Bus::Pcie,
+            },
+        );
+        d.vendor_id = Some(vid);
+        d.product_id = Some(did);
+        d.manufacturer = pci_ids.vendor(vid).map(crate::ids::short_vendor);
+        d.running = running;
+        d.capable = max;
+        d.idles_down = kind == Kind::Graphics;
+        d.port = port_id;
+        d.bus_label = if running.is_some() {
+            "PCI Express".into()
+        } else {
+            "PCI".into()
+        };
+        if d.is_slow() {
+            d.limit = Some(match (slot_cap, max) {
+                (
+                    Some(Speed::Pcie {
+                        generation: sg,
+                        width: sw,
+                    }),
+                    Some(Speed::Pcie {
+                        generation: dg,
+                        width: dw,
+                    }),
+                ) if sg < dg || sw < dw => Limit::Port,
+                _ => Limit::Unknown,
+            });
+        }
+        d.driver = driver(&p).map(|s| Driver {
+            service: Some(s),
+            inf: None,
+            version: None,
+            date: None,
+            provider: None,
+        });
+        d.has_driver = d.driver.is_some();
+        d.search_query = name;
+        d.raw = vec![
+            ("sysfs".into(), p.display().to_string()),
+            ("Class".into(), format!("0x{class:06x}")),
+        ];
+        snap.devices.push(d);
+    }
+
+    // ---- Storage --------------------------------------------------------
+    for b in dirs("/sys/block") {
+        let bname = name_of(&b);
+        if ["loop", "ram", "zram", "dm-", "md", "nbd", "fd"]
+            .iter()
+            .any(|x| bname.starts_with(x))
+        {
+            continue;
+        }
+        if bname.starts_with("nvme")
+            && bname.contains('n')
+            && bname.matches('n').count() > 1
+            && !bname.ends_with("n1")
+        {
+            continue; // one entry per controller
+        }
+        let path = real(&b).display().to_string();
+        let model = read(b.join("device/model")).or_else(|| read(b.join("device/name")));
+        let name = tidy(&model.clone().unwrap_or_else(|| bname.clone()));
+        let removable = read(b.join("removable")).as_deref() == Some("1");
+        // USB drives: the USB device the disk sits behind becomes the drive.
+        if let Some(u) = path
+            .split('/')
+            .find(|c| usb_by_name.contains_key(*c))
+            .and_then(|c| usb_by_name.get(c))
+        {
+            let d = &mut usb_devices[*u];
+            d.kind = Kind::Storage;
+            d.removable = true;
+            d.name = name.clone();
+            let uas = d.driver.as_ref().and_then(|x| x.service.as_deref()) == Some("uas");
+            d.bus_label = format!(
+                "{} · {}",
+                d.running
+                    .map(|r| r.standard())
+                    .unwrap_or_else(|| "USB".into()),
+                if uas { "UASP" } else { "BOT" }
+            );
+            d.search_query = name;
+            continue;
+        }
+        let mut d = Device::new(
+            format!("blk:{bname}"),
+            name.clone(),
+            Kind::Storage,
+            Bus::Storage,
+        );
+        d.removable = removable;
+        if let Some(i) = path.find("/nvme/") {
+            // The controller's PCI address is the path component before /nvme/.
+            let pci = path[..i].rsplit('/').next().unwrap_or_default().to_string();
+            if let Some((running, max, port)) = pci_link.get(&pci) {
+                d.running = *running;
+                d.capable = *max;
+                d.port = port.clone();
+                if d.is_slow() {
+                    d.limit = Some(Limit::Unknown);
+                }
+            }
+            d.bus_label = "NVMe · PCIe".into();
+        } else if let Some(ata) = path
+            .split('/')
+            .find(|c| c.starts_with("ata") && c[3..].chars().all(|ch| ch.is_ascii_digit()))
+        {
+            let link = format!("/sys/class/ata_link/link{}", &ata[3..]);
+            let sata = |f: &str| {
+                read(format!("{link}/{f}")).and_then(|s| {
+                    let g: f32 = s.split_whitespace().next()?.parse().ok()?;
+                    Some(Speed::Sata {
+                        generation: if g < 2.0 {
+                            1
+                        } else if g < 4.0 {
+                            2
+                        } else {
+                            3
+                        },
+                    })
+                })
+            };
+            d.running = sata("sata_spd");
+            d.capable = sata("hw_sata_spd_limit").or(Some(Speed::Sata { generation: 3 }));
+            if d.is_slow() {
+                d.limit = Some(Limit::Unknown);
+            }
+            d.bus_label = "SATA · AHCI".into();
+            let ctrl = path
+                .split('/')
+                .rfind(|c| c.contains(':') && c.contains('.'))
+                .unwrap_or("sata")
+                .to_string();
+            let id = format!("sata:{ctrl}");
+            if !snap.ports.iter().any(|x| x.id == id) {
+                snap.ports.push(Port {
+                    id: id.clone(),
+                    name: "SATA controller".into(),
+                    kind: PortKind::StorageController,
+                    bus: Bus::Storage,
+                    capable: Some(Speed::Sata { generation: 3 }),
+                    user_visible: true,
+                    on_usb2_hub: false,
+                    spec: "SATA · AHCI".into(),
+                });
+            }
+            d.port = Some(id);
+        } else if path.contains("/mmc") {
+            d.bus_label = "SD / eMMC".into();
+        } else {
+            d.hidden = bname.starts_with("sr") && model.is_none();
+        }
+        d.search_query = name;
+        d.raw = vec![("sysfs".into(), path)];
+        snap.devices.push(d);
+    }
+    snap.devices.extend(usb_devices);
+
+    // ---- Displays -------------------------------------------------------
+    for c in dirs("/sys/class/drm") {
+        let cname = name_of(&c);
+        let Some((card, conn)) = cname.split_once('-') else {
+            continue;
+        };
+        if read(c.join("status")).as_deref() != Some("connected") {
+            continue;
+        }
+        let edid = fs::read(c.join("edid")).unwrap_or_default();
+        let monitor = edid_name(&edid).unwrap_or_else(|| {
+            if conn.starts_with("eDP") || conn.starts_with("LVDS") {
+                "Built-in display".into()
+            } else {
+                "Display".into()
+            }
+        });
+        let mode = read(c.join("modes")).and_then(|m| m.lines().next().map(str::to_string));
+        let gpu_addr = real(&Path::new("/sys/class/drm").join(card).join("device"))
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned());
+        let mut d = Device::new(
+            format!("drm:{cname}"),
+            monitor.clone(),
+            Kind::Monitor,
+            Bus::Display,
+        );
+        d.bus_label = match conn.split('-').next().unwrap_or("") {
+            "DP" => "DisplayPort",
+            "HDMI" => "HDMI",
+            "eDP" | "LVDS" => "Built-in",
+            "DVI" => "DVI",
+            "VGA" => "VGA",
+            other => other,
+        }
+        .to_string();
+        if let Some(m) = &mode {
+            d.extra.push(("Mode".into(), m.clone()));
+        }
+        if let Some(a) = gpu_addr {
+            let id = format!("gpu:{a}");
+            if !snap.ports.iter().any(|x| x.id == id) {
+                let gpu = snap
+                    .devices
+                    .iter()
+                    .find(|x| x.id == format!("pci:{a}"))
+                    .map(|x| x.name.clone())
+                    .unwrap_or_else(|| "GPU".into());
+                snap.ports.push(Port {
+                    id: id.clone(),
+                    name: format!("{gpu} outputs"),
+                    kind: PortKind::DisplayOutput,
+                    bus: Bus::Display,
+                    capable: None,
+                    user_visible: true,
+                    on_usb2_hub: false,
+                    spec: "Display outputs".into(),
+                });
+            }
+            d.port = Some(id);
+        }
+        d.search_query = monitor;
+        snap.devices.push(d);
+    }
+
+    // ---- Bluetooth radio, memory ---------------------------------------
+    if bt_port.is_none()
+        && Path::new("/sys/class/bluetooth").exists()
+        && !dirs("/sys/class/bluetooth").is_empty()
+    {
+        snap.ports.push(Port {
+            id: "bt:hci0".into(),
+            name: "Bluetooth radio".into(),
+            kind: PortKind::BluetoothRadio,
+            bus: Bus::Bluetooth,
+            capable: None,
+            user_visible: false,
+            on_usb2_hub: false,
+            spec: "Bluetooth radio".into(),
+        });
+    }
+    snap.notes.push(
+        "Bluetooth devices: listed on Windows today; Linux support (BlueZ) is coming.".into(),
+    );
+    match fs::read("/sys/firmware/dmi/tables/DMI") {
+        Ok(table) => add_memory(&mut snap, &crate::smbios::parse(&table)),
+        Err(_) => {
+            // The table is root-only on most distributions: show the total.
+            if let Some(kb) = read("/proc/meminfo").and_then(|m| {
+                m.lines()
+                    .find(|l| l.starts_with("MemTotal:"))
+                    .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+            }) {
+                let gb = (kb as f64 / 1024.0 / 1024.0).round();
+                let mut d = Device::new(
+                    "mem:total",
+                    format!("{gb:.0} GB memory"),
+                    Kind::Memory,
+                    Bus::Memory,
+                );
+                d.bus_label = "Memory".into();
+                d.extra.push((
+                    "Modules".into(),
+                    "Needs root to read (sudo plugged list)".into(),
+                ));
+                snap.devices.push(d);
+            }
+        }
+    }
+
+    snap.devices.sort_by(|a, b| {
+        a.bus
+            .cmp(&b.bus)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    snap
+}
+
+/// The monitor's name from its EDID (descriptor tag 0xFC).
+fn edid_name(edid: &[u8]) -> Option<String> {
+    if edid.len() < 128 {
+        return None;
+    }
+    (0..4)
+        .find_map(|i| {
+            let d = &edid[54 + i * 18..54 + i * 18 + 18];
+            (d[0] == 0 && d[1] == 0 && d[3] == 0xfc).then(|| {
+                String::from_utf8_lossy(&d[5..18])
+                    .split('\n')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+        })
+        .filter(|s| !s.is_empty())
+}
+
+// ---- Change notifications -------------------------------------------------
+
+pub struct Watch;
+
+/// Kernel uevents (device add and remove) from the NETLINK_KOBJECT_UEVENT
+/// socket, the one udev listens on. Listening only.
+#[allow(unsafe_code)]
+pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
+    // SAFETY: plain socket calls with a zeroed, correctly sized address.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_DGRAM | libc::SOCK_CLOEXEC,
+            libc::NETLINK_KOBJECT_UEVENT,
+        )
+    };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: sockaddr_nl is plain data; zeroed is a valid value.
+    let mut addr: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    addr.nl_family = libc::AF_NETLINK as u16;
+    addr.nl_groups = 1; // kernel uevents
+    // SAFETY: `addr` lives for the call and its size is passed.
+    let ok = unsafe {
+        libc::bind(
+            fd,
+            (&addr as *const libc::sockaddr_nl).cast(),
+            std::mem::size_of::<libc::sockaddr_nl>() as u32,
+        )
+    };
+    if ok < 0 {
+        // SAFETY: closing the socket this function opened.
+        unsafe { libc::close(fd) };
+        return None;
+    }
+    std::thread::Builder::new()
+        .name("plugged-uevents".into())
+        .spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                // SAFETY: `buf` is a live buffer of the length passed.
+                let n = unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
+                if n <= 0 {
+                    break;
+                }
+                let msg = String::from_utf8_lossy(&buf[..n as usize]);
+                if msg.starts_with("add@") || msg.starts_with("remove@") {
+                    callback();
+                }
+            }
+        })
+        .ok()?;
+    Some(Watch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_link_strings() {
+        assert_eq!(pcie_gen("16.0 GT/s PCIe"), Some(4));
+        assert_eq!(pcie_gen("2.5 GT/s PCIe"), Some(1));
+        assert_eq!(usb_speed("480"), Some(Speed::USB_HIGH));
+        assert_eq!(usb_speed("1.5"), Some(Speed::USB_LOW));
+        assert_eq!(pci_bus("0000:0a:00.0"), "bus 10");
+    }
+}

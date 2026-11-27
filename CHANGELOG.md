@@ -4,6 +4,11 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Device reading on Linux: USB (speed, port, polling rate, power), PCIe link speed and width with the slot's own limit, NVMe and SATA drives with their link speed, displays (names from EDID), memory (total, or every module with root), and live updates from the kernel. Names come from the system's pci.ids and usb.ids.
+- Device reading on macOS: USB, PCIe, storage (NVMe, SATA, USB drives, the built-in SSD), displays with their mode and refresh rate, memory modules, and live updates from IOKit.
+- A social preview image for the GitHub repository (`docs/social-preview.png`).
+
 ## [0.2.1] - 2026-11-27
 
 ### Fixed

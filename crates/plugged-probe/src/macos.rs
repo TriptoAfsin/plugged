@@ -1,0 +1,760 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! macOS: the IOKit registry for USB, PCIe and storage, CoreGraphics for
+//! displays, system_profiler (once per run) for memory modules, and IOKit
+//! match notifications for changes. Every IOKit call here reads a property
+//! or walks the registry; nothing is set, opened for user clients or reset.
+
+use crate::common::{add_memory, tidy, usb_kind};
+use crate::smbios::{Memory, Module};
+use core_foundation::base::{CFType, CFTypeRef, TCFType, kCFAllocatorDefault};
+use core_foundation::data::CFData;
+use core_foundation::number::CFNumber;
+use core_foundation::string::CFString;
+use core_foundation_sys::base::{CFAllocatorRef, CFGetTypeID};
+use core_foundation_sys::dictionary::{
+    CFDictionaryGetTypeID, CFDictionaryGetValue, CFDictionaryRef, CFMutableDictionaryRef,
+};
+use core_foundation_sys::runloop::{
+    CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRun, CFRunLoopSourceRef,
+    kCFRunLoopDefaultMode,
+};
+use core_foundation_sys::string::CFStringRef;
+use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char, c_void};
+
+type IoObject = u32;
+type KernReturn = i32;
+const MAIN_PORT: u32 = 0; // kIOMainPortDefault
+const PLANE: &CStr = c"IOService";
+
+#[allow(unsafe_code)]
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOServiceMatching(name: *const c_char) -> CFMutableDictionaryRef;
+    fn IOServiceGetMatchingServices(
+        main: u32,
+        matching: CFDictionaryRef,
+        iter: *mut IoObject,
+    ) -> KernReturn;
+    fn IOIteratorNext(iter: IoObject) -> IoObject;
+    fn IOObjectRelease(obj: IoObject) -> KernReturn;
+    fn IOObjectConformsTo(obj: IoObject, class: *const c_char) -> u32;
+    fn IORegistryEntryCreateCFProperty(
+        entry: IoObject,
+        key: CFStringRef,
+        alloc: CFAllocatorRef,
+        options: u32,
+    ) -> CFTypeRef;
+    fn IORegistryEntryGetParentEntry(
+        entry: IoObject,
+        plane: *const c_char,
+        parent: *mut IoObject,
+    ) -> KernReturn;
+    fn IORegistryEntryGetChildIterator(
+        entry: IoObject,
+        plane: *const c_char,
+        iter: *mut IoObject,
+    ) -> KernReturn;
+    fn IORegistryEntryGetName(entry: IoObject, name: *mut c_char) -> KernReturn;
+    fn IORegistryEntryGetRegistryEntryID(entry: IoObject, id: *mut u64) -> KernReturn;
+    fn IONotificationPortCreate(main: u32) -> *mut c_void;
+    fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> CFRunLoopSourceRef;
+    fn IOServiceAddMatchingNotification(
+        port: *mut c_void,
+        kind: *const c_char,
+        matching: CFDictionaryRef,
+        callback: extern "C" fn(*mut c_void, IoObject),
+        refcon: *mut c_void,
+        iter: *mut IoObject,
+    ) -> KernReturn;
+}
+
+/// An IOKit object this module owns and releases.
+struct Obj(IoObject);
+
+impl Drop for Obj {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: releasing a reference this module took.
+        unsafe { IOObjectRelease(self.0) };
+    }
+}
+
+impl Obj {
+    #[allow(unsafe_code)]
+    fn prop(&self, key: &str) -> Option<CFType> {
+        let k = CFString::new(key);
+        // SAFETY: a property read; the result follows the create rule.
+        let r = unsafe {
+            IORegistryEntryCreateCFProperty(self.0, k.as_concrete_TypeRef(), kCFAllocatorDefault, 0)
+        };
+        // SAFETY: a non-null CF object we now own.
+        (!r.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(r) })
+    }
+
+    fn num(&self, key: &str) -> Option<i64> {
+        self.prop(key)?.downcast::<CFNumber>()?.to_i64()
+    }
+
+    fn data(&self, key: &str) -> Option<Vec<u8>> {
+        Some(self.prop(key)?.downcast::<CFData>()?.bytes().to_vec())
+    }
+
+    /// A string property, stored either as a CFString or as NUL-ended data.
+    fn string(&self, key: &str) -> Option<String> {
+        let p = self.prop(key)?;
+        let s = match p.downcast::<CFString>() {
+            Some(s) => s.to_string(),
+            None => {
+                let d = p.downcast::<CFData>()?;
+                let b = d.bytes();
+                String::from_utf8_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())])
+                    .into_owned()
+            }
+        };
+        Some(s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    fn u32_data(&self, key: &str) -> Option<u32> {
+        let d = self.data(key)?;
+        (d.len() >= 4).then(|| u32::from_le_bytes([d[0], d[1], d[2], d[3]]))
+    }
+
+    #[allow(unsafe_code)]
+    fn name(&self) -> String {
+        let mut buf = [0 as c_char; 128];
+        // SAFETY: io_name_t is 128 bytes.
+        unsafe { IORegistryEntryGetName(self.0, buf.as_mut_ptr()) };
+        // SAFETY: IOKit NUL-terminates the name.
+        unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[allow(unsafe_code)]
+    fn id(&self) -> u64 {
+        let mut id = 0u64;
+        // SAFETY: a read into a local.
+        unsafe { IORegistryEntryGetRegistryEntryID(self.0, &mut id) };
+        id
+    }
+
+    #[allow(unsafe_code)]
+    fn is(&self, class: &CStr) -> bool {
+        // SAFETY: a class check on an object we hold.
+        unsafe { IOObjectConformsTo(self.0, class.as_ptr()) != 0 }
+    }
+
+    #[allow(unsafe_code)]
+    fn parent(&self) -> Option<Obj> {
+        let mut p = 0;
+        // SAFETY: a registry walk; the parent is retained for us.
+        let kr = unsafe { IORegistryEntryGetParentEntry(self.0, PLANE.as_ptr(), &mut p) };
+        (kr == 0 && p != 0).then_some(Obj(p))
+    }
+
+    #[allow(unsafe_code)]
+    fn children(&self) -> Vec<Obj> {
+        let mut it = 0;
+        // SAFETY: a registry walk into a local iterator.
+        if unsafe { IORegistryEntryGetChildIterator(self.0, PLANE.as_ptr(), &mut it) } != 0 {
+            return Vec::new();
+        }
+        drain(Obj(it))
+    }
+
+    /// The nearest ancestor of `class`, within a few levels.
+    fn ancestor(&self, class: &CStr) -> Option<Obj> {
+        let mut cur = self.parent()?;
+        for _ in 0..24 {
+            if cur.is(class) {
+                return Some(cur);
+            }
+            cur = cur.parent()?;
+        }
+        None
+    }
+}
+
+#[allow(unsafe_code)]
+fn drain(it: Obj) -> Vec<Obj> {
+    let mut v = Vec::new();
+    loop {
+        // SAFETY: stepping an iterator we own; each object is retained.
+        let o = unsafe { IOIteratorNext(it.0) };
+        if o == 0 {
+            break;
+        }
+        v.push(Obj(o));
+    }
+    v
+}
+
+#[allow(unsafe_code)]
+fn services(class: &CStr) -> Vec<Obj> {
+    let mut it = 0;
+    // SAFETY: IOServiceMatching's dictionary is consumed by the lookup.
+    let kr = unsafe {
+        IOServiceGetMatchingServices(
+            MAIN_PORT,
+            IOServiceMatching(class.as_ptr()) as CFDictionaryRef,
+            &mut it,
+        )
+    };
+    if kr != 0 {
+        return Vec::new();
+    }
+    drain(Obj(it))
+}
+
+/// A value from a CF dictionary property ("Protocol Characteristics").
+#[allow(unsafe_code)]
+fn dict_string(d: &CFType, key: &str) -> Option<String> {
+    // SAFETY: type check before treating it as a dictionary.
+    if unsafe { CFGetTypeID(d.as_CFTypeRef()) != CFDictionaryGetTypeID() } {
+        return None;
+    }
+    let k = CFString::new(key);
+    // SAFETY: a lookup in a live dictionary; the value follows the get rule.
+    let v = unsafe { CFDictionaryGetValue(d.as_CFTypeRef() as CFDictionaryRef, k.as_CFTypeRef()) };
+    if v.is_null() {
+        return None;
+    }
+    // SAFETY: retained by the dictionary we hold.
+    let t = unsafe { CFType::wrap_under_get_rule(v) };
+    t.downcast::<CFString>().map(|s| s.to_string())
+}
+
+fn usb_speed(code: i64) -> Speed {
+    match code {
+        0 => Speed::USB_LOW,
+        1 => Speed::USB_FULL,
+        2 => Speed::USB_HIGH,
+        3 => Speed::USB_5G,
+        4 => Speed::USB_10G,
+        _ => Speed::USB_20G,
+    }
+}
+
+/// IOPCIExpressLinkStatus / Capabilities: speed in bits 0–3, width 4–9.
+fn pcie(v: i64) -> Option<Speed> {
+    let generation = (v & 0xf) as u8;
+    let width = ((v >> 4) & 0x3f) as u8;
+    (generation > 0 && width > 0).then_some(Speed::Pcie { generation, width })
+}
+
+pub fn snapshot() -> Snapshot {
+    let mut snap = Snapshot::default();
+
+    // ---- USB ------------------------------------------------------------
+    let mut usb_index: HashMap<u64, usize> = HashMap::new();
+    let mut devices: Vec<Device> = Vec::new();
+    let mut bt_port: Option<String> = None;
+    for o in services(c"IOUSBHostDevice") {
+        let (vid, pid) = (
+            o.num("idVendor").unwrap_or(0) as u16,
+            o.num("idProduct").unwrap_or(0) as u16,
+        );
+        let product = o
+            .string("USB Product Name")
+            .or_else(|| o.string("kUSBProductString"))
+            .unwrap_or_else(|| o.name());
+        let name = tidy(&product);
+        let classes: Vec<(u8, u8, u8)> = o
+            .children()
+            .iter()
+            .filter(|c| c.is(c"IOUSBHostInterface"))
+            .map(|c| {
+                (
+                    c.num("bInterfaceClass").unwrap_or(0xff) as u8,
+                    c.num("bInterfaceSubClass").unwrap_or(0) as u8,
+                    c.num("bInterfaceProtocol").unwrap_or(0) as u8,
+                )
+            })
+            .collect();
+        let kind = usb_kind(&classes, o.num("bDeviceClass").unwrap_or(0) as u8, &name);
+        let running = o.num("Device Speed").map(usb_speed);
+        let bcd = o.num("bcdUSB").unwrap_or(0x200);
+        let capable = match running {
+            Some(r) if bcd >= 0x300 && r.mbps() < 5_000 => Some(Speed::USB_5G),
+            r => r,
+        };
+        // locationID: bus in the top byte, then one nibble per hub tier.
+        let loc = o.num("locationID").unwrap_or(0) as u32;
+        let bus = loc >> 24;
+        let path: Vec<String> = (0..6)
+            .map(|i| (loc >> (20 - 4 * i)) & 0xf)
+            .take_while(|&n| n != 0)
+            .map(|n| n.to_string())
+            .collect();
+        let port_id = format!("usb:{bus}:{}", path.join("."));
+        if kind == Kind::BluetoothRadio {
+            let id = format!("bt:{}", o.id());
+            snap.ports.push(Port {
+                id: id.clone(),
+                name: name.clone(),
+                kind: PortKind::BluetoothRadio,
+                bus: Bus::Bluetooth,
+                capable: None,
+                user_visible: false,
+                on_usb2_hub: false,
+                spec: "Bluetooth radio".into(),
+            });
+            bt_port.get_or_insert(id);
+        }
+        if !snap.ports.iter().any(|p| p.id == port_id) {
+            snap.ports.push(Port {
+                id: port_id.clone(),
+                name: format!("USB · port {bus}-{}", path.join(".")),
+                kind: PortKind::UsbA,
+                bus: Bus::Usb,
+                capable: None,
+                user_visible: true,
+                on_usb2_hub: false,
+                spec: format!("USB bus {bus}"),
+            });
+        }
+        let mut d = Device::new(format!("usb:{loc:08x}"), name.clone(), kind, Bus::Usb);
+        d.port = Some(port_id);
+        d.running = running;
+        d.capable = capable;
+        if let (Some(r), Some(c)) = (running, capable)
+            && r.mbps() < c.mbps()
+        {
+            d.limit = Some(if r.mbps() <= 480 {
+                Limit::CableOrAdapter
+            } else {
+                Limit::Unknown
+            });
+        }
+        d.vendor_id = Some(vid);
+        d.product_id = Some(pid);
+        d.manufacturer = o
+            .string("USB Vendor Name")
+            .or_else(|| o.string("kUSBVendorString"));
+        d.bus_label = running
+            .map(|r| r.standard())
+            .unwrap_or_else(|| "USB".into());
+        d.hidden = matches!(kind, Kind::Hub | Kind::BluetoothRadio);
+        d.search_query = format!("{name} USB VID_{vid:04X} PID_{pid:04X}");
+        d.raw = vec![
+            ("Location".into(), format!("0x{loc:08x}")),
+            ("bcdUSB".into(), format!("0x{bcd:04x}")),
+        ];
+        usb_index.insert(o.id(), devices.len());
+        devices.push(d);
+    }
+
+    // ---- PCIe -----------------------------------------------------------
+    // Registry ID → (running link, best link, slot port).
+    type Link = (Option<Speed>, Option<Speed>, Option<String>);
+    let mut pci_link: HashMap<u64, Link> = HashMap::new();
+    for o in services(c"IOPCIDevice") {
+        let running = o.num("IOPCIExpressLinkStatus").and_then(pcie);
+        let max = o.num("IOPCIExpressLinkCapabilities").and_then(pcie);
+        let parent = o.parent().filter(|p| p.is(c"IOPCIDevice"));
+        let slot_cap = parent
+            .as_ref()
+            .and_then(|p| p.num("IOPCIExpressLinkCapabilities"))
+            .and_then(pcie);
+        let port_id = parent.as_ref().filter(|_| running.is_some()).map(|p| {
+            let id = format!("pcie:{}", p.id());
+            if !snap.ports.iter().any(|x| x.id == id) {
+                let width = match slot_cap.or(max) {
+                    Some(Speed::Pcie { width, .. }) => width,
+                    _ => 1,
+                };
+                snap.ports.push(Port {
+                    id: id.clone(),
+                    name: format!("PCIe x{width} · {}", p.name()),
+                    kind: PortKind::PcieSlot,
+                    bus: Bus::Pcie,
+                    capable: slot_cap.or(max),
+                    user_visible: true,
+                    on_usb2_hub: false,
+                    spec: slot_cap.or(max).map(|c| c.standard()).unwrap_or_default(),
+                });
+            }
+            id
+        });
+        pci_link.insert(o.id(), (running, max, port_id.clone()));
+        let class = o.u32_data("class-code").unwrap_or(0) >> 8;
+        let kind = match class {
+            0x0300 | 0x0302 | 0x0380 => Kind::Graphics,
+            0x0200 | 0x0280 => Kind::Network,
+            _ => continue,
+        };
+        let name = o.string("model").unwrap_or_else(|| match kind {
+            Kind::Graphics => "Graphics".into(),
+            _ => "Network adapter".into(),
+        });
+        let mut d = Device::new(
+            format!("pci:{}", o.id()),
+            tidy(&name),
+            kind,
+            if kind == Kind::Network {
+                Bus::Network
+            } else {
+                Bus::Pcie
+            },
+        );
+        d.vendor_id = o.u32_data("vendor-id").map(|v| v as u16);
+        d.product_id = o.u32_data("device-id").map(|v| v as u16);
+        d.running = running;
+        d.capable = max;
+        d.idles_down = kind == Kind::Graphics;
+        d.port = port_id;
+        d.bus_label = if running.is_some() {
+            "PCI Express".into()
+        } else {
+            "Built in".into()
+        };
+        if d.is_slow() {
+            d.limit = Some(match (slot_cap, max) {
+                (
+                    Some(Speed::Pcie {
+                        generation: sg,
+                        width: sw,
+                    }),
+                    Some(Speed::Pcie {
+                        generation: dg,
+                        width: dw,
+                    }),
+                ) if sg < dg || sw < dw => Limit::Port,
+                _ => Limit::Unknown,
+            });
+        }
+        d.search_query = d.name.clone();
+        snap.devices.push(d);
+    }
+
+    // ---- Storage --------------------------------------------------------
+    for o in services(c"IOBlockStorageDevice") {
+        let dev = o.prop("Device Characteristics");
+        let proto = o.prop("Protocol Characteristics");
+        let interconnect = proto
+            .as_ref()
+            .and_then(|p| dict_string(p, "Physical Interconnect"))
+            .unwrap_or_default();
+        if interconnect.contains("Virtual") {
+            continue; // disk images
+        }
+        let product = dev
+            .as_ref()
+            .and_then(|d| dict_string(d, "Product Name"))
+            .unwrap_or_else(|| "Drive".into());
+        let name = tidy(&product);
+        let external = proto
+            .as_ref()
+            .and_then(|p| dict_string(p, "Physical Interconnect Location"))
+            .is_some_and(|l| l == "External");
+        if let Some(u) = o
+            .ancestor(c"IOUSBHostDevice")
+            .and_then(|u| usb_index.get(&u.id()).copied())
+        {
+            let d = &mut devices[u];
+            d.kind = Kind::Storage;
+            d.removable = true;
+            d.name = name.clone();
+            d.bus_label = format!(
+                "{} · USB storage",
+                d.running
+                    .map(|r| r.standard())
+                    .unwrap_or_else(|| "USB".into())
+            );
+            d.search_query = name;
+            continue;
+        }
+        let mut d = Device::new(
+            format!("blk:{}", o.id()),
+            name.clone(),
+            Kind::Storage,
+            Bus::Storage,
+        );
+        d.removable = external;
+        if let Some(pci) = o.ancestor(c"IOPCIDevice")
+            && let Some((running, max, port)) = pci_link.get(&pci.id())
+        {
+            d.running = *running;
+            d.capable = *max;
+            d.port = port.clone();
+            if d.is_slow() {
+                d.limit = Some(Limit::Unknown);
+            }
+        }
+        d.bus_label = match interconnect.as_str() {
+            "PCI-Express" => "NVMe · PCIe".into(),
+            "SATA" => "SATA".into(),
+            "Apple Fabric" => "Built-in SSD".into(),
+            "" => "Storage".into(),
+            other => other.to_string(),
+        };
+        d.search_query = name;
+        snap.devices.push(d);
+    }
+    snap.devices.extend(devices);
+
+    // ---- Displays -------------------------------------------------------
+    if let Ok(ids) = core_graphics::display::CGDisplay::active_displays() {
+        for id in ids {
+            let disp = core_graphics::display::CGDisplay::new(id);
+            let builtin = disp.is_builtin();
+            let name = if builtin {
+                "Built-in display".to_string()
+            } else {
+                "External display".to_string()
+            };
+            let mut d = Device::new(
+                format!("display:{id}"),
+                name.clone(),
+                Kind::Monitor,
+                Bus::Display,
+            );
+            d.bus_label = if builtin {
+                "Built-in".into()
+            } else {
+                "Display".into()
+            };
+            if let Some(mode) = disp.display_mode() {
+                let hz = mode.refresh_rate();
+                d.extra.push((
+                    "Mode".into(),
+                    if hz > 0.0 {
+                        format!(
+                            "{} × {} · {hz:.0} Hz",
+                            mode.pixel_width(),
+                            mode.pixel_height()
+                        )
+                    } else {
+                        format!("{} × {}", mode.pixel_width(), mode.pixel_height())
+                    },
+                ));
+            }
+            d.vendor_id = Some(disp.vendor_number() as u16);
+            d.product_id = Some(disp.model_number() as u16);
+            d.search_query = name;
+            snap.devices.push(d);
+        }
+    }
+
+    // ---- Memory, Bluetooth ----------------------------------------------
+    add_memory(&mut snap, &memory());
+    snap.notes
+        .push("Bluetooth devices: listed on Windows today; macOS support is coming.".into());
+
+    snap.devices.sort_by(|a, b| {
+        a.bus
+            .cmp(&b.bus)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    snap
+}
+
+/// Memory modules from `system_profiler SPMemoryDataType -json` (a read-only
+/// report; macOS has no public API for it). Run once per process.
+fn memory() -> Memory {
+    static CACHE: std::sync::OnceLock<Memory> = std::sync::OnceLock::new();
+    CACHE.get_or_init(read_memory).clone()
+}
+
+fn read_memory() -> Memory {
+    let out = std::process::Command::new("/usr/sbin/system_profiler")
+        .args(["SPMemoryDataType", "-json"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
+    let Some(json) = out.and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+    else {
+        return Memory::default();
+    };
+    let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let size_mb = |t: &str| {
+        let mut it = t.split_whitespace();
+        let n: f64 = it.next()?.parse().ok()?;
+        Some(match it.next()? {
+            "TB" => n * 1024.0 * 1024.0,
+            "GB" => n * 1024.0,
+            _ => n,
+        } as u64)
+    };
+    let kind = |t: &str| -> &'static str {
+        match t {
+            "DDR3" => "DDR3",
+            "DDR4" => "DDR4",
+            "DDR5" => "DDR5",
+            "LPDDR3" => "LPDDR3",
+            "LPDDR4" | "LPDDR4X" => "LPDDR4",
+            "LPDDR5" | "LPDDR5X" => "LPDDR5",
+            _ => "RAM",
+        }
+    };
+    // Part numbers on Intel Macs are hex-encoded ASCII ("0x4D3437...").
+    let part = |p: String| {
+        p.strip_prefix("0x")
+            .and_then(|h| {
+                let bytes: Option<Vec<u8>> = (0..h.len() / 2)
+                    .map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok())
+                    .collect();
+                bytes.map(|b| {
+                    String::from_utf8_lossy(&b)
+                        .trim_matches(char::from(0))
+                        .trim()
+                        .to_string()
+                })
+            })
+            .unwrap_or(p)
+    };
+    let mut mem = Memory::default();
+    for top in json
+        .get("SPMemoryDataType")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if let Some(items) = top.get("_items").and_then(|v| v.as_array()) {
+            // Intel Macs: one entry per slot.
+            mem.slots += items.len();
+            for m in items {
+                let Some(mb) = s(m, "dimm_size").as_deref().and_then(size_mb) else {
+                    continue;
+                };
+                let mts = s(m, "dimm_speed")
+                    .and_then(|v| v.split_whitespace().next()?.parse().ok())
+                    .unwrap_or(0);
+                let p = part(s(m, "dimm_part_number").unwrap_or_default());
+                mem.modules.push(Module {
+                    slot: s(m, "_name").unwrap_or_default(),
+                    bank: String::new(),
+                    size_mb: mb,
+                    kind: kind(&s(m, "dimm_type").unwrap_or_default()),
+                    rated_mts: mts,
+                    configured_mts: mts,
+                    manufacturer: crate::smbios::maker(
+                        &s(m, "dimm_manufacturer").unwrap_or_default(),
+                        &p,
+                    ),
+                    part: p,
+                    form: "",
+                });
+            }
+        } else if let Some(mb) = s(top, "SPMemoryDataType").as_deref().and_then(size_mb) {
+            // Apple silicon: unified memory, one entry.
+            mem.slots += 1;
+            mem.modules.push(Module {
+                slot: "Unified memory".into(),
+                bank: String::new(),
+                size_mb: mb,
+                kind: kind(&s(top, "dimm_type").unwrap_or_default()),
+                rated_mts: 0,
+                configured_mts: 0,
+                manufacturer: s(top, "dimm_manufacturer").unwrap_or_default(),
+                part: String::new(),
+                form: "",
+            });
+        }
+    }
+    mem
+}
+
+// ---- Change notifications -------------------------------------------------
+
+pub struct Watch;
+
+type Callback = Box<dyn Fn() + Send + Sync>;
+
+extern "C" fn on_match(refcon: *mut c_void, iter: IoObject) {
+    // Re-arm the notification by draining its iterator, then report.
+    let _ = drain_borrowed(iter);
+    if !refcon.is_null() {
+        // SAFETY: `refcon` is the leaked Callback, alive for the process.
+        #[allow(unsafe_code)]
+        let cb = unsafe { &*(refcon as *const Callback) };
+        cb();
+    }
+}
+
+#[allow(unsafe_code)]
+fn drain_borrowed(it: IoObject) -> usize {
+    let mut n = 0;
+    loop {
+        // SAFETY: stepping an iterator IOKit owns; release each object.
+        let o = unsafe { IOIteratorNext(it) };
+        if o == 0 {
+            return n;
+        }
+        // SAFETY: releasing the reference IOIteratorNext gave us.
+        unsafe { IOObjectRelease(o) };
+        n += 1;
+    }
+}
+
+/// USB and storage arrivals and removals, through IOKit match
+/// notifications on a thread with its own run loop. Listening only.
+#[allow(unsafe_code)]
+pub fn watch(callback: Callback) -> Option<Watch> {
+    let refcon = Box::into_raw(Box::new(callback)) as usize;
+    std::thread::Builder::new()
+        .name("plugged-iokit".into())
+        .spawn(move || {
+            // SAFETY: a notification port and run loop for this thread only;
+            // the matching dictionaries are consumed by each registration.
+            unsafe {
+                let port = IONotificationPortCreate(MAIN_PORT);
+                if port.is_null() {
+                    return;
+                }
+                CFRunLoopAddSource(
+                    CFRunLoopGetCurrent(),
+                    IONotificationPortGetRunLoopSource(port),
+                    kCFRunLoopDefaultMode,
+                );
+                for class in [c"IOUSBHostDevice", c"IOBlockStorageDevice"] {
+                    for kind in [c"IOServiceFirstMatch", c"IOServiceTerminate"] {
+                        let mut it = 0;
+                        let name = CString::from(class);
+                        if IOServiceAddMatchingNotification(
+                            port,
+                            kind.as_ptr(),
+                            IOServiceMatching(name.as_ptr()) as CFDictionaryRef,
+                            on_match,
+                            refcon as *mut c_void,
+                            &mut it,
+                        ) == 0
+                        {
+                            // Arm it: drain what already exists, without reporting.
+                            drain_borrowed(it);
+                        }
+                    }
+                }
+                CFRunLoopRun();
+            }
+        })
+        .ok()?;
+    Some(Watch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_link_registers() {
+        assert_eq!(
+            pcie(0x44),
+            Some(Speed::Pcie {
+                generation: 4,
+                width: 4
+            })
+        );
+        assert_eq!(
+            pcie(0x103),
+            Some(Speed::Pcie {
+                generation: 3,
+                width: 16
+            })
+        );
+        assert_eq!(usb_speed(2), Speed::USB_HIGH);
+    }
+}

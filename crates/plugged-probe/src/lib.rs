@@ -5,24 +5,43 @@
 //! Read-only by design (SPECIFICATION.md §3, AGENTS.md §1): every OS call in
 //! here is a query, and each one says which API it is and why it can't
 //! change anything. No call re-enumerates, resets or configures a device.
+//!
+//! Windows: CfgMgr32, USB hub IOCTLs, SMBIOS. Linux: sysfs and uevents.
+//! macOS: the IOKit registry, CoreGraphics and system_profiler (memory).
 
 use plugged_core::Snapshot;
 
+mod common;
+mod ids;
+mod smbios;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as os;
+#[cfg(target_os = "macos")]
+use macos as os;
+#[cfg(windows)]
+use windows as os;
 
 /// Everything the OS reports right now. Never fails: values that can't be
 /// read are left out and named in `Snapshot::notes`.
 pub fn snapshot() -> Snapshot {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     {
-        windows::snapshot()
+        os::snapshot()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Snapshot {
             notes: vec![
-                "Plugged reads devices on Windows today. macOS and Linux support is on the way: follow github.com/TriptoAfsin/plugged for updates.".into(),
+                "Plugged reads devices on Windows, macOS and Linux; this system isn't supported."
+                    .into(),
             ],
             ..Default::default()
         }
@@ -32,11 +51,11 @@ pub fn snapshot() -> Snapshot {
 /// Calls `on_change` (from an OS thread) whenever a device arrives or leaves.
 /// Keep the returned watcher alive; dropping it stops the notifications.
 pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Option<Watcher> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     {
-        windows::watch(Box::new(on_change)).map(|w| Watcher { _inner: w })
+        os::watch(Box::new(on_change)).map(|w| Watcher { _inner: w })
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = on_change;
         None
@@ -44,8 +63,8 @@ pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Option<Watcher> {
 }
 
 pub struct Watcher {
-    #[cfg(windows)]
-    _inner: windows::Watch,
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    _inner: os::Watch,
 }
 
 /// The local wall-clock time as (hour, minute, second), for "last scan 14:06"
@@ -58,13 +77,19 @@ pub fn local_clock() -> (u8, u8, u8) {
         let t = unsafe { ::windows::Win32::System::SystemInformation::GetLocalTime() };
         (t.wHour as u8, t.wMinute as u8, t.wSecond as u8)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     {
-        let s = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-            % 86_400;
-        ((s / 3600) as u8, (s / 60 % 60) as u8, (s % 60) as u8)
+        // SAFETY: time() and localtime_r() only read the clock and fill the
+        // zeroed struct passed to them.
+        unsafe {
+            let now = libc::time(std::ptr::null_mut());
+            let mut tm: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&now, &mut tm);
+            (tm.tm_hour as u8, tm.tm_min as u8, tm.tm_sec as u8)
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        (0, 0, 0)
     }
 }

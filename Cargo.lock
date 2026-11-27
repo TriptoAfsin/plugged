@@ -3771,7 +3771,12 @@ dependencies = [
 name = "plugged-probe"
 version = "0.2.1"
 dependencies = [
+ "core-foundation 0.10.0",
+ "core-foundation-sys",
+ "core-graphics 0.24.0",
+ "libc",
  "plugged-core",
+ "serde_json",
  "windows 0.61.3",
 ]
 

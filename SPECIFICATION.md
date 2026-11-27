@@ -177,6 +177,8 @@ Deferred from the checklist; revisit after M3: USB error counters, What woke my 
 
 ## 6. Where the data comes from
 
+Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays and memory, and watch for changes. Bluetooth devices, problem codes and free ports are Windows-only for now.
+
 All calls are read-only queries. No helper process, no driver.
 
 ### Windows

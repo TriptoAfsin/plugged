@@ -46,3 +46,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      # The probe on a real system: every device this runner has, and the
+      # notes for what it couldn't read. Fails if the probe panics.
+      - name: Smoke test (plugged list)
+        run: |
+          cargo run -q -p plugged-cli --locked -- list --all
+          cargo run -q -p plugged-cli --locked -- ports

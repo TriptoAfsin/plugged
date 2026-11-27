@@ -20,7 +20,7 @@ A small, fast, native hardware inspector for Windows, macOS and Linux, written i
 </p>
 
 > [!NOTE]
-> **Early days.** Device reading works on Windows; macOS and Linux builds are available but their device probes are still to come. The screenshots are mockups with sample data. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
+> **Early days.** Device reading works on Windows, macOS and Linux; Windows has the most detail so far. The screenshots are mockups with sample data. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
 
 ## Why
 
@@ -98,7 +98,7 @@ brew install --cask triptoafsin/tap/plugged
 
 The cask clears macOS's quarantine flag after installing (see below), so Plugged opens straight away.
 
-Device reading works on **Windows** today. The macOS and Linux probes are next; until then those builds open with a notice.
+Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free-port listing. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
 **Unsigned builds.** The downloads aren't code-signed yet. Every release lists the SHA-256 checksum of each file.
 
