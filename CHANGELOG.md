@@ -22,3 +22,10 @@ The first build, for Windows 10 and 11 (x64).
 
 ### Safety
 - Plugged only reads. It never changes drivers, devices or settings, and never asks for administrator rights.
+
+### Known issues
+- Memory use is about 75 MB and idle CPU about 1 %, above the targets in the spec (40 MB, 0 %).
+- Some devices show a generic name ("USB Audio") until the offline vendor and product list arrives.
+- USB ports are named by number ("USB · port 3"); naming ports is planned.
+- No tray icon, find box, Safe eject or saved settings yet.
+- The download isn't code-signed, so SmartScreen warns on first run.
