@@ -2,6 +2,7 @@
 
 //! The device model: what a probe reports and the UI shows.
 
+use crate::board::{Board, LaneSource, Placement};
 use crate::speed::Speed;
 use serde::{Deserialize, Serialize};
 
@@ -242,6 +243,16 @@ pub struct Device {
     /// ("Size", "16 GB"), ("Slot", "DIMM_A1").
     #[serde(default)]
     pub extra: Vec<(String, String)>,
+    /// Where its PCIe lanes come from (PCIe devices, and USB and SATA
+    /// devices through their controller).
+    #[serde(default)]
+    pub lanes_from: Option<LaneSource>,
+    /// The board slot it sits in, when the firmware names it ("PCIE1").
+    #[serde(default)]
+    pub slot: Option<String>,
+    /// Where it's plugged in: a guess the user can correct.
+    #[serde(default)]
+    pub placement: Option<Placement>,
     /// What the search button searches for: model and IDs, never labels
     /// or serials (SPECIFICATION.md F07).
     pub search_query: String,
@@ -280,6 +291,9 @@ impl Device {
             hidden: false,
             connected: true,
             extra: Vec::new(),
+            lanes_from: None,
+            slot: None,
+            placement: None,
             instance_ids: Vec::new(),
             raw: Vec::new(),
         }
@@ -325,6 +339,9 @@ pub struct Snapshot {
     /// Values the probe couldn't read, said once ("PCIe link speed: not
     /// reported"), never as errors.
     pub notes: Vec<String>,
+    /// The motherboard, CPU and chipset, when the firmware says.
+    #[serde(default)]
+    pub board: Option<Board>,
 }
 
 impl Snapshot {

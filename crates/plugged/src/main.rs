@@ -39,6 +39,7 @@ fn main() {
                 KeyBinding::new("ctrl-r", view::Scan, None),
                 KeyBinding::new("ctrl-1", view::ShowCards, None),
                 KeyBinding::new("ctrl-2", view::ShowTable, None),
+                KeyBinding::new("ctrl-3", view::ShowBoard, None),
                 KeyBinding::new("ctrl-shift-l", view::ToggleTheme, None),
                 KeyBinding::new("escape", view::ClearSelection, None),
                 KeyBinding::new("ctrl-shift-c", view::CopyId, None),

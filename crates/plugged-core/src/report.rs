@@ -36,7 +36,7 @@ pub fn markdown(snap: &Snapshot, issues: &[Issue]) -> String {
 }
 
 pub fn json(snap: &Snapshot, issues: &[Issue]) -> String {
-    let v = serde_json::json!({ "devices": snap.visible().collect::<Vec<_>>(), "ports": snap.ports, "issues": issues });
+    let v = serde_json::json!({ "devices": snap.visible().collect::<Vec<_>>(), "ports": snap.ports, "board": snap.board, "issues": issues });
     serde_json::to_string_pretty(&v).unwrap_or_default()
 }
 

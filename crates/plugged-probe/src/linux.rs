@@ -613,8 +613,13 @@ pub fn snapshot() -> Snapshot {
     snap.notes.push(
         "Bluetooth devices: listed on Windows today; Linux support (BlueZ) is coming.".into(),
     );
+    let mut board = None;
     match fs::read("/sys/firmware/dmi/tables/DMI") {
-        Ok(table) => add_memory(&mut snap, &crate::smbios::parse(&table)),
+        Ok(table) => {
+            let firmware = crate::smbios::parse(&table);
+            add_memory(&mut snap, &firmware);
+            board = Some(firmware.board);
+        }
         Err(_) => {
             // The table is root-only on most distributions: show the total.
             if let Some(kb) = read("/proc/meminfo").and_then(|m| {
@@ -639,12 +644,83 @@ pub fn snapshot() -> Snapshot {
         }
     }
 
+    // The board without root: the world-readable DMI files and cpuinfo.
+    let board = board.unwrap_or_else(|| {
+        let dmi = |f: &str| read(Path::new("/sys/class/dmi/id").join(f)).unwrap_or_default();
+        let model = dmi("board_name");
+        plugged_core::Board {
+            maker: dmi("board_vendor"),
+            chipset: plugged_core::board::chipset_from_model(&model),
+            model,
+            cpu: read("/proc/cpuinfo")
+                .and_then(|c| {
+                    c.lines()
+                        .find(|l| l.starts_with("model name"))
+                        .and_then(|l| l.split_once(':'))
+                        .map(|(_, v)| v.trim().to_string())
+                })
+                .unwrap_or_default(),
+            ..Default::default()
+        }
+    });
+    let mut chains = crate::common::Chains::new();
+    for d in &snap.devices {
+        let p = match d.id.split_once(':') {
+            Some(("usb", n)) => format!("/sys/bus/usb/devices/{n}"),
+            Some(("pci", a)) => format!("/sys/bus/pci/devices/{a}"),
+            Some(("blk", b)) => format!("/sys/class/block/{b}"),
+            Some(("drm", c)) => format!("/sys/class/drm/{c}"),
+            _ => continue,
+        };
+        let chain = pci_chain(&real(Path::new(&p)));
+        if !chain.is_empty() {
+            chains.insert(d.id.clone(), chain);
+        }
+    }
+    let uplink = dirs("/sys/bus/pci/devices").into_iter().find_map(|dir| {
+        let h = pci_hop(&name_of(&dir))?;
+        plugged_core::board::is_chipset_uplink(&h).then(|| (h, pcie_link(&dir, "current")))
+    });
+    crate::common::finish_board(&mut snap, Some(board), &chains, uplink);
+
     snap.devices.sort_by(|a, b| {
         a.bus
             .cmp(&b.bus)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     snap
+}
+
+/// "0000:00:02.1" → its IDs and address from sysfs.
+fn pci_hop(addr: &str) -> Option<plugged_core::board::Hop> {
+    let mut parts = addr.split([':', '.']);
+    let (_domain, bus, dev, func) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let dir = Path::new("/sys/bus/pci/devices").join(addr);
+    Some(plugged_core::board::Hop {
+        vendor: u16::try_from(hex(dir.join("vendor"))?).ok()?,
+        device: u16::try_from(hex(dir.join("device"))?).ok()?,
+        loc: Some((
+            u8::from_str_radix(bus, 16).ok()?,
+            u8::from_str_radix(dev, 16).ok()?,
+            u8::from_str_radix(func, 16).ok()?,
+        )),
+    })
+}
+
+/// The PCI functions in a sysfs path, device first, bus 0 last.
+fn pci_chain(path: &Path) -> Vec<plugged_core::board::Hop> {
+    let mut v: Vec<_> = path
+        .components()
+        .filter_map(|c| {
+            let c = c.as_os_str().to_string_lossy();
+            let b = c.as_bytes();
+            (b.len() == 12 && b[4] == b':' && b[7] == b':' && b[10] == b'.')
+                .then(|| pci_hop(&c))
+                .flatten()
+        })
+        .collect();
+    v.reverse();
+    v
 }
 
 /// The monitor's name from its EDID (descriptor tag 0xFC).

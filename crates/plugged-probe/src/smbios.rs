@@ -27,6 +27,9 @@ pub struct Module {
 pub struct Memory {
     pub modules: Vec<Module>,
     pub slots: usize,
+    /// The board, CPU, expansion slots and internal connectors (types 2,
+    /// 4, 8 and 9). Lane sources are filled in later from the PCI tree.
+    pub board: plugged_core::Board,
 }
 
 fn memory_type(code: u8) -> &'static str {
@@ -178,12 +181,62 @@ pub fn parse(table: &[u8]) -> Memory {
                     });
                 }
             }
+            2 => {
+                out.board.maker = clean(s(0x04));
+                out.board.model = clean(s(0x05));
+                out.board.chipset = plugged_core::board::chipset_from_model(&out.board.model);
+            }
+            4 if out.board.cpu.is_empty() => {
+                out.board.cpu = clean(s(0x10));
+            }
+            8 => {
+                // Internal connectors: the internal reference designator,
+                // or the external one when it names a header.
+                let name = clean(s(0x06));
+                let internal = f.get(0x05).copied().unwrap_or(0);
+                if !name.is_empty() && internal == 0 {
+                    out.board.headers.push(name);
+                }
+            }
+            9 => {
+                let code = f.get(0x05).copied().unwrap_or(0);
+                let kind = plugged_core::board::slot_kind(code);
+                if kind != plugged_core::board::SlotKind::Other {
+                    // Bus and device/function arrived in SMBIOS 2.6.
+                    let root = match (f.get(0x0F), f.get(0x10)) {
+                        (Some(&bus), Some(&devfn)) if devfn != 0xFF && bus != 0xFF => {
+                            Some((bus, devfn >> 3, devfn & 7))
+                        }
+                        _ => None,
+                    };
+                    out.board.slots.push(plugged_core::board::Slot {
+                        name: s(0x04),
+                        kind,
+                        width: plugged_core::board::slot_width(f.get(0x06).copied().unwrap_or(0)),
+                        in_use: f.get(0x07) == Some(&4),
+                        root,
+                        lanes_from: None,
+                    });
+                }
+            }
             127 => break,
             _ => {}
         }
         at = end + 2;
     }
     out
+}
+
+/// Firmware placeholders ("To be filled by O.E.M.", "Default string") and
+/// padding become empty.
+fn clean(v: String) -> String {
+    let t = v.trim();
+    let l = t.to_lowercase();
+    if l.contains("o.e.m") || l.starts_with("default string") || l == "unknown" || l.is_empty() {
+        String::new()
+    } else {
+        t.to_string()
+    }
 }
 
 #[cfg(test)]

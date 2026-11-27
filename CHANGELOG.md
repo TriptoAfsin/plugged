@@ -5,12 +5,18 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
+- Board view (Ctrl+3): which devices get PCIe lanes from the CPU and which share the chipset's link, the board's PCIe and M.2 slots, and where each device is plugged in (back panel, front panel, on the board), with an optional drawing of the board. Slow slots are marked and their tooltips explain why.
+- Tell Plugged where a device is plugged in (Back / Front / Board) from the detail panel; it's remembered per port.
+- About card with the version, licence and buttons for the GitHub repository, issues and releases.
+- The JSON report includes the board, CPU, slots and chipset link.
 - Device reading on Linux: USB (speed, port, polling rate, power), PCIe link speed and width with the slot's own limit, NVMe and SATA drives with their link speed, displays (names from EDID), memory (total, or every module with root), and live updates from the kernel. Names come from the system's pci.ids and usb.ids.
 - Device reading on macOS: USB, PCIe, storage (NVMe, SATA, USB drives, the built-in SSD), displays with their mode and refresh rate, memory modules, and live updates from IOKit.
 - A social preview image for the GitHub repository (`docs/social-preview.png`).
 - Filter chips beside the find box: USB, USB-C, PCIe, NVMe, SATA, Bluetooth, Display and Memory (any of them), plus Slow and Problems (narrowing).
 - Battery gauges for devices that report a level, in the cards and the side panel; paired devices that are off show their last known level.
 - Any text cut short with "…" shows in full in a tooltip.
+- A Microsoft Store package (MSIX), built by the release workflow for submission in Partner Center. The Store version gets the `plugged` command in terminals too, and leaves updates to the Store.
+- A privacy policy (`PRIVACY.md`).
 
 ## [0.2.1] - 2026-11-27
 

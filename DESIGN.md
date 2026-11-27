@@ -34,6 +34,9 @@ All colours are tokens in `plugged-theme`. Components never contain a literal co
 | `warn` / `warn_bg` | `#E6B450` / `rgba(230,180,80,.13)` | `#8F5B00` / `#FFF2D9` | Slow link, slow slot |
 | `bad` / `bad_bg` | `#F07A7A` / `rgba(240,122,122,.13)` | `#C12F2F` / `#FDE9E9` | Dropout, no driver, error |
 | `lane_off` | `#2A2B31` | `#E6E8EC` | Unused lanes in lane bars |
+| `lane_cpu` | `#7AA2F7` | `#2456C9` | Lanes and traces that come from the CPU (Board view) |
+| `lane_chip` | `#B49CF2` | `#6B4FC8` | Lanes and traces that come from the chipset (Board view) |
+| `scrim` | `rgba(0,0,0,.55)` | `rgba(20,20,40,.25)` | Behind the About card |
 | `brand` | `#8B7CF6` | `#8B7CF6` | App icon only; never in the UI chrome |
 
 Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `panel`; status colours ≥ 4.5:1 as text on their `_bg`. Status is never colour alone: every status also has an icon or a word.
@@ -78,7 +81,8 @@ Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `pan
 - One set: line icons on a 24 px grid, 1.6 px stroke (1.8 at ≤ 16 px), round caps and joins, tinted with `currentColor` from tokens. SVG in `assets/icons/`.
 - **Devices:** ssd, nvme, hdd, sd-card, mic, webcam, earbuds, headphones, speaker, gpu, cpu, keyboard, mouse, gamepad, pen, monitor, printer, phone, battery, sound, capture, receiver (2.4 GHz dongle), unknown.
 - **Buses and ports:** usb, usbc, hub, pcie, sata, thunderbolt, bluetooth, ethernet, wifi, hdmi, displayport.
-- **Status and actions:** warn, dropout, search, globe, copy, history, eject, bolt, filter, cards, table, tree, refresh (Scan), sun, moon, settings, plug.
+- **Board:** cpu, chipset, board, m2, header, front-panel, back-panel. CPU and chipset always carry their lane colour. NVMe drives use `nvme`, not `ssd`.
+- **Status and actions:** info (About), warn, dropout, search, globe, copy, history, eject, bolt, filter, cards, table, tree, refresh (Scan), sun, moon, settings, plug.
 - Device icon is picked from the device class and kind, never from the vendor. Unknown kinds get `unknown`, never a blank.
 - No emoji in UI text. No second icon set.
 
@@ -100,6 +104,7 @@ Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `pan
 ├────────────────────────────────────────────────────┤  notes (warn / bad)   │
 │ Cards (masonry, 3 columns at 1080)                 │  facts grid           │
 │   or Table                                         │  Search online ▾      │
+│   or Board: Lane map (default) · Placement · Drawing (optional)
 │   or Tree (F56)                                    │  Copy ID · History    │
 │   or Issues list (Issues tab)                      │  Eject (drives)       │
 ├────────────────────────────────────────────────────┴───────────────────────┤
@@ -125,6 +130,12 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **Scan button:** ghost button with the refresh icon and the word "Scan". While scanning the icon turns once (respecting reduced motion) and the button is disabled; the status bar then says "Scanned · N changes".
 - **Tray popover:** 360 px wide, `float`, 14 px radius. Header (glyph, Plugged, device count, Open window), Issues (up to 3, then "N more"), Recently connected (5 rows with a 28 px icon tile, name, meta line, speed and time), footer with counts per bus and Settings. The tray icon gets a small `bad` dot when there are issues.
 - **Menus and right-click:** `raised` + `float`, 12 px radius; rows with 16 px icon, label, shortcut in `faint`. Device menu: Search online ›, Copy name, Copy hardware ID, Rename…, Eject (drives), Open in Device Manager, Raw properties.
+- **Board view** (Ctrl+3, the third view button): a header (board icon, board name, CPU / RAM / chipset line) and a switch, Lane map · Placement · Drawing, remembered in settings.
+  - *Lane map:* a CPU lanes card and a Chipset link card (segments in `lane_cpu` / `lane_chip`, `lane_off` when free; "x19 asked of an x4 link" in `warn` when the chipset's devices could use more than its link). Below, the CPU block and the chipset block, each with its icon, and one row per device: connector, lanes in mono ("x16 · 5.0", "x2 of 4"), then a row with slot, device icon (18 px), name and speed. Quieter outlined rows add memory and the USB and SATA devices behind each side.
+  - *Placement:* a slim lane strip, then three columns, Back panel / Front panel / On the board, one row per device (3 px lane-colour bar, 18 px icon, name, port, speed). A placement is a guess until the user sets it in the detail panel's Back / Front / Board switch; the choice is saved per port.
+  - *Drawing:* a typical ATX layout: back-panel tiles with 20 px device icons, the CPU socket, DIMMs (filled ones `muted`), the firmware's PCIe and M.2 slots with the device in each, SATA, the chipset with its devices, and the firmware's connectors. A note says positions are typical, not the user's exact board.
+  - Issues everywhere in the Board view: a row, slot or tile running below its best gets `warn_bg`, a `warn` ring, a warn icon and its speed in `warn`. Its tooltip says why and what to do (the issue's advice, which names the chipset's shared link when that's the reason); a click selects it.
+- **About card:** the info button in the title bar opens a 400 px card on `scrim`: glyph, name, version, one line on what Plugged does, Source / Licence / Privacy / Safety facts, a primary "GitHub repository" button and "Report an issue" / "Releases". Esc, the close button or a click outside closes it.
 - **Theme button:** sun in dark, moon in light. Long-press or right-click offers Follow system.
 
 ## Motion

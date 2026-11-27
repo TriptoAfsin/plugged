@@ -34,6 +34,11 @@ pub struct Theme {
     pub bad_bg: Hsla,
     pub neutral_bg: Hsla,
     pub lane_off: Hsla,
+    /// Lanes and traces from the CPU, and from the chipset (Board view).
+    pub lane_cpu: Hsla,
+    pub lane_chip: Hsla,
+    /// Behind a dialog (About).
+    pub scrim: Hsla,
     pub close_hover: Hsla,
     /// A card or tile under the pointer: a step brighter than `raised`.
     pub card_hover: Hsla,
@@ -69,6 +74,9 @@ impl Theme {
             bad_bg: rgba(0xf07a7a21).into(),
             neutral_bg: rgb(0x25262c).into(),
             lane_off: rgb(0x2a2b31).into(),
+            lane_cpu: rgb(0x7aa2f7).into(),
+            lane_chip: rgb(0xb49cf2).into(),
+            scrim: rgba(0x0000008c).into(),
             close_hover: rgb(0xc42b1c).into(),
             card_hover: rgb(0x23242a).into(),
             hover_ring: rgba(0x7aa2f773).into(),
@@ -100,6 +108,9 @@ impl Theme {
             bad_bg: rgb(0xfde9e9).into(),
             neutral_bg: rgb(0xeef0f3).into(),
             lane_off: rgb(0xe6e8ec).into(),
+            lane_cpu: rgb(0x2456c9).into(),
+            lane_chip: rgb(0x6b4fc8).into(),
+            scrim: rgba(0x14142840).into(),
             close_hover: rgb(0xc42b1c).into(),
             card_hover: rgb(0xfbfcfe).into(),
             hover_ring: rgba(0x2456c966).into(),

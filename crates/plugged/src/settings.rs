@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What Plugged remembers between runs: where its window was. Kept in a
+//! What Plugged remembers between runs: where its window was, the Board
+//! view's mode and where the user says devices are plugged in. Kept in a
 //! small JSON file in the per-user app data folder (SPECIFICATION.md §7).
 
 use gpui::{App, Bounds, DisplayId, Window, WindowBounds, px, size};
@@ -20,6 +21,12 @@ pub struct WindowPlace {
 pub struct Settings {
     #[serde(default)]
     pub window: Option<WindowPlace>,
+    /// Where the user says devices are plugged in, by port (or device) ID.
+    #[serde(default)]
+    pub placements: std::collections::BTreeMap<String, plugged_core::Placement>,
+    /// The Board view's last mode: "lanes", "placement" or "drawing".
+    #[serde(default)]
+    pub board_mode: Option<String>,
 }
 
 /// The per-user folder: %APPDATA%\Plugged, ~/Library/Application
@@ -122,6 +129,7 @@ mod tests {
                 h: 680.0,
                 maximized: false,
             }),
+            ..Default::default()
         };
         let text = serde_json::to_string(&s).unwrap_or_default();
         assert_eq!(serde_json::from_str::<Settings>(&text).ok(), Some(s));

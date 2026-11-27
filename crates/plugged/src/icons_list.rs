@@ -3,12 +3,20 @@
 
 pub const ICONS: &[(&str, &[u8])] = &[
     (
+        "icons/back-panel.svg",
+        include_bytes!("../../../assets/icons/back-panel.svg"),
+    ),
+    (
         "icons/battery.svg",
         include_bytes!("../../../assets/icons/battery.svg"),
     ),
     (
         "icons/bluetooth.svg",
         include_bytes!("../../../assets/icons/bluetooth.svg"),
+    ),
+    (
+        "icons/board.svg",
+        include_bytes!("../../../assets/icons/board.svg"),
     ),
     (
         "icons/bolt.svg",
@@ -21,6 +29,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/chevron.svg",
         include_bytes!("../../../assets/icons/chevron.svg"),
+    ),
+    (
+        "icons/chipset.svg",
+        include_bytes!("../../../assets/icons/chipset.svg"),
     ),
     (
         "icons/close.svg",
@@ -59,6 +71,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/filter.svg"),
     ),
     (
+        "icons/front-panel.svg",
+        include_bytes!("../../../assets/icons/front-panel.svg"),
+    ),
+    (
         "icons/gamepad.svg",
         include_bytes!("../../../assets/icons/gamepad.svg"),
     ),
@@ -75,6 +91,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/hdd.svg"),
     ),
     (
+        "icons/header.svg",
+        include_bytes!("../../../assets/icons/header.svg"),
+    ),
+    (
         "icons/headphones.svg",
         include_bytes!("../../../assets/icons/headphones.svg"),
     ),
@@ -87,8 +107,16 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/hub.svg"),
     ),
     (
+        "icons/info.svg",
+        include_bytes!("../../../assets/icons/info.svg"),
+    ),
+    (
         "icons/keyboard.svg",
         include_bytes!("../../../assets/icons/keyboard.svg"),
+    ),
+    (
+        "icons/m2.svg",
+        include_bytes!("../../../assets/icons/m2.svg"),
     ),
     (
         "icons/maximise.svg",

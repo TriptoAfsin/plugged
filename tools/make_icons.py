@@ -15,6 +15,14 @@ EXTRA = {
     "minimise": "M5 12h14",
     "maximise": "M6 6h12v12H6z",
     "external": "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+    "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M12 11v6 M12 7.5v.01",
+    # The Board view (DESIGN.md § Components).
+    "chipset": "M6 6h12v12H6z M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M8.5 8.5l2.4 2.4 M15.5 8.5l-2.4 2.4 M8.5 15.5l2.4-2.4 M15.5 15.5l-2.4-2.4 M9 3v3 M12 3v3 M15 3v3 M9 18v3 M12 18v3 M15 18v3",
+    "board": "M3 4h18v16H3z M6 7h5v5H6z M14 7v6 M17 7v6 M6 16h12",
+    "m2": "M2 9h16v6H2z M18 10.5h3v3h-3 M5 12h1 M8 11h3v2H8z M13 11h3v2h-3z",
+    "header": "M4 8h16v8H4z M7.5 11v2 M10.5 11v2 M13.5 11v2 M16.5 11v2",
+    "front-panel": "M7 2h10v20H7z M10.5 7.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M10 15h4 M10 18h4",
+    "back-panel": "M7 2h10v20H7z M10 5h4 M10 8h4 M9.5 12h2 M12.5 12h2 M9.5 15h2 M12.5 15h2",
 }
 
 js = Path("docs/mockups/icons.js").read_text(encoding="utf-8")

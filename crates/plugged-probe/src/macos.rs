@@ -548,6 +548,8 @@ pub fn snapshot() -> Snapshot {
     snap.notes
         .push("Bluetooth devices: listed on Windows today; macOS support is coming.".into());
 
+    // Macs have no separate chipset; placement guesses still apply.
+    crate::common::finish_board(&mut snap, None, &crate::common::Chains::new(), None);
     snap.devices.sort_by(|a, b| {
         a.bus
             .cmp(&b.bus)

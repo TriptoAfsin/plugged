@@ -21,6 +21,7 @@ actions!(
         Scan,
         ShowCards,
         ShowTable,
+        ShowBoard,
         ToggleTheme,
         ClearSelection,
         CopyId,
@@ -142,7 +143,40 @@ const PANEL_W: f32 = 290.0;
 enum ViewMode {
     Cards,
     Table,
+    Board,
 }
+
+/// The Board view's three ways of looking at the board.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoardMode {
+    Lanes,
+    Placement,
+    Drawing,
+}
+
+impl BoardMode {
+    fn key(self) -> &'static str {
+        match self {
+            BoardMode::Lanes => "lanes",
+            BoardMode::Placement => "placement",
+            BoardMode::Drawing => "drawing",
+        }
+    }
+
+    fn from_key(k: &str) -> Self {
+        match k {
+            "placement" => BoardMode::Placement,
+            "drawing" => BoardMode::Drawing,
+            _ => BoardMode::Lanes,
+        }
+    }
+}
+
+#[path = "board_view.rs"]
+mod board_view;
+
+#[path = "about_view.rs"]
+mod about_view;
 
 const ENGINES: [(&str, &str, &str); 4] = [
     ("Google", "google.com", "https://www.google.com/search?q="),
@@ -162,6 +196,11 @@ pub struct Main {
     tracker: DropoutTracker,
     tab: Tab,
     view: ViewMode,
+    board_mode: BoardMode,
+    /// The About card is showing.
+    about_open: bool,
+    /// Where the user says devices are plugged in (settings.json).
+    placements: std::collections::BTreeMap<String, plugged_core::Placement>,
     selected: Option<String>,
     theme_pref: Option<Mode>,
     engine: usize,
@@ -183,6 +222,11 @@ pub struct Main {
     _moved: Subscription,
     /// Bumped on every move or resize; the save waits until it settles.
     place_gen: u64,
+}
+
+/// What a placement is remembered by: the port, else the device.
+fn placement_key(d: &Device) -> String {
+    d.port.clone().unwrap_or_else(|| d.id.clone())
 }
 
 fn unix_now() -> u64 {
@@ -244,7 +288,17 @@ impl Main {
             })
             .detach();
         });
+        let saved = crate::settings::load();
         Main {
+            // PLUGGED_BOARD: start the Board view in a mode (screenshots).
+            board_mode: BoardMode::from_key(
+                &std::env::var("PLUGGED_BOARD")
+                    .ok()
+                    .or(saved.board_mode.clone())
+                    .unwrap_or_default(),
+            ),
+            placements: saved.placements,
+            about_open: std::env::var("PLUGGED_ABOUT").is_ok(),
             snap: None,
             issues: Vec::new(),
             dropouts: DropoutLog::default(),
@@ -264,10 +318,10 @@ impl Main {
             },
             // PLUGGED_VIEW / PLUGGED_THEME: start in a given view or theme
             // (screenshots, testing).
-            view: if std::env::var("PLUGGED_VIEW").as_deref() == Ok("table") {
-                ViewMode::Table
-            } else {
-                ViewMode::Cards
+            view: match std::env::var("PLUGGED_VIEW").as_deref() {
+                Ok("table") => ViewMode::Table,
+                Ok("board") => ViewMode::Board,
+                _ => ViewMode::Cards,
             },
             selected: None,
             theme_pref: match std::env::var("PLUGGED_THEME").as_deref() {
@@ -304,7 +358,12 @@ impl Main {
         }
     }
 
-    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+    fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
+        for d in &mut snap.devices {
+            if let Some(p) = self.placements.get(&placement_key(d)) {
+                d.placement = Some(*p);
+            }
+        }
         let now = unix_now();
         let (h, m, s) = plugged_probe::local_clock();
         let today = now.saturating_sub(u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s));
@@ -338,6 +397,44 @@ impl Main {
         self.snap = Some(snap);
         self.scanning = false;
         self.last_scan = Some((h, m));
+        cx.notify();
+    }
+
+    /// The user says where a device is plugged in; remembered by port.
+    fn set_placement(&mut self, id: &str, p: plugged_core::Placement, cx: &mut Context<Self>) {
+        let Some(snap) = self.snap.as_mut() else {
+            return;
+        };
+        let Some(key) = snap.device(id).map(placement_key) else {
+            return;
+        };
+        // Everything on the same port moves with it.
+        for d in &mut snap.devices {
+            if placement_key(d) == key {
+                d.placement = Some(p);
+            }
+        }
+        self.placements.insert(key, p);
+        let placements = self.placements.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let mut s = crate::settings::load();
+                s.placements = placements;
+                crate::settings::save(&s);
+            })
+            .detach();
+        cx.notify();
+    }
+
+    fn set_board_mode(&mut self, m: BoardMode, cx: &mut Context<Self>) {
+        self.board_mode = m;
+        cx.background_executor()
+            .spawn(async move {
+                let mut s = crate::settings::load();
+                s.board_mode = Some(m.key().to_string());
+                crate::settings::save(&s);
+            })
+            .detach();
         cx.notify();
     }
 
@@ -694,8 +791,13 @@ impl Render for Main {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(self.kpi_strip(&t, cx))
-                        .child(self.content(&t, window, cx)),
+                        .when(self.view != ViewMode::Board, |e| {
+                            e.child(self.kpi_strip(&t, cx))
+                                .child(self.content(&t, window, cx))
+                        })
+                        .when(self.view == ViewMode::Board, |e| {
+                            e.child(self.board_view(&t, cx))
+                        }),
                 )
                 .child(self.panel(&t, cx))
                 .into_any_element(),
@@ -718,6 +820,10 @@ impl Render for Main {
                 this.view = ViewMode::Table;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &ShowBoard, _, cx| {
+                this.view = ViewMode::Board;
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
                 let next = if this.theme(window).mode == Mode::Dark {
                     Mode::Light
@@ -728,6 +834,11 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if this.about_open {
+                    this.about_open = false;
+                    cx.notify();
+                    return;
+                }
                 this.selected = None;
                 this.engines_open = false;
                 cx.notify();
@@ -752,8 +863,10 @@ impl Render for Main {
             .bg(t.bg)
             .text_color(t.text)
             .text_size(px(12.5))
+            .relative()
             .child(title)
             .child(main)
+            .when(self.about_open, |e| e.child(self.about(&t, cx)))
     }
 }
 
@@ -879,7 +992,6 @@ impl Main {
                 }))
                 .child(ico(glyph, 13.0, if on { t.text } else { t.faint }))
         };
-        let cards_on = self.view == ViewMode::Cards;
         bar = bar
             .child(
                 div()
@@ -914,7 +1026,7 @@ impl Main {
                     .child(seg(
                         "cards",
                         "cards",
-                        cards_on,
+                        self.view == ViewMode::Cards,
                         "Cards  Ctrl+1",
                         ViewMode::Cards,
                         cx,
@@ -922,11 +1034,38 @@ impl Main {
                     .child(seg(
                         "table",
                         "table",
-                        !cards_on,
+                        self.view == ViewMode::Table,
                         "Table  Ctrl+2",
                         ViewMode::Table,
                         cx,
+                    ))
+                    .child(seg(
+                        "board",
+                        "board",
+                        self.view == ViewMode::Board,
+                        "Board: lanes, slots and where things are plugged in  Ctrl+3",
+                        ViewMode::Board,
+                        cx,
                     )),
+            )
+            .child(
+                div()
+                    .id("about-open")
+                    .occlude()
+                    .size(px(28.0))
+                    .ml(px(2.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.hover))
+                    .tooltip(tip(t, "About Plugged"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.about_open = true;
+                        cx.notify();
+                    }))
+                    .child(ico("info", 15.0, t.muted)),
             )
             .child(
                 div()
@@ -1171,6 +1310,7 @@ impl Main {
                     .collect(),
                 ports: full.ports.clone(),
                 notes: full.notes.clone(),
+                board: full.board.clone(),
             };
             &filtered
         };
@@ -1963,6 +2103,12 @@ impl Main {
         if let Some(port) = d.port.as_deref().and_then(|id| snap.port(id)) {
             facts.push(("Port", port.name.clone(), false));
         }
+        if let Some(l) = d.lanes_from {
+            facts.push(("Lanes from", l.label().to_string(), false));
+        }
+        if let Some(slot) = &d.slot {
+            facts.push(("Slot", slot.clone(), false));
+        }
         if let Some(r) = d.running {
             facts.push(("Running at", r.short(), true));
             facts.push(("Standard", r.standard(), false));
@@ -2033,6 +2179,9 @@ impl Main {
                         e.child(div().text_color(t.faint).child("last known"))
                     }),
             );
+        }
+        if let Some(place) = d.placement {
+            p = p.child(self.placement_switch(t, &d.id, place, cx));
         }
         p = p.child(div().h(px(1.0)).flex_none().bg(t.line));
 

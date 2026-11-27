@@ -323,6 +323,7 @@ pub fn snapshot() -> Snapshot {
         })
         .collect();
     let mut snap = Snapshot::default();
+    let mut chains = crate::common::Chains::new();
 
     // USB ports.
     let mut usb_links: HashMap<String, UsbLink> = HashMap::new();
@@ -767,10 +768,28 @@ pub fn snapshot() -> Snapshot {
             _ => name.clone(),
         };
         d.raw = raw_props(primary);
+        // The PCI path to the CPU, from the device's own PCI function or the
+        // controller it hangs off (USB, SATA). Bluetooth has no wire.
+        if !primary.enumerator.starts_with("BTH") {
+            let start = if primary.enumerator == "PCI" {
+                Some(primary)
+            } else {
+                ancestor(primary, &by_id, |a| a.enumerator == "PCI")
+            };
+            if let Some(a) = start {
+                chains.insert(d.id.clone(), pci_chain(a, &by_id));
+            }
+        }
         snap.devices.push(d);
     }
 
-    crate::common::add_memory(&mut snap, &smbios::memory());
+    let firmware = smbios::memory();
+    crate::common::add_memory(&mut snap, &firmware);
+    let uplink = nodes.iter().find_map(|n| {
+        let h = hop(n)?;
+        plugged_core::board::is_chipset_uplink(&h).then(|| (h, n.pcie_running()))
+    });
+    crate::common::finish_board(&mut snap, Some(firmware.board), &chains, uplink);
 
     snap.devices.sort_by(|a, b| {
         a.bus
@@ -841,6 +860,49 @@ fn ancestor<'a>(
         cur = a.parent.as_deref().and_then(|p| by_id.get(p).copied());
     }
     None
+}
+
+/// A PCI function's IDs and address, from "PCI\VEN_1022&DEV_43F5&…" and
+/// "PCI bus 0, device 2, function 1".
+fn hop(n: &Node) -> Option<plugged_core::board::Hop> {
+    if n.enumerator != "PCI" {
+        return None;
+    }
+    let hw = n.hardware_ids.first()?.to_uppercase();
+    let hex = |tag: &str| {
+        let i = hw.find(tag)? + tag.len();
+        u16::from_str_radix(hw.get(i..i + 4)?, 16).ok()
+    };
+    let loc = n.location.as_deref().and_then(|l| {
+        let nums: Vec<u8> = l
+            .split(',')
+            .filter_map(|p| p.split_whitespace().last()?.parse().ok())
+            .collect();
+        match nums.as_slice() {
+            [b, d, f] => Some((*b, *d, *f)),
+            _ => None,
+        }
+    });
+    Some(plugged_core::board::Hop {
+        vendor: hex("VEN_")?,
+        device: hex("DEV_")?,
+        loc,
+    })
+}
+
+/// From a PCI function up through its bridges to bus 0.
+fn pci_chain(start: &Node, by_id: &HashMap<&str, &Node>) -> Vec<plugged_core::board::Hop> {
+    let mut out = Vec::new();
+    let mut cur = Some(start);
+    while let Some(n) = cur {
+        let Some(h) = hop(n) else { break };
+        out.push(h);
+        if h.loc.is_some_and(|l| l.0 == 0) || out.len() > 12 {
+            break;
+        }
+        cur = n.parent.as_deref().and_then(|p| by_id.get(p).copied());
+    }
+    out
 }
 
 /// "PCI bus 1, device 0, function 0" → "bus 1".

@@ -4,12 +4,14 @@
 //! report export. Pure Rust: no OS calls (AGENTS.md §2 rule 4), so all of it
 //! is unit-tested on every system.
 
+pub mod board;
 pub mod dropout;
 pub mod issues;
 pub mod model;
 pub mod report;
 pub mod speed;
 
+pub use board::{Board, LaneSource, Placement};
 pub use dropout::{DropoutLog, DropoutTracker};
 pub use issues::{Issue, IssueKind, Severity, issues};
 pub use model::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot};

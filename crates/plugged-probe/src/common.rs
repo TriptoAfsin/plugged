@@ -200,3 +200,76 @@ pub fn usb_kind(ifs: &[(u8, u8, u8)], device_class: u8, name: &str) -> Kind {
     }
     Kind::Other
 }
+
+/// The PCI path of each device (device first, bus 0 last), for working out
+/// lane sources and slots.
+pub type Chains = std::collections::HashMap<String, Vec<plugged_core::board::Hop>>;
+
+/// Fill in where each device's lanes come from, the slot it sits in and a
+/// first guess at its placement, then attach the board. `uplink` is the
+/// chipset's upstream port and its link as the OS reports it.
+pub fn finish_board(
+    snap: &mut Snapshot,
+    board: Option<plugged_core::Board>,
+    chains: &Chains,
+    uplink: Option<(plugged_core::board::Hop, Option<Speed>)>,
+) {
+    use plugged_core::board::{LaneSource, guess_placement, lane_source};
+    let slots: Vec<(String, (u8, u8, u8))> = board
+        .as_ref()
+        .map(|b| {
+            b.slots
+                .iter()
+                .filter_map(|s| s.root.map(|r| (s.name.clone(), r)))
+                .collect()
+        })
+        .unwrap_or_default();
+    for i in 0..snap.devices.len() {
+        let d = &snap.devices[i];
+        let placement = guess_placement(d, snap);
+        let (lanes, slot) = match chains.get(&d.id) {
+            Some(chain) => {
+                let lanes = lane_source(chain);
+                // A slot only when the device sits right under the root
+                // port the firmware names, and only one slot names it.
+                let root = chain.last().and_then(|h| h.loc);
+                let named: Vec<&String> = slots
+                    .iter()
+                    .filter(|(_, r)| chain.len() == 2 && Some(*r) == root)
+                    .map(|(n, _)| n)
+                    .collect();
+                let slot = match named.as_slice() {
+                    [one] if lanes != Some(LaneSource::Chipset) => Some((*one).clone()),
+                    _ => None,
+                };
+                (lanes, slot)
+            }
+            None => (None, None),
+        };
+        let d = &mut snap.devices[i];
+        d.placement = placement;
+        d.lanes_from = lanes;
+        d.slot = slot;
+    }
+    let Some(mut board) = board else { return };
+    // A slot's lanes: those of the devices under its root port.
+    for s in &mut board.slots {
+        let Some(root) = s.root else { continue };
+        let under: Vec<Option<LaneSource>> = chains
+            .values()
+            .filter(|c| c.len() >= 2 && c.last().and_then(|h| h.loc) == Some(root))
+            .map(|c| lane_source(c))
+            .collect();
+        s.lanes_from = if under.contains(&Some(LaneSource::Chipset)) {
+            Some(LaneSource::Chipset)
+        } else {
+            under.into_iter().flatten().next()
+        };
+    }
+    if let Some((up, link)) = uplink {
+        board.chipset_link = link.or_else(|| plugged_core::board::chipset_link_guess(&up));
+    }
+    if !board.model.is_empty() || !board.cpu.is_empty() {
+        snap.board = Some(board);
+    }
+}
