@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod settings;
 mod state;
 mod theme;
 mod view;
@@ -13,7 +14,21 @@ use gpui::{
     WindowBounds, WindowOptions, px, size,
 };
 
+/// The app's ID: Wayland app_id, Flatpak, Windows AppUserModelID, macOS bundle.
+pub const APP_ID: &str = "io.github.TriptoAfsin.Plugged";
+
 fn main() {
+    // `plugged list` and friends from a terminal (macOS, Linux): run the
+    // command and stop, before any window code.
+    #[cfg(not(windows))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| plugged_cli::is_command(&a))
+    {
+        std::process::exit(i32::from(plugged_cli::run(
+            std::env::args().skip(1).collect(),
+        )));
+    }
     Application::new()
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
@@ -26,17 +41,31 @@ fn main() {
                 KeyBinding::new("escape", view::ClearSelection, None),
                 KeyBinding::new("ctrl-shift-c", view::CopyId, None),
                 KeyBinding::new("ctrl-shift-g", view::SearchOnline, None),
+                KeyBinding::new("ctrl-f", view::FocusFind, None),
+                // In the find box: Esc clears it (then leaves it), Backspace
+                // deletes a character.
+                KeyBinding::new("escape", view::ClearFind, Some("Find")),
+                KeyBinding::new("backspace", view::FindBackspace, Some("Find")),
             ]);
-            let bounds = Bounds::centered(None, size(px(1080.0), px(680.0)), cx);
+            // Where the window was when Plugged last closed, if that place is
+            // still on a screen; otherwise the default size, centred.
+            let (bounds, display_id) = settings::load()
+                .window
+                .and_then(|p| settings::restore(p, cx))
+                .unwrap_or_else(|| {
+                    let b = Bounds::centered(None, size(px(1080.0), px(680.0)), cx);
+                    (WindowBounds::Windowed(b), None)
+                });
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
+                display_id,
                 titlebar: Some(TitlebarOptions {
                     title: Some("Plugged".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(gpui::point(px(12.0), px(14.0))),
                 }),
                 window_background: WindowBackgroundAppearance::Opaque,
-                app_id: Some("dev.plugged.app".into()),
+                app_id: Some(APP_ID.into()),
                 window_min_size: Some(size(px(760.0), px(480.0))),
                 ..Default::default()
             };

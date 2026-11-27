@@ -3783,8 +3783,11 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "gpui",
+ "plugged-cli",
  "plugged-core",
  "plugged-probe",
+ "serde",
+ "serde_json",
  "smol",
 ]
 

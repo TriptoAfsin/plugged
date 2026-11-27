@@ -1,8 +1,8 @@
 name: Release
 
-# A v* tag builds the Windows downloads and publishes the release (modelled
-# on Kitab's). Run it by hand to build the downloads as workflow artifacts
-# only, without touching releases. macOS and Linux join in milestone M3.
+# A v* tag builds every download and publishes the release (modelled on
+# Kitab Reader's). Run it by hand to build the downloads as workflow
+# artifacts only, without touching releases.
 on:
   push:
     tags:
@@ -13,13 +13,81 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  # One draft release, made before any build starts, so the parallel builds
+  # upload into the same release.
+  create-release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      release_id: ${{ steps.create.outputs.id }}
     steps:
       - uses: actions/checkout@v4
+      - name: Create the draft release
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=${TAG#v}
+          NOTES=$(sed -n "/## \[$VERSION\]/,/## \[/p" CHANGELOG.md | sed '$d' | tail -n +2)
+          [ -z "$NOTES" ] && NOTES="See CHANGELOG.md for details."
+          cat > body.md <<EOF
+          $NOTES
+
+          ## Downloads
+          | System | File |
+          |---|---|
+          | Windows (Intel, AMD) | \`Plugged_${VERSION}_x64_setup.exe\` installs for your account, with no administrator prompt. \`Plugged_${VERSION}_x64_portable.zip\` runs without installing. |
+          | Windows on Arm | The x64 downloads; Windows runs them through its emulation. |
+          | macOS, Apple silicon | \`Plugged_${VERSION}_aarch64.dmg\` |
+          | macOS, Intel | \`Plugged_${VERSION}_x86_64.dmg\` |
+          | Linux | \`.deb\` (Debian, Ubuntu), \`.rpm\` (Fedora, openSUSE), \`.AppImage\` (any distribution), \`.flatpak\`, or \`.tar.gz\` (unpack it and run \`./install.sh\`). x86_64, and aarch64 except the Flatpak. |
+
+          Or on macOS with Homebrew: \`brew install --cask triptoafsin/tap/plugged\`.
+
+          **Device reading works on Windows today.** The macOS and Linux builds open and show a notice until their device probes land.
+
+          ## Unsigned builds
+          These downloads aren't code-signed yet. On Windows, SmartScreen may say "Windows protected your PC": choose More info, then Run anyway. On macOS, if the first launch says Plugged is damaged or can't be verified, run \`xattr -cr /Applications/Plugged.app\` in Terminal once (the Homebrew cask does this for you). Check any download against the SHA-256 checksums at the end of these notes.
+          EOF
+          ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
+            -f tag_name="$TAG" -f name="Plugged $VERSION" \
+            -F draft=true -F prerelease=false -F body=@body.md --jq .id)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows x64 (Windows on Arm runs it too), macOS Apple silicon and
+        # Intel, Linux x86_64 and aarch64 (Ubuntu 22.04: the oldest glibc
+        # GitHub still offers).
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Linux packages (GPUI's windowing and fonts; packaging tools)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libfontconfig1-dev libfreetype-dev \
+            libasound2-dev libzstd-dev rpm
+          sudo curl -fsSL -o /usr/local/bin/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+          sudo chmod +x /usr/local/bin/appimagetool
       - uses: swatinem/rust-cache@v2
         with:
           key: release
@@ -32,73 +100,172 @@ jobs:
           else
             echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev" >> "$GITHUB_OUTPUT"
           fi
-      # The C runtime linked in: no Visual C++ Redistributable needed.
       - name: Build
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p plugged -p plugged-cli
-      - name: Stage
-        shell: pwsh
-        run: |
-          $d = "dist\Plugged"
-          New-Item -ItemType Directory -Force "$d\bin" | Out-Null
-          Copy-Item target\release\plugged.exe $d
-          Copy-Item target\release\plugged-cli.exe "$d\bin\plugged.exe"
-          Copy-Item README.md $d
-          Copy-Item CHANGELOG.md $d
-      - name: Portable zip
-        shell: pwsh
-        run: Compress-Archive -Path dist\Plugged\* -DestinationPath "dist\Plugged_${{ steps.v.outputs.version }}_x64_portable.zip"
-      - name: Installer
+        run: python tools/build_release.py
+      - name: Package
+        run: python tools/package.py ${{ steps.v.outputs.version }}
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\..\dist\Plugged" packaging\windows\plugged.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Checksums
+      - name: Collect downloads
         shell: bash
         run: |
-          cd dist
-          sha256sum -- *.zip *_setup.exe > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          mkdir -p out
+          cp dist/*.zip dist/*_setup.exe dist/*.dmg dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.AppImage out/ 2>/dev/null || true
+          ls -la out
       - name: Artifacts (manual run)
         if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: plugged-windows
-          path: |
-            dist/*.zip
-            dist/*_setup.exe
-            dist/SHA256SUMS.txt
-      - name: Publish the release
+          name: plugged-${{ matrix.os }}
+          path: out/*
+      - name: Upload to the release
         if: github.event_name == 'push'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for f in out/*; do
+            name=$(basename "$f")
+            gh api -X POST "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}/assets?name=$name" \
+              -H "Content-Type: application/octet-stream" --input "$f" --jq .name
+          done
+
+  # A .flatpak bundle, built from source and offline in Flathub's own
+  # builder image, the way Flathub builds it.
+  flatpak:
+    needs: create-release
+    if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline crate sources
+        run: |
+          python3 -c "import aiohttp, tomlkit" 2>/dev/null || python3 -m pip install --quiet aiohttp tomlkit || dnf install -y python3-aiohttp python3-tomlkit
+          sh packaging/flatpak/generate-sources.sh
+      - name: Build the Flatpak
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean \
+            --disable-rofiles-fuse build-dir packaging/flatpak/io.github.TriptoAfsin.Plugged.yml
+          if [ "${{ github.event_name }}" = "push" ]; then VERSION=${GITHUB_REF_NAME#v}; else VERSION=dev; fi
+          echo "BUNDLE=Plugged_${VERSION}_x86_64.flatpak" >> "$GITHUB_ENV"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "Plugged_${VERSION}_x86_64.flatpak" io.github.TriptoAfsin.Plugged
+      - name: Artifact (manual run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugged-flatpak
+          path: ${{ env.BUNDLE }}
+      - name: Upload to the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@$BUNDLE" \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}/assets?name=$BUNDLE"
+
+  # Every build uploaded: SHA-256 sums beside the downloads and at the end
+  # of the notes, then publish.
+  publish:
+    needs: [create-release, build, flatpak]
+    # Publish what was built even if one system's build failed; its file is
+    # simply missing and can be added to the release later.
+    if: always() && github.event_name == 'push' && needs.create-release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checksums and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.create-release.outputs.release_id }}
           TAG: ${{ github.ref_name }}
         run: |
-          V="${TAG#v}"
-          NOTES=$(sed -n "/## \[$V\]/,/## \[/p" CHANGELOG.md | sed '$d' | tail -n +2)
-          [ -z "$NOTES" ] && NOTES="See CHANGELOG.md for details."
-          {
-            echo "$NOTES"
-            echo
-            echo "## Downloads"
-            echo "| File | What it is |"
-            echo "|---|---|"
-            echo "| \`Plugged_${V}_x64_setup.exe\` | Installs for your account, with no administrator prompt. Start menu shortcut; optional desktop icon and \`plugged\` command. |"
-            echo "| \`Plugged_${V}_x64_portable.zip\` | Unzip anywhere and run \`plugged.exe\`. The command is \`bin\\\\plugged.exe\`. |"
-            echo
-            echo "Windows 10 (1809) or later, x64. Windows on Arm runs the x64 build through emulation. macOS and Linux are coming."
-            echo
-            echo "## Unsigned build"
-            echo "This download isn't code-signed yet. If SmartScreen says \"Windows protected your PC\", choose **More info**, then **Run anyway**. Check the download against the SHA-256 checksums below."
-            echo
-            echo "## SHA-256 checksums"
-            echo '```'
-            cat dist/SHA256SUMS.txt
-            echo '```'
-          } > body.md
-          gh release create "$TAG" dist/*_setup.exe dist/*.zip dist/SHA256SUMS.txt \
-            --title "Plugged $V" --notes-file body.md --latest
+          mkdir dl
+          gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id)\t\(.name)"' |
+            while IFS=$'\t' read -r asset name; do
+              [ "$name" = "SHA256SUMS.txt" ] && continue
+              gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "dl/$name"
+            done
+          (cd dl && sha256sum -- * | sort -k2) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          OLD=$(gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | select(.name == "SHA256SUMS.txt") | .id')
+          if [ -n "$OLD" ]; then
+            gh api -X DELETE "repos/$REPO/releases/assets/$OLD"
+          fi
+          gh api -X POST "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=SHA256SUMS.txt" \
+            -H "Content-Type: text/plain" --input SHA256SUMS.txt --jq .name
+          gh api "repos/$REPO/releases/$ID" --jq .body | sed '/^## SHA-256 checksums$/,$d' > body.md
+          printf '\n## SHA-256 checksums\n\n```\n%s\n```\n' "$(cat SHA256SUMS.txt)" >> body.md
+          gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F body=@body.md \
+            -F draft=false -f make_latest=true --jq .html_url
+
+  # The Homebrew cask follows the release at once. HOMEBREW_TAP_TOKEN: a
+  # token that can push to the tap (repository variable HOMEBREW_TAP, default
+  # TriptoAfsin/homebrew-tap). Without it the job only warns.
+  homebrew:
+    needs: [publish]
+    if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the cask
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ vars.HOMEBREW_TAP || 'TriptoAfsin/homebrew-tap' }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN isn't set; the cask in $TAP wasn't updated"
+            exit 0
+          fi
+          TAP_TOKEN=$(printf '%s' "$TAP_TOKEN" | tr -d '[:space:]')
+          VERSION="${TAG#v}"
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt
+          sum() { awk -v f="$1" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS.txt; }
+          ARM=$(sum "Plugged_${VERSION}_aarch64.dmg")
+          INTEL=$(sum "Plugged_${VERSION}_x86_64.dmg")
+          if [ ${#ARM} -ne 64 ] || [ ${#INTEL} -ne 64 ]; then
+            echo "::warning::A macOS disk image is missing from the release; the cask is left as it is"
+            exit 0
+          fi
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${TAP}.git" tap
+          mkdir -p tap/Casks
+          # Start from the template in this repo, so cask changes ship too.
+          sed -E \
+            -e "s/^(  version \")[^\"]+\"/\1${VERSION}\"/" \
+            -e "s/(arm: +\")[0-9a-f]{64}\"/\1${ARM}\"/" \
+            -e "s/(intel: +\")[0-9a-f]{64}\"/\1${INTEL}\"/" \
+            packaging/homebrew/plugged.rb > tap/Casks/plugged.rb
+          cd tap
+          grep -q "version \"${VERSION}\"" Casks/plugged.rb
+          if git diff --quiet && git ls-files --error-unmatch Casks/plugged.rb >/dev/null 2>&1; then
+            echo "The cask already has $VERSION"
+            exit 0
+          fi
+          git add Casks/plugged.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "plugged ${VERSION}"
+          git push origin HEAD

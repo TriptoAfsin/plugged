@@ -72,9 +72,17 @@ The full list, with what "done" means for each feature and per-system support, i
 
 Event-driven, no polling, no web view, no background service. Targets: under 400 ms to open, 0 % CPU when idle, under 40 MB of memory with the window open.
 
-## Platforms
+## Install
 
-Windows 10 22H2 and 11 first, then macOS 13+ (Apple silicon and Intel) and Linux (X11 and Wayland). Downloads will be a Windows installer and portable zip, macOS disk images, and Linux AppImage, deb, rpm, tar.gz and Flatpak.
+Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/releases/latest):
+
+| System | Download |
+|---|---|
+| Windows 10/11 | `Plugged_<v>_x64_setup.exe` (installs for your account, no admin prompt) or the portable `.zip` |
+| macOS 13+ | `Plugged_<v>_aarch64.dmg` (Apple silicon) or `_x86_64.dmg` (Intel), or `brew install --cask triptoafsin/tap/plugged` |
+| Linux | `.deb`, `.rpm`, `.AppImage`, `.flatpak` or `.tar.gz` (x86_64; aarch64 except the Flatpak) |
+
+Device reading works on **Windows** today; the macOS and Linux probes are next, and until then those builds open with a notice. The builds aren't code-signed yet: on Windows choose More info › Run anyway; on macOS run `xattr -cr /Applications/Plugged.app` once (the Homebrew cask does it for you).
 
 ## Privacy
 

@@ -4,6 +4,16 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Find box above the cards and table (Ctrl+F): filters by name, kind, bus, port, maker, part number, IDs and issue text; Esc clears it.
+- Port cards and KPI tiles highlight on hover and explain themselves in a tooltip; clicking a card or a KPI tile shows its device (the one with the problem first) in the side panel.
+- Plugged remembers where its window was, and how big, and opens there next time.
+- Downloads for macOS (Apple silicon and Intel, plus a Homebrew cask) and Linux (.deb, .rpm, AppImage, Flatpak, .tar.gz). Device reading on macOS and Linux is still to come; those builds show a notice.
+- On macOS and Linux, the app binary also answers `plugged list` and the other commands.
+
+### Fixed
+- The window can be dragged from anywhere on the title bar, not only a narrow strip; double-click maximises.
+
 ## [0.1.0] - 2026-11-27
 
 The first build, for Windows 10 and 11 (x64).

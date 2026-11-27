@@ -20,7 +20,7 @@ pub fn snapshot() -> Snapshot {
     {
         Snapshot {
             notes: vec![
-                "This system isn't supported yet: macOS and Linux come in milestone M3.".into(),
+                "Plugged reads devices on Windows today. macOS and Linux support is on the way: follow github.com/TriptoAfsin/plugged for updates.".into(),
             ],
             ..Default::default()
         }

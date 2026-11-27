@@ -221,8 +221,10 @@ Modelled on Kitab's `.github/workflows/release.yml` and `build.yml`:
 | System | Files |
 |---|---|
 | Windows x64 | `Plugged_<v>_x64_setup.exe` (Inno Setup, per-user, no admin prompt), `Plugged_<v>_x64_portable.zip` |
-| macOS | `Plugged_<v>_aarch64.dmg`, `Plugged_<v>_x86_64.dmg` |
+| macOS | `Plugged_<v>_aarch64.dmg`, `Plugged_<v>_x86_64.dmg`; Homebrew cask `triptoafsin/tap/plugged` |
 | Linux x86_64, aarch64 | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` (+ `.flatpak` x86_64) |
+
+How each is built: `packaging/README.md`.
 
 - Windows builds link the C runtime statically (no VC++ redistributable).
 - Unsigned at first; the release notes explain SmartScreen and Gatekeeper, as Kitab's do.

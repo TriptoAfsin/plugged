@@ -58,7 +58,7 @@ Source: "{#SourceDir}\bin\plugged.exe"; DestDir: "{app}\bin"; Flags: ignoreversi
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; DestName: "README.txt"
 
 [Icons]
-Name: "{autoprograms}\Plugged"; Filename: "{app}\plugged.exe"; AppUserModelID: "dev.plugged.app"
+Name: "{autoprograms}\Plugged"; Filename: "{app}\plugged.exe"; AppUserModelID: "io.github.TriptoAfsin.Plugged"
 Name: "{autodesktop}\Plugged"; Filename: "{app}\plugged.exe"; Tasks: desktopicon
 
 [Run]

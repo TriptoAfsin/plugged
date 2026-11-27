@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centres and Flathub. Add a <release>
+     line for every version (newest first). -->
+<component type="desktop-application">
+  <id>io.github.TriptoAfsin.Plugged</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Plugged</name>
+  <summary>See what's plugged in and whether it runs at full speed</summary>
+  <developer id="io.github.TriptoAfsin">
+    <name>Plugged contributors</name>
+  </developer>
+  <description>
+    <p>
+      Plugged lists every device connected to your computer next to the link it actually uses, and says in one
+      plain sentence when something runs slower than it can and what to try.
+    </p>
+    <ul>
+      <li>USB, PCIe, NVMe and SATA storage, Bluetooth, displays, audio, network and memory</li>
+      <li>Running speed next to what each device can do</li>
+      <li>Slow links, narrow PCIe slots, missing drivers and drive dropouts</li>
+      <li>Read-only: it never changes drivers, devices or settings</li>
+      <li>No telemetry</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.TriptoAfsin.Plugged.desktop</launchable>
+  <url type="homepage">https://github.com/TriptoAfsin/plugged</url>
+  <url type="bugtracker">https://github.com/TriptoAfsin/plugged/issues</url>
+  <url type="vcs-browser">https://github.com/TriptoAfsin/plugged</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Devices and their links, dark theme</caption>
+      <image>https://raw.githubusercontent.com/TriptoAfsin/plugged/main/docs/screenshots/main-dark-cards.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Table view, light theme</caption>
+      <image>https://raw.githubusercontent.com/TriptoAfsin/plugged/main/docs/screenshots/main-light-table.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-11-27"/>
+  </releases>
+</component>

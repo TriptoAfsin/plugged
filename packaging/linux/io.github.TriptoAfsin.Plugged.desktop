@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Plugged
+GenericName=Hardware Inspector
+Comment=See what's plugged in, how it's connected, and whether it runs at full speed
+Exec=plugged
+Icon=io.github.TriptoAfsin.Plugged
+Terminal=false
+Categories=System;Monitor;HardwareSettings;
+Keywords=usb;pcie;nvme;ssd;bluetooth;ram;memory;device;hardware;speed;cable;port;
+StartupWMClass=io.github.TriptoAfsin.Plugged
+SingleMainWindow=true

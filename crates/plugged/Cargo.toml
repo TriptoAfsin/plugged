@@ -15,6 +15,13 @@ plugged-probe = { workspace = true }
 # Already in the tree through gpui: the change channel from the probe.
 smol = "2"
 anyhow = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# `plugged list` and the other commands on macOS and Linux, where the app
+# binary is the one on PATH. Windows ships the console bin\plugged.exe.
+[target.'cfg(not(windows))'.dependencies]
+plugged-cli = { path = "../plugged-cli" }
 
 [build-dependencies]
 # Already in the tree through gpui: embeds the icon and version in plugged.exe.
