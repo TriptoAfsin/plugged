@@ -8,10 +8,8 @@
   The Identity and PublisherDisplayName must be the values Partner Center
   reserves for the product (Product management > Product identity). The Store
   re-signs the package with that publisher, so they must match exactly.
-  Publisher and PublisherDisplayName are the TriptoAfsin developer account's
-  (the same as Kitab Reader's); Name is what Partner Center usually derives
-  from the reserved name. Check both after reserving "Plugged" and change them
-  here if Partner Center shows something else.
+  Checked against Partner Center's Product identity page on 2026-11-27
+  (Store ID 9P38FWN441Z7, family TriptoAfsin.Plugged_py9gkaefmesmp).
 
   plugged.exe is a full-trust desktop app. It only reads devices
   (SPECIFICATION.md section 3): CfgMgr32, SetupAPI, USB hub IOCTLs and
