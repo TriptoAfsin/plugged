@@ -42,3 +42,8 @@ Path("crates/plugged/src/icons_list.rs").write_text(
     newline="\n",
 )
 print(f"{len(paths)} icons")
+
+# Keep the generated table in rustfmt's shape (CI runs `cargo fmt --check`).
+import subprocess  # noqa: E402
+
+subprocess.run(["rustfmt", "--edition", "2024", "crates/plugged/src/icons_list.rs"], check=True)
