@@ -138,7 +138,7 @@ On macOS, the first launch may say Plugged "is damaged and can't be opened" or "
 
 ## Privacy
 
-No telemetry, no accounts. Plugged goes online only to check for updates (once a day, can be turned off) and when you click Search online. Serial numbers and drive labels stay on your computer unless you choose to include them in an exported report.
+No telemetry, no accounts, nothing uploaded. Plugged only goes online when you click Search online or a link in the About card, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 
@@ -149,6 +149,6 @@ No telemetry, no accounts. Plugged goes online only to check for updates (once a
 
 ## Licence
 
-Plugged is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+Plugged is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). Third-party notices are in [NOTICE](NOTICE). See also the [Terms of Use](TERMS.md) and the [Privacy Policy](PRIVACY.md).
 
 Inspired by [WhatCable](https://www.whatcable.uk/) for macOS and by Windows Device Manager. Not affiliated with either.

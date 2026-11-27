@@ -1,18 +1,77 @@
-# Privacy
+# Privacy Policy
 
-Plugged runs on your computer and keeps what it finds there. This page says exactly what it does with your data.
+**Plugged** · Effective 27 November 2026 · Applies to every version: the Windows installer and portable zip, the Microsoft Store app, the macOS app and Homebrew cask, the Linux packages (deb, rpm, AppImage, Flatpak) and the `plugged` command.
 
-- **Your device list stays on your computer.** Plugged reads the devices Windows, macOS or Linux reports and never uploads them.
-- **No telemetry.** Plugged does not collect usage data, analytics or crash reports, and has no accounts.
-- **Search online, only when you click it.** It opens a search in your browser (Google, DuckDuckGo, Bing or a hardware-ID site, your choice) for the device's model and hardware ID. Serial numbers, drive labels and user names are never part of the search.
-- **Updates.** Plugged doesn't check for updates yet. When it does (planned: at most once a day, and it can be turned off), the request will carry nothing about you or your devices. **The Microsoft Store and Flatpak versions won't check at all**: the Store or Flatpak brings their updates.
-- **Reports and the `plugged` command** write only where you tell them to. Reports leave out serial numbers and drive labels.
-- **What Plugged stores:** where its window was and how big, the Board view you last used, and where you said devices are plugged in (front, back or on the board), in a small `settings.json` on this computer. Delete it and Plugged forgets.
+Plugged is a hardware inspector that runs entirely on your computer. It is made by Tripto Afsin ("we") and published as open source at https://github.com/TriptoAfsin/plugged. This policy explains what Plugged does with information about you and your computer. The short version: **we don't collect anything.**
 
-| Platform | Settings folder |
+## 1. What we collect
+
+Nothing. Plugged has no accounts, no sign-in, no telemetry, no analytics, no crash reporting and no advertising. We have no server that receives data from Plugged, so we hold no personal data about you.
+
+## 2. What Plugged reads on your computer
+
+To show what's plugged in, Plugged reads, **without changing anything**:
+
+- the device list and device properties the operating system reports (names, makers, vendor and product IDs, driver names and versions, problem codes);
+- USB, PCIe, SATA, NVMe, Bluetooth and display link speeds and capabilities;
+- the firmware's hardware tables (SMBIOS/DMI): the motherboard model, the processor model, memory modules and expansion slots;
+- battery levels that devices report, and whether paired Bluetooth devices are connected.
+
+The OS also exposes serial numbers, drive labels and similar identifiers. Plugged never puts them in searches and leaves them out of exported reports.
+
+All of this stays in memory on your computer while Plugged runs. It is never uploaded.
+
+## 3. What Plugged stores
+
+One small settings file on your computer, `settings.json`, holding:
+
+- where the window was and its size;
+- the Board view you last used;
+- where you said devices are plugged in (back panel, front panel or on the board), keyed by port.
+
+| Platform | Location |
 |---|---|
 | Windows | `%APPDATA%\Plugged` (the Microsoft Store version keeps it in its own package folder, removed when you uninstall) |
 | macOS | `~/Library/Application Support/io.github.TriptoAfsin.Plugged` |
-| Linux | `$XDG_CONFIG_HOME/plugged` (usually `~/.config/plugged`) |
+| Linux | `$XDG_CONFIG_HOME/plugged` (usually `~/.config/plugged`; inside the sandbox for Flatpak) |
 
-Questions: open an issue at https://github.com/TriptoAfsin/plugged/issues.
+Delete the file and Plugged forgets. Reports and the `plugged report` command write only to the file or terminal you choose.
+
+## 4. When Plugged goes online
+
+Plugged makes no network connections by itself. It only hands a web address to your browser when you click one of these:
+
+- **Search online**: opens a search for the selected device's model and hardware ID on the engine you choose (Google, DuckDuckGo, Bing or devicehunt.com). The query never contains serial numbers, drive labels or user names.
+- **About → GitHub repository, Report an issue, Releases, Privacy, Terms**: opens the project's pages on GitHub.
+
+Once your browser opens those sites, their own privacy policies apply, not this one.
+
+**Updates.** Plugged doesn't check for updates today. If an update check is added, it will send nothing about you or your devices, run at most once a day, and have a setting to turn it off. This policy will be updated first. The Microsoft Store, Homebrew and Flatpak versions get updates from their stores and will not check on their own.
+
+## 5. Stores and package managers
+
+When you get Plugged from the Microsoft Store, Homebrew, Flathub or GitHub Releases, that service may collect information about the download under its own privacy policy (for example, Microsoft provides publishers with aggregate, anonymous install and crash statistics). We don't receive anything that identifies you.
+
+## 6. Permissions
+
+Plugged never asks for administrator or root rights. On Windows, the Microsoft Store version declares `runFullTrust`, which every classic desktop app needs in order to read the device list; it uses it only for the read-only queries above. If a value needs elevated rights to read, Plugged shows "Needs administrator rights" instead.
+
+## 7. Children
+
+Plugged collects no personal data from anyone, including children under 13 (or the age set by your local law).
+
+## 8. Your rights
+
+Because we hold no personal data about you, there is nothing for us to access, correct, export or delete. Data protection laws such as the GDPR and the CCPA still give you rights, and you can ask us about them at any time using the contact below.
+
+## 9. Security
+
+Plugged has no network service and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
+
+## 10. Changes
+
+If this policy changes, the new version will be published here with a new effective date, and the change will be listed in the [changelog](CHANGELOG.md). Earlier versions remain in the repository's history.
+
+## 11. Contact
+
+Open an issue at https://github.com/TriptoAfsin/plugged/issues.

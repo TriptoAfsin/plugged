@@ -164,7 +164,37 @@ impl Main {
                         "/releases",
                         false,
                     )),
-            );
+            )
+            .child({
+                let text_link = |id: &'static str, label: &'static str, path: &'static str| {
+                    div()
+                        .id(id)
+                        .cursor_pointer()
+                        .text_color(t.accent)
+                        .hover(|e| e.underline())
+                        .tooltip(tip(t, format!("Opens {REPO}{path} in your browser")))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.open_url(&format!("{REPO}{path}"))
+                        }))
+                        .child(label)
+                };
+                div()
+                    .flex()
+                    .justify_center()
+                    .gap(px(16.0))
+                    .text_size(px(11.5))
+                    .child(text_link(
+                        "about-privacy",
+                        "Privacy Policy",
+                        "/blob/main/PRIVACY.md",
+                    ))
+                    .child(text_link(
+                        "about-terms",
+                        "Terms of Use",
+                        "/blob/main/TERMS.md",
+                    ))
+                    .child(text_link("about-licence", "Licence", "/blob/main/LICENSE"))
+            });
         div()
             .id("about")
             .absolute()

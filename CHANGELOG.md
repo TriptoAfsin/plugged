@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- A full [Privacy Policy](PRIVACY.md) and [Terms of Use](TERMS.md), linked from the README and the About card.
+
 ## [0.3.1] - 2026-11-27
 
 ### Changed

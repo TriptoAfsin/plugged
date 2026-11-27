@@ -146,6 +146,6 @@ ram info
 | Field | Value |
 |---|---|
 | Copyright and trademark info | `© 2026 Tripto Afsin and contributors. Released under the GNU AGPL 3.0 or later.` |
-| Additional license terms | `https://github.com/TriptoAfsin/plugged/blob/main/LICENSE` |
+| Additional license terms | `https://github.com/TriptoAfsin/plugged/blob/main/TERMS.md` (it points to the AGPL in LICENSE) |
 | Developed by | `Tripto Afsin` |
-| Applicable licence | **Use your own licence terms** and give the LICENSE URL above. Plugged is AGPL, and the AGPL must apply to the copies people install. |
+| Applicable licence | **Use your own licence terms** and give the TERMS URL above. Plugged is AGPL, and the AGPL must apply to the copies people install. |
