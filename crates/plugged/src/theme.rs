@@ -33,6 +33,14 @@ pub struct Theme {
     pub neutral_bg: Hsla,
     pub lane_off: Hsla,
     pub close_hover: Hsla,
+    /// A card or tile under the pointer: a step brighter than `raised`.
+    pub card_hover: Hsla,
+    /// The outline of a hovered card or tile.
+    pub hover_ring: Hsla,
+    /// A device row under the pointer (stronger than `hover`).
+    pub row_hover: Hsla,
+    /// No colour: keeps a border's space without drawing it.
+    pub none: Hsla,
 }
 
 impl Theme {
@@ -60,6 +68,10 @@ impl Theme {
             neutral_bg: rgb(0x25262c).into(),
             lane_off: rgb(0x2a2b31).into(),
             close_hover: rgb(0xc42b1c).into(),
+            card_hover: rgb(0x23242a).into(),
+            hover_ring: rgba(0x7aa2f773).into(),
+            row_hover: rgb(0x2b2c34).into(),
+            none: rgba(0x00000000).into(),
         }
     }
 
@@ -87,6 +99,10 @@ impl Theme {
             neutral_bg: rgb(0xeef0f3).into(),
             lane_off: rgb(0xe6e8ec).into(),
             close_hover: rgb(0xc42b1c).into(),
+            card_hover: rgb(0xfbfcfe).into(),
+            hover_ring: rgba(0x2456c966).into(),
+            row_hover: rgb(0xe9ecf3).into(),
+            none: rgba(0x00000000).into(),
         }
     }
 

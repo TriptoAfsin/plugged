@@ -1,0 +1,131 @@
+//! What Plugged remembers between runs: where its window was. Kept in a
+//! small JSON file in the per-user app data folder (SPECIFICATION.md §7).
+
+use gpui::{App, Bounds, DisplayId, Window, WindowBounds, px, size};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub maximized: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub window: Option<WindowPlace>,
+}
+
+/// The per-user folder: %APPDATA%\Plugged, ~/Library/Application
+/// Support/<id>, or $XDG_CONFIG_HOME/plugged.
+pub fn dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Plugged"))
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join("Library/Application Support")
+                .join(crate::APP_ID)
+        })
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .map(|d| d.join("plugged"))
+    }
+}
+
+fn file() -> Option<PathBuf> {
+    dir().map(|d| d.join("settings.json"))
+}
+
+pub fn load() -> Settings {
+    file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(s: &Settings) {
+    let Some(f) = file() else { return };
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(s) {
+        // Write beside it, then rename: a crash mid-write can't leave half a file.
+        let tmp = f.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &f);
+        }
+    }
+}
+
+/// The window's place to save: its normal bounds (also while maximised)
+/// and whether it's maximised.
+pub fn place(window: &Window) -> WindowPlace {
+    let (b, maximized) = match window.window_bounds() {
+        WindowBounds::Windowed(b) | WindowBounds::Fullscreen(b) => (b, false),
+        WindowBounds::Maximized(b) => (b, true),
+    };
+    WindowPlace {
+        x: f32::from(b.origin.x),
+        y: f32::from(b.origin.y),
+        w: f32::from(b.size.width),
+        h: f32::from(b.size.height),
+        maximized,
+    }
+}
+
+/// Where to open the window: the saved place, if enough of its title bar is
+/// still on a screen to grab (a monitor may have gone since).
+pub fn restore(p: WindowPlace, cx: &App) -> Option<(WindowBounds, Option<DisplayId>)> {
+    if !(p.x.is_finite() && p.y.is_finite() && p.w >= 400.0 && p.h >= 300.0) {
+        return None;
+    }
+    let b = Bounds::new(gpui::point(px(p.x), px(p.y)), size(px(p.w), px(p.h)));
+    let title = Bounds::new(b.origin, size(b.size.width, px(40.0)));
+    let displays = cx.displays();
+    let display = displays
+        .iter()
+        .find(|d| d.bounds().contains(&b.center()))
+        .or_else(|| {
+            displays.iter().find(|d| {
+                let o = d.bounds().intersect(&title);
+                f32::from(o.size.width) >= 120.0 && f32::from(o.size.height) >= 20.0
+            })
+        })?;
+    let bounds = if p.maximized {
+        WindowBounds::Maximized(b)
+    } else {
+        WindowBounds::Windowed(b)
+    };
+    Some((bounds, Some(display.id())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips() {
+        let s = Settings {
+            window: Some(WindowPlace {
+                x: 10.0,
+                y: 20.0,
+                w: 1080.0,
+                h: 680.0,
+                maximized: false,
+            }),
+        };
+        let text = serde_json::to_string(&s).unwrap_or_default();
+        assert_eq!(serde_json::from_str::<Settings>(&text).ok(), Some(s));
+        assert_eq!(
+            serde_json::from_str::<Settings>("{}").ok(),
+            Some(Settings::default())
+        );
+    }
+}

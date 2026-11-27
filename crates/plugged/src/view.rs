@@ -22,7 +22,10 @@ actions!(
         ToggleTheme,
         ClearSelection,
         CopyId,
-        SearchOnline
+        SearchOnline,
+        FocusFind,
+        ClearFind,
+        FindBackspace
     ]
 );
 
@@ -64,8 +67,14 @@ pub struct Main {
     /// Width of the list area, set each frame from the window.
     list_w: f32,
     focus: FocusHandle,
+    /// The find box: its text and focus (Ctrl+F).
+    find: String,
+    find_focus: FocusHandle,
     _watch: Option<plugged_probe::Watcher>,
     _appearance: Subscription,
+    _moved: Subscription,
+    /// Bumped on every move or resize; the save waits until it settles.
+    place_gen: u64,
 }
 
 fn unix_now() -> u64 {
@@ -105,6 +114,28 @@ impl Main {
         })
         .detach();
         let appearance = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
+        // Remember where the window is, 600 ms after it stops moving.
+        let moved = cx.observe_window_bounds(window, |this, window, cx| {
+            this.place_gen += 1;
+            let seq = this.place_gen;
+            let place = crate::settings::place(window);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let settled = this.update(cx, |m, _| m.place_gen == seq).unwrap_or(false);
+                if settled {
+                    cx.background_executor()
+                        .spawn(async move {
+                            let mut s = crate::settings::load();
+                            s.window = Some(place);
+                            crate::settings::save(&s);
+                        })
+                        .await;
+                }
+            })
+            .detach();
+        });
         Main {
             snap: None,
             issues: Vec::new(),
@@ -144,8 +175,13 @@ impl Main {
             live,
             list_w: 790.0,
             focus: cx.focus_handle(),
+            // PLUGGED_FIND: start with this in the find box (screenshots, testing).
+            find: std::env::var("PLUGGED_FIND").unwrap_or_default(),
+            find_focus: cx.focus_handle(),
             _watch: watch,
             _appearance: appearance,
+            _moved: moved,
+            place_gen: 0,
         }
     }
 
@@ -343,6 +379,85 @@ fn line(text: impl Into<SharedString>) -> gpui::Div {
     )
 }
 
+/// The tooltip of a device row: what it is, how it's connected, its issue.
+fn device_tip(d: &Device, issues: &[Issue]) -> String {
+    let mut parts = vec![d.name.clone(), d.bus_label.clone()];
+    match (d.running, d.capable) {
+        (Some(r), Some(c)) if r != c => {
+            parts.push(format!("running at {} of {}", r.short(), c.short()))
+        }
+        (Some(r), _) => parts.push(format!("running at {}", r.short())),
+        _ => {}
+    }
+    if !d.connected {
+        parts.push("not connected".into());
+    }
+    if let Some(i) = issues.iter().find(|i| i.device == d.id) {
+        parts.push(i.title.clone());
+    }
+    parts.push("click for details".into());
+    parts.join(" · ")
+}
+
+/// The tooltip of a port card: the port, how many devices, the worst issue.
+fn card_tip(card: &Card, issues: &[Issue]) -> String {
+    let n = card.devices.len();
+    let mut s = if card.spec.is_empty() {
+        card.name.clone()
+    } else {
+        format!("{} · {}", card.name, card.spec)
+    };
+    if card.id == "free" {
+        return format!("{s} · free ports a person can reach");
+    }
+    s.push_str(&format!(" · {n} device{}", if n == 1 { "" } else { "s" }));
+    match card
+        .devices
+        .iter()
+        .find_map(|d| issues.iter().find(|i| i.device == d.id))
+    {
+        Some(i) => s.push_str(&format!(" · {} · click to see it", i.title)),
+        None => s.push_str(" · click for details"),
+    }
+    s
+}
+
+/// What a KPI tile counts, for its tooltip.
+fn kpi_tip(label: &str, issues: &[Issue]) -> String {
+    let first = kpi_device(label, issues).is_some();
+    match label {
+        "Devices" => "Devices connected now, and the ports they're on".into(),
+        "Full speed" => "Links running at the best speed the device can do".into(),
+        "Slow links" if first => {
+            "Devices running slower than they can · click to see the first one".into()
+        }
+        "Slow links" => "Devices running slower than they can · none right now".into(),
+        "Dropouts" if first => {
+            "Drives that disconnected on their own today · click to see one".into()
+        }
+        "Dropouts" => "Drives that disconnected on their own today · none".into(),
+        _ if first => {
+            "Missing drivers and Windows problem codes · click to see the first one".into()
+        }
+        _ => "Missing drivers and Windows problem codes · none".into(),
+    }
+}
+
+/// The device a KPI tile selects when clicked: the first one it counts.
+fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
+    use plugged_core::IssueKind as K;
+    let want: &[K] = match label {
+        "Slow links" => &[K::Speed],
+        "Dropouts" => &[K::Dropout],
+        "Drivers" => &[K::Driver, K::Problem],
+        _ => return None,
+    };
+    issues
+        .iter()
+        .find(|i| want.contains(&i.kind))
+        .map(|i| i.device.clone())
+}
+
 // ---- Render ---------------------------------------------------------------
 
 impl Render for Main {
@@ -357,6 +472,34 @@ impl Render for Main {
                 .justify_center()
                 .text_color(t.faint)
                 .child("Reading devices…")
+                .into_any_element(),
+            // A system the probe can't read yet (macOS, Linux before M3).
+            Some(snap) if snap.devices.is_empty() && !snap.notes.is_empty() => div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.0))
+                .child(
+                    svg()
+                        .path("brand/glyph.svg")
+                        .size(px(40.0))
+                        .text_color(t.faint),
+                )
+                .child(
+                    div()
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Nothing to show on this system yet"),
+                )
+                .child(
+                    div()
+                        .max_w(px(420.0))
+                        .text_color(t.muted)
+                        .text_center()
+                        .child(snap.notes.join(" ")),
+                )
                 .into_any_element(),
             Some(_) => div()
                 .flex_1()
@@ -402,6 +545,10 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &FocusFind, window, cx| {
+                window.focus(&this.find_focus);
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &SearchOnline, _, cx| this.search(cx)))
             .size_full()
             .flex()
@@ -434,7 +581,21 @@ impl Main {
         }
         tabs.push(Tab::Issues);
 
+        // The whole bar drags the window; every control on it occludes the
+        // bar, so a click on a tab is a click, not a drag. Windows finds the
+        // area by hit testing; elsewhere a press starts the move.
         let mut bar = div()
+            .id("titlebar")
+            .window_control_area(WindowControlArea::Drag)
+            .when(!cfg!(windows), |d| {
+                d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                    if e.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+            })
             .flex_none()
             .h(px(42.0))
             .flex()
@@ -467,6 +628,7 @@ impl Main {
             bar = bar.child(
                 div()
                     .id(SharedString::from(format!("tab-{}", tab.label())))
+                    .occlude()
                     .h(px(26.0))
                     .px(px(9.0))
                     .flex()
@@ -495,24 +657,8 @@ impl Main {
                     ),
             );
         }
-        // The rest of the bar drags the window.
-        bar = bar.child(
-            div()
-                .id("drag")
-                .flex_1()
-                .min_w(px(56.0))
-                .h_full()
-                .window_control_area(WindowControlArea::Drag)
-                .when(!cfg!(windows), |d| {
-                    d.on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count >= 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-                }),
-        );
+        // Empty bar between the tabs and the buttons (part of the drag area).
+        bar = bar.child(div().flex_1().min_w(px(56.0)).h_full());
 
         let seg = |id: &'static str,
                    glyph: &'static str,
@@ -522,6 +668,7 @@ impl Main {
                    cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .occlude()
                 .w(px(26.0))
                 .h(px(22.0))
                 .flex()
@@ -542,6 +689,7 @@ impl Main {
             .child(
                 div()
                     .id("scan")
+                    .occlude()
                     .h(px(28.0))
                     .px(px(8.0))
                     .flex()
@@ -588,6 +736,7 @@ impl Main {
             .child(
                 div()
                     .id("theme")
+                    .occlude()
                     .size(px(28.0))
                     .ml(px(2.0))
                     .flex()
@@ -634,6 +783,7 @@ impl Main {
                         .items_center()
                         .justify_center()
                         .window_control_area(area)
+                        .occlude()
                         .hover(move |d| {
                             if close {
                                 d.bg(t.close_hover)
@@ -749,9 +899,21 @@ impl Main {
                     .rounded(px(10.0))
                     .bg(t.raised)
                     .shadow(t.elev())
+                    .border_1()
+                    .border_color(t.none)
+                    .hover(|s| {
+                        s.bg(t.card_hover)
+                            .border_color(t.hover_ring)
+                            .shadow(t.float())
+                    })
+                    .tooltip(tip(t, kpi_tip(label, &self.issues)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.tab = tab;
+                        if let Some(id) = kpi_device(label, &this.issues) {
+                            this.selected = Some(id);
+                            this.engines_open = false;
+                        }
                         cx.notify();
                     }))
                     .child(
@@ -797,9 +959,28 @@ impl Main {
     }
 
     fn content(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(snap) = &self.snap else {
+        let Some(full) = &self.snap else {
             return div().into_any_element();
         };
+        // The find box narrows what's shown (cards, table, issues).
+        let filtered;
+        let snap = if self.find.trim().is_empty() {
+            full
+        } else {
+            filtered = Snapshot {
+                devices: full
+                    .devices
+                    .iter()
+                    .filter(|d| self.matches(d, full))
+                    .cloned()
+                    .collect(),
+                ports: full.ports.clone(),
+                notes: full.notes.clone(),
+            };
+            &filtered
+        };
+        let shown = snap.visible().filter(|d| self.tab.shows(d)).count();
+        let total = full.visible().filter(|d| self.tab.shows(d)).count();
         let inner: AnyElement = if self.tab == Tab::Issues {
             self.issues_list(t, cx)
         } else if self.view == ViewMode::Table {
@@ -814,7 +995,7 @@ impl Main {
                 1
             };
             let mut cards = state::cards(snap, self.tab);
-            if matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
+            if self.find.trim().is_empty() && matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
                 let free = state::free_ports(snap);
                 if !free.is_empty() {
                     cards.push(Card {
@@ -849,12 +1030,183 @@ impl Main {
             }
             grid.into_any_element()
         };
+        let inner: AnyElement = if shown == 0 && !self.find.trim().is_empty() {
+            div()
+                .p(px(24.0))
+                .text_color(t.faint)
+                .child(format!("Nothing matches “{}”.", self.find.trim()))
+                .into_any_element()
+        } else {
+            inner
+        };
         div()
-            .id("content")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .child(inner)
+            .flex()
+            .flex_col()
+            .child(self.find_bar(t, window, shown, total, cx))
+            .child(
+                div()
+                    .id("content")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(inner),
+            )
+            .into_any_element()
+    }
+
+    /// Does `d` match every word in the find box? Looks at the name, kind,
+    /// bus, port, maker, part number, IDs and issue text.
+    fn matches(&self, d: &Device, snap: &Snapshot) -> bool {
+        let mut hay = format!(
+            "{} {} {} {} {:?}",
+            d.name,
+            d.kind.group(),
+            d.bus_label,
+            d.bus.label(),
+            d.kind
+        );
+        if let Some(p) = d.port.as_deref().and_then(|p| snap.port(p)) {
+            hay.push(' ');
+            hay.push_str(&p.name);
+        }
+        if let Some(m) = &d.manufacturer {
+            hay.push(' ');
+            hay.push_str(m);
+        }
+        if let (Some(v), Some(p)) = (d.vendor_id, d.product_id) {
+            hay.push_str(&format!(" {v:04x} {p:04x} {v:04x}:{p:04x}"));
+        }
+        for (_, v) in &d.extra {
+            hay.push(' ');
+            hay.push_str(v);
+        }
+        for i in self.issues.iter().filter(|i| i.device == d.id) {
+            hay.push(' ');
+            hay.push_str(&i.title);
+            hay.push(' ');
+            hay.push_str(i.kind.label());
+        }
+        let hay = hay.to_lowercase();
+        self.find
+            .to_lowercase()
+            .split_whitespace()
+            .all(|w| hay.contains(w))
+    }
+
+    /// The find box above the list (Ctrl+F; Esc clears it).
+    fn find_bar(
+        &self,
+        t: &Theme,
+        window: &Window,
+        shown: usize,
+        total: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focused = self.find_focus.is_focused(window);
+        let empty = self.find.is_empty();
+        let field = div()
+            .id("find")
+            .key_context("Find")
+            .track_focus(&self.find_focus)
+            .on_action(cx.listener(|this, _: &ClearFind, window, cx| {
+                if this.find.is_empty() {
+                    window.focus(&this.focus);
+                }
+                this.find.clear();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &FindBackspace, _, cx| {
+                this.find.pop();
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                let m = &e.keystroke.modifiers;
+                if m.control || m.alt || m.platform || m.function {
+                    return;
+                }
+                if let Some(ch) = e.keystroke.key_char.as_deref()
+                    && !ch.chars().any(char::is_control)
+                    && this.find.chars().count() < 80
+                {
+                    this.find.push_str(ch);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                window.focus(&this.find_focus);
+                cx.notify();
+            }))
+            .w(px(300.0))
+            .h(px(28.0))
+            .px(px(9.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .rounded(px(8.0))
+            .bg(t.well)
+            .border_1()
+            .border_color(if focused { t.accent } else { t.line })
+            .cursor_text()
+            .child(ico(
+                "search",
+                13.0,
+                if focused { t.accent } else { t.faint },
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(empty, |d| {
+                        d.text_color(t.faint).child("Find a device, port or issue")
+                    })
+                    .when(!empty, |d| d.text_color(t.text).child(self.find.clone()))
+                    // The caret: a thin bar after the text while focused.
+                    .when(focused, |d| {
+                        d.child(div().w(px(1.5)).h(px(15.0)).ml(px(1.0)).bg(t.accent))
+                    }),
+            )
+            .when(!empty, |d| {
+                d.child(
+                    div()
+                        .id("find-clear")
+                        .size(px(18.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(5.0))
+                        .cursor_pointer()
+                        .hover(|e| e.bg(t.hover))
+                        .tooltip(tip(t, "Clear  Esc"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.find.clear();
+                            cx.notify();
+                        }))
+                        .child(ico("close", 11.0, t.muted)),
+                )
+            });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .px(px(14.0))
+            .pt(px(12.0))
+            .child(field)
+            .child(div().text_size(px(11.5)).text_color(t.faint).child(
+                if self.find.trim().is_empty() {
+                    "Ctrl+F".to_string()
+                } else {
+                    format!("{shown} of {total}")
+                },
+            ))
             .into_any_element()
     }
 
@@ -867,7 +1219,16 @@ impl Main {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let inner = col_w - 24.0;
+        // The device a click on the card selects: its worst one, else the first.
+        let target = card
+            .devices
+            .iter()
+            .filter(|d| d.connected)
+            .min_by_key(|d| state::level(d))
+            .or_else(|| card.devices.first())
+            .map(|d| d.id.clone());
         let mut el = div()
+            .id(SharedString::from(format!("card-{}", card.id)))
             .flex()
             .flex_col()
             .gap(px(8.0))
@@ -875,7 +1236,20 @@ impl Main {
             .py(px(11.0))
             .rounded(px(11.0))
             .bg(t.raised)
-            .shadow(t.elev());
+            .shadow(t.elev())
+            .border_1()
+            .border_color(t.none)
+            .hover(|s| {
+                s.bg(t.card_hover)
+                    .border_color(t.hover_ring)
+                    .shadow(t.float())
+            })
+            .tooltip(tip(t, card_tip(card, &self.issues)))
+            .when_some(target, |e, id| {
+                e.cursor_pointer().on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                )
+            });
         let mut head = div()
             .flex()
             .items_center()
@@ -968,12 +1342,17 @@ impl Main {
                     .gap(px(8.0))
                     .rounded(px(7.0))
                     .cursor_pointer()
-                    .when(on, |e| e.bg(t.sel_bg).border_1().border_color(t.sel_ring))
-                    .when(!on, |e| e.hover(|e| e.bg(t.hover)))
-                    .tooltip(tip(t, format!("{} · {}", d.name, d.bus_label)))
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
-                    )
+                    .border_1()
+                    .border_color(t.none)
+                    .when(on, |e| e.bg(t.sel_bg).border_color(t.sel_ring))
+                    .when(!on, |e| {
+                        e.hover(|e| e.bg(t.row_hover).border_color(t.hover_ring))
+                    })
+                    .tooltip(tip(t, device_tip(d, &self.issues)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.select(id.clone(), cx);
+                    }))
                     .child(ico(
                         d.kind.icon(),
                         15.0,
@@ -1140,7 +1519,13 @@ impl Main {
                 .into_any_element();
         }
         let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
-        for (i, issue) in self.issues.iter().enumerate() {
+        let snap = self.snap.as_ref();
+        for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
+            self.find.trim().is_empty()
+                || snap
+                    .and_then(|s| s.device(&issue.device).map(|d| self.matches(d, s)))
+                    .unwrap_or(false)
+        }) {
             let fg = match issue.severity {
                 plugged_core::Severity::Bad => t.bad,
                 plugged_core::Severity::Warn => t.warn,
