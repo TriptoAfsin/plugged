@@ -519,8 +519,13 @@ impl Render for Main {
                 .child(self.panel(&t, cx))
                 .into_any_element(),
         };
-        div()
-            .id("root")
+        // The title bar sits outside the focus-tracking part: GPUI's focus
+        // tracking prevents the default on every mouse-down inside it, and on
+        // Windows a prevented press on the title bar cancels the native drag.
+        let title = self.title_bar(&t, window, cx);
+        let status = self.status_bar(&t);
+        let main = div()
+            .id("main")
             .key_context("Plugged")
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
@@ -552,15 +557,22 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SearchOnline, _, cx| this.search(cx)))
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(body)
+            .child(status);
+        div()
+            .id("root")
             .size_full()
             .flex()
             .flex_col()
             .bg(t.bg)
             .text_color(t.text)
             .text_size(px(12.5))
-            .child(self.title_bar(&t, window, cx))
-            .child(body)
-            .child(self.status_bar(&t))
+            .child(title)
+            .child(main)
     }
 }
 

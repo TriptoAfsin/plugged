@@ -4,6 +4,11 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-27
+
+### Fixed
+- Dragging the title bar now moves the window on Windows. 0.2.0 marked the whole bar as draggable, but the app's keyboard-focus handling swallowed the press, so the drag never started.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
