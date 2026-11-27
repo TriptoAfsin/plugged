@@ -211,6 +211,10 @@ pub struct Device {
     pub driver: Option<Driver>,
     /// The OS's problem code (Device Manager's yellow mark), 0 = none.
     pub problem: u32,
+    /// Which part of the device reports the problem, when it's one of
+    /// several (a sound card's serial port).
+    #[serde(default)]
+    pub problem_part: Option<String>,
     pub has_driver: bool,
     /// Removable storage (Safe eject applies).
     pub removable: bool,
@@ -253,6 +257,7 @@ impl Device {
             manufacturer: None,
             driver: None,
             problem: 0,
+            problem_part: None,
             has_driver: true,
             removable: false,
             polling_hz: None,

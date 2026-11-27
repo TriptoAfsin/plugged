@@ -103,10 +103,16 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
                 kind: IssueKind::Problem,
                 severity: Severity::Bad,
                 title: format!("{} reports a problem (code {})", d.name, d.problem),
-                advice: format!(
-                    "Windows reports problem code {}. Open it in Device Manager for details.",
-                    d.problem
-                ),
+                advice: match &d.problem_part {
+                    Some(part) => format!(
+                        "Windows reports problem code {} on {part}, one part of this device; the rest may work normally. Open Device Manager for details.",
+                        d.problem
+                    ),
+                    None => format!(
+                        "Windows reports problem code {}. Open Device Manager for details.",
+                        d.problem
+                    ),
+                },
             });
         }
         if d.is_slow()

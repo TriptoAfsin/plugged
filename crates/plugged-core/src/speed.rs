@@ -67,13 +67,13 @@ impl Speed {
         }
     }
 
-    /// The standard's own name: "USB 3.2 Gen 1", "USB 2.0 High Speed".
+    /// The standard's own name: "USB 3.2 Gen 1", "USB 2.0 · High Speed".
     pub fn standard(self) -> String {
         match self {
             Speed::Usb { mbps } => match mbps {
-                0..=1 => "USB 1.1 Low Speed".into(),
-                2..=12 => "USB 1.1 Full Speed".into(),
-                13..=480 => "USB 2.0 High Speed".into(),
+                0..=1 => "USB 1.1 · Low Speed".into(),
+                2..=12 => "USB 1.1 · Full Speed".into(),
+                13..=480 => "USB 2.0 · High Speed".into(),
                 481..=5_000 => "USB 3.2 Gen 1".into(),
                 5_001..=10_000 => "USB 3.2 Gen 2".into(),
                 10_001..=20_000 => "USB 3.2 Gen 2x2".into(),

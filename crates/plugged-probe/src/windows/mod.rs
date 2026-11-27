@@ -581,17 +581,55 @@ pub fn snapshot() -> Snapshot {
         d.product_id = pid;
         d.manufacturer = primary.manufacturer.clone().filter(|m| !m.starts_with('('));
         // 22 = disabled on purpose, 45 = not connected: not problems.
-        d.problem = group
+        if let Some(n) = group
             .iter()
-            .map(|n| n.problem)
-            .find(|&p| p != 0 && p != 22 && p != 45)
-            .unwrap_or(0);
+            .find(|n| n.problem != 0 && n.problem != 22 && n.problem != 45)
+        {
+            d.problem = n.problem;
+            if group.len() > 1 && n.id != primary.id {
+                let part = tidy(&n.name);
+                d.problem_part = Some(if part == name {
+                    match n.class.to_lowercase().as_str() {
+                        "ports" => "its serial port".to_string(),
+                        "hidclass" => "its HID interface".to_string(),
+                        "media" => "its audio part".to_string(),
+                        "usb" => "its USB interface".to_string(),
+                        c => format!("its {c} part"),
+                    }
+                } else {
+                    format!("“{part}”")
+                });
+            }
+        }
         d.has_driver = !group.iter().any(|n| n.problem == 28);
+        // The driver of the part that makes the device what it is.
+        let main_class = match kind {
+            Kind::Storage => "DiskDrive",
+            Kind::Camera => "Camera",
+            Kind::Microphone
+            | Kind::Speaker
+            | Kind::Headphones
+            | Kind::Earbuds
+            | Kind::SoundCard => "MEDIA",
+            Kind::Mouse => "Mouse",
+            Kind::Keyboard | Kind::Receiver => "Keyboard",
+            Kind::Monitor => "Monitor",
+            Kind::Network => "Net",
+            Kind::Graphics => "Display",
+            Kind::Printer => "Printer",
+            _ => "",
+        };
         d.driver = group
             .iter()
-            .filter(|n| !n.is_software() && n.driver.is_some())
-            .find(|n| !generic(&n.name))
-            .or_else(|| group.iter().find(|n| n.driver.is_some()))
+            .copied()
+            .find(|n| n.class_is(main_class) && n.driver.is_some())
+            .or_else(|| Some(primary).filter(|p| p.driver.is_some()))
+            .or_else(|| {
+                group
+                    .iter()
+                    .copied()
+                    .find(|n| !n.is_software() && n.driver.is_some())
+            })
             .and_then(|n| n.driver.clone());
         d.battery = group.iter().find_map(|n| n.battery);
 

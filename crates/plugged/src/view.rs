@@ -1,0 +1,1463 @@
+//! The main window (DESIGN.md § Layout): title bar with tabs, KPI strip,
+//! cards / table / issues, detail panel, status bar.
+
+use crate::assets::icon;
+use crate::state::{self, Card, Level, Tab};
+use crate::theme::{Mode, Theme};
+use gpui::{
+    AnyElement, AnyView, App, AppContext, ClickEvent, ClipboardItem, Context, FocusHandle,
+    Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    WindowAppearance, WindowControlArea, actions, div, prelude::FluentBuilder, px, svg,
+};
+use plugged_core::{Bus, Device, DropoutLog, DropoutTracker, Issue, Snapshot, issues};
+use std::time::Duration;
+
+actions!(
+    plugged,
+    [
+        Scan,
+        ShowCards,
+        ShowTable,
+        ToggleTheme,
+        ClearSelection,
+        CopyId,
+        SearchOnline
+    ]
+);
+
+const MONO: &str = "Consolas";
+const PANEL_W: f32 = 290.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    Cards,
+    Table,
+}
+
+const ENGINES: [(&str, &str, &str); 4] = [
+    ("Google", "google.com", "https://www.google.com/search?q="),
+    ("DuckDuckGo", "duckduckgo.com", "https://duckduckgo.com/?q="),
+    ("Bing", "bing.com", "https://www.bing.com/search?q="),
+    (
+        "Hardware ID",
+        "devicehunt.com",
+        "https://devicehunt.com/search/type/usb/vendor/any/device/any?q=",
+    ),
+];
+
+pub struct Main {
+    snap: Option<Snapshot>,
+    issues: Vec<Issue>,
+    dropouts: DropoutLog,
+    tracker: DropoutTracker,
+    tab: Tab,
+    view: ViewMode,
+    selected: Option<String>,
+    theme_pref: Option<Mode>,
+    engine: usize,
+    engines_open: bool,
+    scanning: bool,
+    last_scan: Option<(u8, u8)>,
+    changes: Option<usize>,
+    live: bool,
+    /// Width of the list area, set each frame from the window.
+    list_w: f32,
+    focus: FocusHandle,
+    _watch: Option<plugged_probe::Watcher>,
+    _appearance: Subscription,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Main {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Plug events arrive on an OS thread; a channel wakes the UI, which
+        // re-reads off the UI thread. Bursts (a dock with five devices) are
+        // read once, 400 ms after the last event.
+        let (tx, rx) = smol::channel::unbounded::<()>();
+        let watch = plugged_probe::watch(move || {
+            let _ = tx.try_send(());
+        });
+        let live = watch.is_some();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let snap = cx
+                    .background_executor()
+                    .spawn(async { plugged_probe::snapshot() })
+                    .await;
+                if this.update(cx, |m, cx| m.apply(snap, cx)).is_err() {
+                    break;
+                }
+                if rx.recv().await.is_err() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                while rx.try_recv().is_ok() {}
+            }
+        })
+        .detach();
+        let appearance = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
+        Main {
+            snap: None,
+            issues: Vec::new(),
+            dropouts: DropoutLog::default(),
+            tracker: DropoutTracker::default(),
+            tab: Tab::All,
+            // PLUGGED_VIEW / PLUGGED_THEME: start in a given view or theme
+            // (screenshots, testing).
+            view: if std::env::var("PLUGGED_VIEW").as_deref() == Ok("table") {
+                ViewMode::Table
+            } else {
+                ViewMode::Cards
+            },
+            selected: None,
+            theme_pref: match std::env::var("PLUGGED_THEME").as_deref() {
+                Ok("light") => Some(Mode::Light),
+                Ok("dark") => Some(Mode::Dark),
+                _ => None,
+            },
+            engine: 0,
+            engines_open: false,
+            scanning: true,
+            last_scan: None,
+            changes: None,
+            live,
+            list_w: 790.0,
+            focus: cx.focus_handle(),
+            _watch: watch,
+            _appearance: appearance,
+        }
+    }
+
+    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+        let now = unix_now();
+        let (h, m, s) = plugged_probe::local_clock();
+        let today = now.saturating_sub(u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s));
+        self.tracker.observe(&snap, now, &mut self.dropouts);
+        self.dropouts.prune(now.saturating_sub(30 * 86_400));
+        self.changes = self.snap.as_ref().map(|old| {
+            let a: std::collections::HashSet<&str> =
+                old.connected().map(|d| d.id.as_str()).collect();
+            let b: std::collections::HashSet<&str> =
+                snap.connected().map(|d| d.id.as_str()).collect();
+            a.symmetric_difference(&b).count()
+        });
+        self.issues = issues(&snap, &self.dropouts, today);
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|id| snap.device(id).is_none())
+        {
+            self.selected = None;
+        }
+        if self.selected.is_none() {
+            self.selected = self.issues.first().map(|i| i.device.clone());
+        }
+        self.snap = Some(snap);
+        self.scanning = false;
+        self.last_scan = Some((h, m));
+        cx.notify();
+    }
+
+    fn scan(&mut self, cx: &mut Context<Self>) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let snap = cx
+                .background_executor()
+                .spawn(async { plugged_probe::snapshot() })
+                .await;
+            let _ = this.update(cx, |m, cx| m.apply(snap, cx));
+        })
+        .detach();
+    }
+
+    fn theme(&self, window: &Window) -> Theme {
+        let dark = match self.theme_pref {
+            Some(m) => m == Mode::Dark,
+            None => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+        };
+        if dark { Theme::dark() } else { Theme::light() }
+    }
+
+    pub fn focus_handle_clone(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    fn select(&mut self, id: String, cx: &mut Context<Self>) {
+        self.selected = Some(id);
+        self.engines_open = false;
+        cx.notify();
+    }
+
+    fn selected_device(&self) -> Option<&Device> {
+        let id = self.selected.as_deref()?;
+        self.snap.as_ref()?.device(id)
+    }
+
+    fn search(&self, cx: &mut App) {
+        if let Some(d) = self.selected_device() {
+            cx.open_url(&format!(
+                "{}{}",
+                ENGINES[self.engine].2,
+                state::url_encode(&d.search_query)
+            ));
+        }
+    }
+
+    fn copy_id(&self, cx: &mut App) {
+        if let Some(d) = self.selected_device() {
+            let id = d
+                .raw
+                .iter()
+                .find(|(k, _)| k == "Hardware ID")
+                .map(|(_, v)| v.clone())
+                .or_else(|| d.instance_ids.first().cloned())
+                .unwrap_or_default();
+            cx.write_to_clipboard(ClipboardItem::new_string(id));
+        }
+    }
+}
+
+impl Focusable for Main {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+// ---- Small pieces ---------------------------------------------------------
+
+fn level_colors(t: &Theme, l: Level) -> (Hsla, Hsla) {
+    match l {
+        Level::Bad => (t.bad_bg, t.bad),
+        Level::Warn => (t.warn_bg, t.warn),
+        Level::Ok => (t.ok_bg, t.ok),
+        Level::Neutral => (t.neutral_bg, t.muted),
+    }
+}
+
+fn ico(name: &str, size: f32, color: Hsla) -> impl IntoElement {
+    svg()
+        .path(icon(name))
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
+}
+
+struct Tip {
+    text: SharedString,
+    theme: Theme,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(420.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(7.0))
+            .bg(self.theme.raised)
+            .shadow(self.theme.float())
+            .text_size(px(12.0))
+            .text_color(self.theme.text)
+            .child(self.text.clone())
+    }
+}
+
+fn tip(
+    t: &Theme,
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    let theme = t.clone();
+    move |_, cx| {
+        let (text, theme) = (text.clone(), theme.clone());
+        cx.new(|_| Tip { text, theme }).into()
+    }
+}
+
+/// One line of text that truncates with an ellipsis (DESIGN.md: never wrap).
+/// The text sits in a row so it always gets a real width to truncate to,
+/// in rows and in columns alike.
+/// A truncating line `w` pixels wide. GPUI's text element keeps the size of
+/// its first measurement, so text only ends in "…" when its width is known
+/// in pixels up front: callers work it out from the window size.
+fn line_w(text: impl Into<SharedString>, w: f32) -> gpui::Div {
+    let w = w.max(8.0);
+    div().w(px(w)).flex_none().overflow_hidden().child(
+        div()
+            .w(px(w))
+            .whitespace_nowrap()
+            .truncate()
+            .child(text.into()),
+    )
+}
+
+/// Rough width of `text` at `size` px (Segoe UI or Consolas), for sizing
+/// what sits next to a truncating line.
+fn text_w(text: &str, size: f32, mono: bool) -> f32 {
+    text.chars().count() as f32 * size * if mono { 0.56 } else { 0.55 }
+}
+
+fn line(text: impl Into<SharedString>) -> gpui::Div {
+    div().min_w_0().overflow_hidden().child(
+        div()
+            .w_full()
+            .whitespace_nowrap()
+            .truncate()
+            .child(text.into()),
+    )
+}
+
+// ---- Render ---------------------------------------------------------------
+
+impl Render for Main {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme(window);
+        self.list_w = f32::from(window.viewport_size().width) - PANEL_W;
+        let body: AnyElement = match &self.snap {
+            None => div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(t.faint)
+                .child("Reading devices…")
+                .into_any_element(),
+            Some(_) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(self.kpi_strip(&t, cx))
+                        .child(self.content(&t, window, cx)),
+                )
+                .child(self.panel(&t, cx))
+                .into_any_element(),
+        };
+        div()
+            .id("root")
+            .key_context("Plugged")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
+            .on_action(cx.listener(|this, _: &ShowCards, _, cx| {
+                this.view = ViewMode::Cards;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ShowTable, _, cx| {
+                this.view = ViewMode::Table;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
+                let next = if this.theme(window).mode == Mode::Dark {
+                    Mode::Light
+                } else {
+                    Mode::Dark
+                };
+                this.theme_pref = Some(next);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                this.selected = None;
+                this.engines_open = false;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &SearchOnline, _, cx| this.search(cx)))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(t.bg)
+            .text_color(t.text)
+            .text_size(px(12.5))
+            .child(self.title_bar(&t, window, cx))
+            .child(body)
+            .child(self.status_bar(&t))
+    }
+}
+
+impl Main {
+    fn title_bar(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let snap = self.snap.as_ref();
+        let count = |tab: Tab| -> usize {
+            match tab {
+                Tab::Issues => self.issues.len(),
+                _ => snap
+                    .map(|s| s.connected().filter(|d| tab.shows(d)).count())
+                    .unwrap_or(0),
+            }
+        };
+        let mut tabs = vec![Tab::All];
+        for b in Bus::ALL {
+            if snap.is_some_and(|s| s.connected().any(|d| d.bus == b)) {
+                tabs.push(Tab::Bus(b));
+            }
+        }
+        tabs.push(Tab::Issues);
+
+        let mut bar = div()
+            .flex_none()
+            .h(px(42.0))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .pl(px(if cfg!(target_os = "macos") {
+                78.0
+            } else {
+                12.0
+            }))
+            .border_b_1()
+            .border_color(t.line)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .pr(px(10.0))
+                    .child(
+                        svg()
+                            .path("brand/glyph.svg")
+                            .size(px(16.0))
+                            .text_color(t.accent),
+                    )
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Plugged")),
+            );
+        for tab in tabs {
+            let on = tab == self.tab;
+            let n = count(tab);
+            bar = bar.child(
+                div()
+                    .id(SharedString::from(format!("tab-{}", tab.label())))
+                    .h(px(26.0))
+                    .px(px(9.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .text_color(if on { t.text } else { t.muted })
+                    .when(on, |d| d.bg(t.raised).shadow(t.elev()))
+                    .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.tab = tab;
+                        cx.notify();
+                    }))
+                    .child(tab.label())
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .text_size(px(10.5))
+                            .text_color(if tab == Tab::Issues && n > 0 {
+                                t.warn
+                            } else {
+                                t.faint
+                            })
+                            .child(n.to_string()),
+                    ),
+            );
+        }
+        // The rest of the bar drags the window.
+        bar = bar.child(
+            div()
+                .id("drag")
+                .flex_1()
+                .h_full()
+                .window_control_area(WindowControlArea::Drag)
+                .when(!cfg!(windows), |d| {
+                    d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if e.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
+                }),
+        );
+
+        let seg = |id: &'static str,
+                   glyph: &'static str,
+                   on: bool,
+                   tipt: &'static str,
+                   mode: ViewMode,
+                   cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .w(px(26.0))
+                .h(px(22.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .when(on, |d| d.bg(t.raised).shadow(t.elev()))
+                .tooltip(tip(t, tipt))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.view = mode;
+                    cx.notify();
+                }))
+                .child(ico(glyph, 13.0, if on { t.text } else { t.faint }))
+        };
+        let cards_on = self.view == ViewMode::Cards;
+        bar = bar
+            .child(
+                div()
+                    .id("scan")
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .text_color(if self.scanning { t.faint } else { t.muted })
+                    .hover(|d| d.bg(t.hover))
+                    .tooltip(tip(t, "Scan for hardware changes  F5"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
+                    .child(ico(
+                        "refresh",
+                        14.0,
+                        if self.scanning { t.faint } else { t.muted },
+                    ))
+                    .child(if self.scanning { "Scanning" } else { "Scan" }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(2.0))
+                    .p(px(2.0))
+                    .ml(px(2.0))
+                    .rounded(px(8.0))
+                    .bg(t.well)
+                    .child(seg(
+                        "cards",
+                        "cards",
+                        cards_on,
+                        "Cards  Ctrl+1",
+                        ViewMode::Cards,
+                        cx,
+                    ))
+                    .child(seg(
+                        "table",
+                        "table",
+                        !cards_on,
+                        "Table  Ctrl+2",
+                        ViewMode::Table,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .id("theme")
+                    .size(px(28.0))
+                    .ml(px(2.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.hover))
+                    .tooltip(tip(t, "Dark or light  Ctrl+Shift+L"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        let next = if this.theme(window).mode == Mode::Dark {
+                            Mode::Light
+                        } else {
+                            Mode::Dark
+                        };
+                        this.theme_pref = Some(next);
+                        cx.notify();
+                    }))
+                    .child(ico(
+                        if t.mode == Mode::Dark { "sun" } else { "moon" },
+                        15.0,
+                        t.muted,
+                    )),
+            );
+        if !cfg!(target_os = "macos")
+            && (cfg!(windows)
+                || matches!(
+                    window.window_decorations(),
+                    gpui::Decorations::Client { .. }
+                ))
+        {
+            for (id, glyph, area) in [
+                ("min", "minimise", WindowControlArea::Min),
+                ("max", "maximise", WindowControlArea::Max),
+                ("close", "close", WindowControlArea::Close),
+            ] {
+                let close = area == WindowControlArea::Close;
+                bar = bar.child(
+                    div()
+                        .id(id)
+                        .w(px(46.0))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .window_control_area(area)
+                        .hover(move |d| {
+                            if close {
+                                d.bg(t.close_hover)
+                            } else {
+                                d.bg(t.hover)
+                            }
+                        })
+                        .when(!cfg!(windows), |d| {
+                            d.on_click(move |_, window, _| match area {
+                                WindowControlArea::Min => window.minimize_window(),
+                                WindowControlArea::Max => window.zoom_window(),
+                                _ => window.remove_window(),
+                            })
+                        })
+                        .child(ico(glyph, 13.0, t.muted)),
+                );
+            }
+        }
+        bar.into_any_element()
+    }
+
+    fn kpi_strip(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let Some(snap) = &self.snap else {
+            return div().into_any_element();
+        };
+        let k = state::kpis(snap, &self.issues);
+        let pct = |a: usize, b: usize| if b == 0 { 1.0 } else { a as f32 / b as f32 };
+        // Icon, label, value, note, colour, value colour, bar fill, tab it opens.
+        type Tile = (
+            &'static str,
+            &'static str,
+            String,
+            String,
+            Hsla,
+            Hsla,
+            f32,
+            Tab,
+        );
+        let tiles: [Tile; 5] = [
+            (
+                "plug",
+                "Devices",
+                k.devices.to_string(),
+                format!("{} ports", k.ports),
+                t.accent,
+                t.text,
+                1.0,
+                Tab::All,
+            ),
+            (
+                "bolt",
+                "Full speed",
+                format!("{}/{}", k.full, k.linked),
+                format!("{} %", (pct(k.full, k.linked) * 100.0).round()),
+                t.ok,
+                t.text,
+                pct(k.full, k.linked),
+                Tab::All,
+            ),
+            (
+                "warn",
+                "Slow links",
+                k.slow.len().to_string(),
+                k.slow.first().cloned().unwrap_or_else(|| "none".into()),
+                t.warn,
+                if k.slow.is_empty() { t.text } else { t.warn },
+                pct(k.slow.len(), k.linked.max(1)),
+                Tab::Issues,
+            ),
+            (
+                "dropout",
+                "Dropouts",
+                k.dropouts.to_string(),
+                "today".into(),
+                t.bad,
+                if k.dropouts == 0 { t.text } else { t.bad },
+                if k.dropouts == 0 { 0.0 } else { 1.0 },
+                Tab::Issues,
+            ),
+            (
+                "unknown",
+                "Drivers",
+                k.no_driver.to_string(),
+                k.no_driver_first
+                    .clone()
+                    .unwrap_or_else(|| "all fine".into()),
+                t.bad,
+                if k.no_driver == 0 { t.text } else { t.bad },
+                pct(k.no_driver, k.devices.max(1)),
+                Tab::Issues,
+            ),
+        ];
+        let mut row = div()
+            .flex_none()
+            .flex()
+            .gap(px(8.0))
+            .px(px(14.0))
+            .pt(px(12.0))
+            .pb(px(2.0));
+        for (i, (glyph, label, value, sub, fg, value_fg, fill, tab)) in
+            tiles.into_iter().enumerate()
+        {
+            row = row.child(
+                div()
+                    .id(("kpi", i))
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(11.0))
+                    .py(px(9.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .rounded(px(10.0))
+                    .bg(t.raised)
+                    .shadow(t.elev())
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.tab = tab;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .text_size(px(10.5))
+                            .text_color(t.faint)
+                            .child(ico(glyph, 12.0, fg))
+                            .child(label.to_uppercase()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(px(20.0))
+                                    .text_color(value_fg)
+                                    .child(value.clone()),
+                            )
+                            .child({
+                                let tile = (self.list_w - 28.0 - 32.0) / 5.0 - 22.0;
+                                let sub_w = tile - text_w(&value, 20.0, true) - 6.0;
+                                line_w(sub, sub_w).text_size(px(11.0)).text_color(t.faint)
+                            }),
+                    )
+                    .child(
+                        div().h(px(3.0)).rounded(px(2.0)).bg(t.lane_off).child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(fill.clamp(0.0, 1.0)))
+                                .rounded(px(2.0))
+                                .bg(fg),
+                        ),
+                    ),
+            );
+        }
+        row.into_any_element()
+    }
+
+    fn content(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(snap) = &self.snap else {
+            return div().into_any_element();
+        };
+        let inner: AnyElement = if self.tab == Tab::Issues {
+            self.issues_list(t, cx)
+        } else if self.view == ViewMode::Table {
+            self.table(t, snap, cx)
+        } else {
+            let width = f32::from(window.viewport_size().width) - PANEL_W - 28.0;
+            let cols = if width >= 900.0 {
+                3
+            } else if width >= 560.0 {
+                2
+            } else {
+                1
+            };
+            let mut cards = state::cards(snap, self.tab);
+            if matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
+                let free = state::free_ports(snap);
+                if !free.is_empty() {
+                    cards.push(Card {
+                        id: "free".into(),
+                        name: "Free ports".into(),
+                        icon: "usb",
+                        spec: "Nothing plugged in".into(),
+                        pill: Some((
+                            format!("{}", free.iter().map(|f| f.1).sum::<usize>()),
+                            Level::Neutral,
+                        )),
+                        lanes: None,
+                        devices: Vec::new(),
+                    });
+                }
+            }
+            let free = state::free_ports(snap);
+            let col_w = (self.list_w - 28.0 - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+            let mut grid = div()
+                .flex()
+                .gap(px(10.0))
+                .px(px(14.0))
+                .pt(px(12.0))
+                .pb(px(12.0))
+                .items_start();
+            for col in state::masonry(cards, cols) {
+                let mut c = div().flex_1().min_w_0().flex().flex_col().gap(px(10.0));
+                for card in col {
+                    c = c.child(self.card(t, &card, &free, col_w, cx));
+                }
+                grid = grid.child(c);
+            }
+            grid.into_any_element()
+        };
+        div()
+            .id("content")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(inner)
+            .into_any_element()
+    }
+
+    fn card(
+        &self,
+        t: &Theme,
+        card: &Card,
+        free: &[(String, usize)],
+        col_w: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let inner = col_w - 24.0;
+        let mut el = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .px(px(12.0))
+            .py(px(11.0))
+            .rounded(px(11.0))
+            .bg(t.raised)
+            .shadow(t.elev());
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(ico(card.icon, 15.0, t.muted))
+            .child({
+                let pill = card
+                    .pill
+                    .as_ref()
+                    .map(|p| text_w(&p.0, 10.5, true) + 22.0)
+                    .unwrap_or(0.0);
+                line_w(card.name.clone(), inner - 23.0 - pill)
+                    .flex_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+            });
+        if let Some((text, lvl)) = &card.pill {
+            let (bg, fg) = level_colors(t, *lvl);
+            head = head.child(
+                div()
+                    .flex_none()
+                    .px(px(7.0))
+                    .py(px(1.0))
+                    .rounded_full()
+                    .bg(bg)
+                    .text_color(fg)
+                    .font_family(MONO)
+                    .text_size(px(10.5))
+                    .child(text.clone()),
+            );
+        }
+        el = el.child(head);
+        if let Some((filled, total, lvl)) = card.lanes {
+            let on = level_colors(t, lvl).1;
+            let mut lanes = div().flex().gap(px(3.0));
+            for i in 0..total {
+                lanes = lanes.child(
+                    div()
+                        .flex_1()
+                        .h(px(5.0))
+                        .rounded(px(3.0))
+                        .bg(if i < filled { on } else { t.lane_off }),
+                );
+            }
+            el = el.child(lanes);
+        }
+        if !card.spec.is_empty() {
+            el = el.child(
+                line_w(card.spec.clone(), inner)
+                    .font_family(MONO)
+                    .text_size(px(11.0))
+                    .text_color(t.faint),
+            );
+        }
+        if card.id == "free" {
+            let mut list = div().flex().flex_col().gap(px(4.0));
+            for (label, n) in free {
+                list = list.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_color(t.muted)
+                        .child(line(label.clone()))
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(11.0))
+                                .child(format!("× {n}")),
+                        ),
+                );
+            }
+            return el.child(list).into_any_element();
+        }
+        let mut rows = div().flex().flex_col().gap(px(1.0)).mx(px(-6.0));
+        for d in &card.devices {
+            let on = self.selected.as_deref() == Some(d.id.as_str());
+            let lvl = state::level(d);
+            let speed_fg = match lvl {
+                Level::Warn => t.warn,
+                Level::Bad => t.bad,
+                _ => t.muted,
+            };
+            let id = d.id.clone();
+            rows = rows.child(
+                div()
+                    .id(SharedString::from(format!("dev-{}", d.id)))
+                    .h(px(28.0))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .when(on, |e| e.bg(t.sel_bg).border_1().border_color(t.sel_ring))
+                    .when(!on, |e| e.hover(|e| e.bg(t.hover)))
+                    .tooltip(tip(t, format!("{} · {}", d.name, d.bus_label)))
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                    )
+                    .child(ico(
+                        d.kind.icon(),
+                        15.0,
+                        if on { t.accent } else { t.muted },
+                    ))
+                    .child(
+                        line_w(
+                            d.name.clone(),
+                            inner - 31.0 - text_w(&state::speed_text(d), 11.0, true) - 8.0,
+                        )
+                        .flex_1()
+                        .text_color(if d.connected {
+                            t.text
+                        } else {
+                            t.faint
+                        }),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(MONO)
+                            .text_size(px(11.0))
+                            .text_color(if d.connected { speed_fg } else { t.faint })
+                            .child(state::speed_text(d)),
+                    ),
+            );
+        }
+        el.child(rows).into_any_element()
+    }
+
+    fn table(&self, t: &Theme, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
+        let cols: [(&str, f32); 5] = [
+            ("Bus", 104.0),
+            ("Running at", 112.0),
+            ("Capable of", 104.0),
+            ("Port", 130.0),
+            ("Status", 86.0),
+        ];
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .h(px(28.0))
+            .px(px(14.0))
+            .border_b_1()
+            .border_color(t.line)
+            .text_size(px(10.5))
+            .text_color(t.faint)
+            .child(line("DEVICE").flex_1());
+        for (name, w) in cols {
+            head = head.child(line_w(name.to_uppercase(), w));
+        }
+        let mut devs: Vec<&Device> = snap.visible().filter(|d| self.tab.shows(d)).collect();
+        devs.sort_by(|a, b| {
+            state::level(a)
+                .cmp(&state::level(b))
+                .then(b.connected.cmp(&a.connected))
+                .then(a.bus.cmp(&b.bus))
+                .then(a.name.cmp(&b.name))
+        });
+        let mut body = div().flex().flex_col();
+        // List width less the fixed columns, gaps, padding, icon, scrollbar.
+        let name_w = self.list_w - 536.0 - 50.0 - 28.0 - 23.0 - 10.0;
+        for d in devs {
+            let on = self.selected.as_deref() == Some(d.id.as_str());
+            let lvl = state::level(d);
+            let (status, status_fg) = match lvl {
+                Level::Bad if !d.has_driver => ("No driver".to_string(), t.bad),
+                Level::Bad => (format!("Code {}", d.problem), t.bad),
+                Level::Warn => ("Slow".to_string(), t.warn),
+                _ if !d.connected => ("Off".to_string(), t.faint),
+                _ => ("OK".to_string(), t.ok),
+            };
+            let port = d
+                .port
+                .as_deref()
+                .and_then(|p| snap.port(p))
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| "—".into());
+            let id = d.id.clone();
+            let speed =
+                |s: Option<plugged_core::Speed>| s.map(|s| s.short()).unwrap_or_else(|| "—".into());
+            let running = if d.connected {
+                speed(d.running)
+            } else {
+                "—".into()
+            };
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("row-{}", d.id)))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .h(px(30.0))
+                    .px(px(14.0))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .cursor_pointer()
+                    .when(on, |e| e.bg(t.sel_bg))
+                    .when(!on, |e| e.hover(|e| e.bg(t.hover)))
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("name-{}", d.id)))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .tooltip(tip(t, d.name.clone()))
+                            .child(ico(
+                                d.kind.icon(),
+                                15.0,
+                                if on { t.accent } else { t.muted },
+                            ))
+                            .child(line_w(d.name.clone(), name_w).text_color(if d.connected {
+                                t.text
+                            } else {
+                                t.faint
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("bus-{}", d.id)))
+                            .w(px(104.0))
+                            .flex_none()
+                            .tooltip(tip(t, d.bus_label.clone()))
+                            .child(line_w(d.bus_short(), 104.0).text_color(t.muted)),
+                    )
+                    .child(
+                        line_w(running, 112.0)
+                            .flex_none()
+                            .font_family(MONO)
+                            .text_size(px(11.0))
+                            .text_color(if lvl == Level::Warn { t.warn } else { t.text }),
+                    )
+                    .child(
+                        line_w(speed(d.capable), 104.0)
+                            .flex_none()
+                            .font_family(MONO)
+                            .text_size(px(11.0))
+                            .text_color(t.faint),
+                    )
+                    .child(line_w(port, 130.0).flex_none().text_color(t.muted))
+                    .child(line_w(status, 86.0).flex_none().text_color(status_fg)),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(body)
+            .into_any_element()
+    }
+
+    fn issues_list(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if self.issues.is_empty() {
+            return div()
+                .p(px(24.0))
+                .text_color(t.faint)
+                .child("No issues. Everything runs at the speed it can.")
+                .into_any_element();
+        }
+        let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
+        for (i, issue) in self.issues.iter().enumerate() {
+            let fg = match issue.severity {
+                plugged_core::Severity::Bad => t.bad,
+                plugged_core::Severity::Warn => t.warn,
+                plugged_core::Severity::Info => t.muted,
+            };
+            let on = self.selected.as_deref() == Some(issue.device.as_str());
+            let id = issue.device.clone();
+            list = list.child(
+                div()
+                    .id(("issue", i))
+                    .h(px(34.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .cursor_pointer()
+                    .when(on, |e| e.bg(t.sel_bg))
+                    .when(!on, |e| e.hover(|e| e.bg(t.hover)))
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                    )
+                    .child(ico(issue.kind.icon(), 14.0, fg))
+                    .child(
+                        line_w(issue.title.clone(), self.list_w - 28.0 - 16.0 - 34.0 - 80.0)
+                            .flex_1(),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .text_color(t.faint)
+                            .child(issue.kind.label()),
+                    ),
+            );
+        }
+        list.into_any_element()
+    }
+
+    fn panel(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let mut p = div()
+            .id("panel")
+            .w(px(PANEL_W))
+            .flex_none()
+            .border_l_1()
+            .border_color(t.line)
+            .bg(t.panel)
+            .p(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .overflow_y_scroll();
+        let (Some(d), Some(snap)) = (self.selected_device(), self.snap.as_ref()) else {
+            return p
+                .child(
+                    div()
+                        .text_color(t.faint)
+                        .child("Select a device to see how it's connected."),
+                )
+                .into_any_element();
+        };
+        p = p.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .size(px(36.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(9.0))
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .child(ico(d.kind.icon(), 20.0, t.text)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            line_w(d.name.clone(), PANEL_W - 28.0 - 46.0)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(13.5)),
+                        )
+                        .child(
+                            line_w(d.bus_label.clone(), PANEL_W - 28.0 - 46.0)
+                                .text_size(px(11.5))
+                                .text_color(t.faint),
+                        ),
+                ),
+        );
+        for issue in self.issues.iter().filter(|i| i.device == d.id) {
+            let (bg, fg) = match issue.severity {
+                plugged_core::Severity::Bad => (t.bad_bg, t.bad),
+                _ => (t.warn_bg, t.warn),
+            };
+            p = p.child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .py(px(9.0))
+                    .rounded(px(9.0))
+                    .bg(bg)
+                    .child(ico(issue.kind.icon(), 14.0, fg))
+                    .child(div().flex_1().min_w_0().child(issue.advice.clone())),
+            );
+        }
+        if !d.connected {
+            p = p.child(
+                div()
+                    .text_color(t.faint)
+                    .child("Paired, but not connected right now."),
+            );
+        }
+
+        let mut facts: Vec<(&str, String, bool)> = Vec::new();
+        if let Some(port) = d.port.as_deref().and_then(|id| snap.port(id)) {
+            facts.push(("Port", port.name.clone(), false));
+        }
+        if let Some(r) = d.running {
+            facts.push(("Running at", r.short(), true));
+            facts.push(("Standard", r.standard(), false));
+        }
+        if let Some(c) = d.capable {
+            facts.push(("Capable of", c.short(), true));
+        }
+        if let Some(hz) = d.polling_hz {
+            facts.push(("Polling", format!("{hz} Hz"), true));
+        }
+        if let Some(b) = d.battery {
+            facts.push(("Battery", format!("{b} %"), true));
+        }
+        if let (Some(v), Some(pid)) = (d.vendor_id, d.product_id) {
+            facts.push(("Vendor", format!("0x{v:04X} : 0x{pid:04X}"), true));
+        }
+        if let Some(m) = &d.manufacturer {
+            facts.push(("Maker", m.clone(), false));
+        }
+        facts.push(("Kind", d.kind.group().to_string(), false));
+        if let Some(drv) = &d.driver {
+            if let Some(s) = &drv.service {
+                facts.push(("Driver", s.clone(), true));
+            }
+            if let Some(v) = &drv.version {
+                facts.push(("Version", v.clone(), true));
+            }
+            if let Some(dt) = &drv.date {
+                facts.push(("Date", dt.clone(), true));
+            }
+        } else if !d.has_driver {
+            facts.push(("Driver", "None installed".into(), false));
+        }
+        let mut grid = div().flex().flex_col().gap(px(6.0)).text_size(px(12.0));
+        for (k, v, mono) in facts {
+            grid = grid.child(
+                div()
+                    .flex()
+                    .gap(px(10.0))
+                    .child(div().w(px(76.0)).flex_none().text_color(t.faint).child(k))
+                    .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
+            );
+        }
+        p = p.child(grid).child(div().h(px(1.0)).flex_none().bg(t.line));
+
+        // Search online: split button, engine menu, what it searches for.
+        let engine = ENGINES[self.engine];
+        p = p.child(
+            div()
+                .flex()
+                .child(
+                    div()
+                        .id("search")
+                        .flex_1()
+                        .h(px(30.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .rounded_l(px(8.0))
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .cursor_pointer()
+                        .hover(|e| e.bg(t.hover))
+                        .tooltip(tip(t, "Search online  Ctrl+Shift+G"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
+                        .child(ico("globe", 14.0, t.accent))
+                        .child(line_w(
+                            format!("Search online · {}", engine.0),
+                            PANEL_W - 28.0 - 30.0 - 44.0,
+                        )),
+                )
+                .child(
+                    div()
+                        .id("engines")
+                        .w(px(30.0))
+                        .h(px(30.0))
+                        .ml(px(1.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_r(px(8.0))
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .cursor_pointer()
+                        .hover(|e| e.bg(t.hover))
+                        .tooltip(tip(t, "Choose a search engine"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.engines_open = !this.engines_open;
+                            cx.notify();
+                        }))
+                        .child(ico("chevron", 12.0, t.muted)),
+                ),
+        );
+        if self.engines_open {
+            let mut menu = div()
+                .flex()
+                .flex_col()
+                .p(px(4.0))
+                .rounded(px(10.0))
+                .bg(t.raised)
+                .shadow(t.float());
+            for (i, (name, host, _)) in ENGINES.iter().enumerate() {
+                menu = menu.child(
+                    div()
+                        .id(("engine", i))
+                        .h(px(28.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .when(i == self.engine, |e| e.bg(t.sel_bg))
+                        .hover(|e| e.bg(t.hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.engine = i;
+                            this.engines_open = false;
+                            cx.notify();
+                        }))
+                        .child(*name)
+                        .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
+                );
+            }
+            p = p.child(menu);
+        }
+        p = p.child(
+            div()
+                .text_size(px(11.0))
+                .text_color(t.faint)
+                .child(format!("Searches for “{}”.", d.search_query)),
+        );
+        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(28.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .rounded(px(8.0))
+                .bg(t.raised)
+                .shadow(t.elev())
+                .cursor_pointer()
+                .hover(|e| e.bg(t.hover))
+                .child(ico(glyph, 13.0, t.muted))
+                .child(label)
+        };
+        let mut actions = div().flex().gap(px(6.0)).child(
+            button("copy", "copy", "Copy ID")
+                .tooltip(tip(t, "Copy the hardware ID  Ctrl+Shift+C"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
+        );
+        if cfg!(windows) {
+            actions = actions.child(
+                button("devmgr", "external", "Device Manager")
+                    .tooltip(tip(
+                        t,
+                        "Open Device Manager to change drivers or settings there",
+                    ))
+                    .on_click(|_, _, _| {
+                        let _ = std::process::Command::new("mmc").arg("devmgmt.msc").spawn();
+                    }),
+            );
+        }
+        p.child(actions).into_any_element()
+    }
+
+    fn status_bar(&self, t: &Theme) -> AnyElement {
+        let snap = self.snap.as_ref();
+        let devices = snap.map(|s| s.connected().count()).unwrap_or(0);
+        let scan = match (self.scanning, self.last_scan, self.changes) {
+            (true, _, _) => "Scanning…".to_string(),
+            (_, Some((h, m)), Some(n)) if n > 0 => {
+                format!(
+                    "Scanned {h:02}:{m:02} · {n} change{}",
+                    if n == 1 { "" } else { "s" }
+                )
+            }
+            (_, Some((h, m)), _) => format!("Last scan {h:02}:{m:02}"),
+            _ => String::new(),
+        };
+        div()
+            .flex_none()
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .gap(px(16.0))
+            .px(px(12.0))
+            .border_t_1()
+            .border_color(t.line)
+            .font_family(MONO)
+            .text_size(px(10.5))
+            .text_color(t.faint)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(div().size(px(6.0)).rounded_full().bg(if self.live {
+                        t.ok
+                    } else {
+                        t.faint
+                    }))
+                    .child(if self.live { "Live" } else { "Manual" }),
+            )
+            .child(format!("{devices} devices"))
+            .child(scan)
+            .child(div().flex_1())
+            .child(format!("Plugged {}", env!("CARGO_PKG_VERSION")))
+            .into_any_element()
+    }
+}

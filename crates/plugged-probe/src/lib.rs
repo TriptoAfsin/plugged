@@ -45,3 +45,24 @@ pub struct Watcher {
     #[cfg(windows)]
     _inner: windows::Watch,
 }
+
+/// The local wall-clock time as (hour, minute, second), for "last scan 14:06"
+/// and for counting today's dropouts.
+#[allow(unsafe_code)]
+pub fn local_clock() -> (u8, u8, u8) {
+    #[cfg(windows)]
+    {
+        // SAFETY: GetLocalTime only fills in the returned struct.
+        let t = unsafe { ::windows::Win32::System::SystemInformation::GetLocalTime() };
+        (t.wHour as u8, t.wMinute as u8, t.wSecond as u8)
+    }
+    #[cfg(not(windows))]
+    {
+        let s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+            % 86_400;
+        ((s / 3600) as u8, (s / 60 % 60) as u8, (s % 60) as u8)
+    }
+}
