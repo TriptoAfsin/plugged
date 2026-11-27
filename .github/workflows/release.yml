@@ -123,6 +123,25 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\..\dist\Plugged" packaging\windows\plugged.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The Microsoft Store package: uploaded in Partner Center by hand (the
+      # Store signs it), so it's a workflow artifact, not a release download.
+      - name: Store package (Windows)
+        if: runner.os == 'Windows'
+        # The GitHub downloads above never wait on the Store package.
+        continue-on-error: true
+        run: |
+          python -m pip install --quiet pillow
+          python tools/package_msix.py ${{ steps.v.outputs.version }}
+      - name: Store package artifact (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugged-msstore
+          path: dist/*.msix
+          # Shows as a failed step when there's no package; the release still
+          # goes on.
+          if-no-files-found: error
       - name: Collect downloads
         shell: bash
         run: |

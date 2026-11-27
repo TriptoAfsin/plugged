@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  Plugged's MSIX manifest, for the Microsoft Store (modelled on Kitab
+  Reader's). tools/package_msix.py fills in the version (x.y.z.0: the Store
+  keeps the fourth part for itself) and the architecture.
+
+  The Identity and PublisherDisplayName must be the values Partner Center
+  reserves for the product (Product management > Product identity). The Store
+  re-signs the package with that publisher, so they must match exactly.
+  Publisher and PublisherDisplayName are the TriptoAfsin developer account's
+  (the same as Kitab Reader's); Name is what Partner Center usually derives
+  from the reserved name. Check both after reserving "Plugged" and change them
+  here if Partner Center shows something else.
+
+  plugged.exe is a full-trust desktop app. It only reads devices
+  (SPECIFICATION.md section 3): CfgMgr32, SetupAPI, USB hub IOCTLs and
+  SMBIOS all work without administrator rights inside a package, so
+  runFullTrust is the only capability. The app execution alias plugged.exe
+  gives terminals the plugged command (bin\plugged.exe, the console build),
+  which the installer's PATH entry does otherwise.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 desktop4 rescap">
+
+  <Identity
+    Name="TriptoAfsin.Plugged"
+    Publisher="CN=83EC5113-24EF-4718-9965-289BB530FA30"
+    Version="@VERSION@"
+    ProcessorArchitecture="@ARCH@" />
+
+  <Properties>
+    <DisplayName>Plugged</DisplayName>
+    <PublisherDisplayName>TriptoAfsin</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>See what's plugged in, how it's connected, and whether it runs at full speed.</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 1809, the same minimum as the installer (plugged.iss). -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Plugged" Executable="plugged.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements
+        DisplayName="Plugged"
+        Description="See what's plugged in, how it's connected, and whether it runs at full speed."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Plugged" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- The plugged command (crate plugged-cli) in terminals: the alias
+             plugged.exe runs bin\plugged.exe, a console program. It belongs
+             to this application, as in Kitab: a second, hidden application
+             (AppListEntry="none") is a "headless app" that Partner Center
+             refuses without a waiver. A console alias needs
+             SupportsMultipleInstances on its Application, or makeappx
+             rejects the manifest. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="bin\plugged.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="plugged.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

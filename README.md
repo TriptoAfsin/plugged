@@ -82,7 +82,7 @@ Event-driven, no polling, no web view, no background service. Targets: under 400
 
 ## Install
 
-Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/releases/latest):
+Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/releases/latest). A Microsoft Store version is on its way: it will be signed and update itself.
 
 | System | Download |
 |---|---|
