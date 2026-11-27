@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/plugged-core", "crates/plugged-probe", "crates/plugged-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+repository = "https://github.com/TriptoAfsin/plugged"
+authors = ["Tripto Afsin and contributors"]
+
+[workspace.dependencies]
+plugged-core = { path = "crates/plugged-core" }
+plugged-probe = { path = "crates/plugged-probe" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gpui = "0.2.2"
+# The same windows crate gpui 0.2.2 uses (no second copy in the binary).
+windows = "0.61"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

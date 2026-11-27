@@ -1,0 +1,20 @@
+[package]
+name = "plugged-cli"
+description = "The plugged command: the same data as the app, in a terminal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "plugged-cli"
+path = "src/main.rs"
+
+[dependencies]
+plugged-core = { workspace = true }
+plugged-probe = { workspace = true }
+
+[lints]
+workspace = true

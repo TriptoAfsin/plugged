@@ -1,0 +1,14 @@
+//! Plugged's device model, the rules that turn a snapshot into issues, and
+//! report export. Pure Rust: no OS calls (AGENTS.md §2 rule 4), so all of it
+//! is unit-tested on every system.
+
+pub mod dropout;
+pub mod issues;
+pub mod model;
+pub mod report;
+pub mod speed;
+
+pub use dropout::{DropoutLog, DropoutTracker};
+pub use issues::{Issue, IssueKind, Severity, issues};
+pub use model::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot};
+pub use speed::Speed;

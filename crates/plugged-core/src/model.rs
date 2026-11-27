@@ -1,0 +1,333 @@
+//! The device model: what a probe reports and the UI shows.
+
+use crate::speed::Speed;
+use serde::{Deserialize, Serialize};
+
+/// How a device is connected (the title-bar tabs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Bus {
+    Usb,
+    Pcie,
+    Storage,
+    Bluetooth,
+    Display,
+    Audio,
+    Network,
+    Other,
+}
+
+impl Bus {
+    pub const ALL: [Bus; 8] = [
+        Bus::Usb,
+        Bus::Pcie,
+        Bus::Storage,
+        Bus::Bluetooth,
+        Bus::Display,
+        Bus::Audio,
+        Bus::Network,
+        Bus::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Bus::Usb => "USB",
+            Bus::Pcie => "PCIe",
+            Bus::Storage => "Storage",
+            Bus::Bluetooth => "Bluetooth",
+            Bus::Display => "Display",
+            Bus::Audio => "Audio",
+            Bus::Network => "Network",
+            Bus::Other => "Other",
+        }
+    }
+}
+
+/// What a device is (grouping by kind, and its icon).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Storage,
+    Graphics,
+    Monitor,
+    Mouse,
+    Keyboard,
+    Gamepad,
+    Receiver,
+    Pen,
+    Microphone,
+    Speaker,
+    Headphones,
+    Earbuds,
+    SoundCard,
+    Camera,
+    Network,
+    BluetoothRadio,
+    Phone,
+    Printer,
+    Hub,
+    Controller,
+    Other,
+    Unknown,
+}
+
+impl Kind {
+    /// Group label when grouping by kind (SPECIFICATION.md §4).
+    pub fn group(self) -> &'static str {
+        match self {
+            Kind::Storage => "Storage",
+            Kind::Graphics | Kind::Monitor => "Display",
+            Kind::Mouse | Kind::Keyboard | Kind::Gamepad | Kind::Receiver | Kind::Pen => "Input",
+            Kind::Microphone
+            | Kind::Speaker
+            | Kind::Headphones
+            | Kind::Earbuds
+            | Kind::SoundCard => "Audio",
+            Kind::Camera => "Video capture",
+            Kind::Network | Kind::BluetoothRadio => "Network",
+            Kind::Phone | Kind::Printer | Kind::Hub | Kind::Controller | Kind::Other => "Other",
+            Kind::Unknown => "Unknown",
+        }
+    }
+
+    /// The icon name in `assets/icons/` (DESIGN.md § Icons).
+    pub fn icon(self) -> &'static str {
+        match self {
+            Kind::Storage => "ssd",
+            Kind::Graphics => "gpu",
+            Kind::Monitor => "monitor",
+            Kind::Mouse => "mouse",
+            Kind::Keyboard => "keyboard",
+            Kind::Gamepad => "gamepad",
+            Kind::Receiver => "receiver",
+            Kind::Pen => "pen",
+            Kind::Microphone => "mic",
+            Kind::Speaker => "speaker",
+            Kind::Headphones => "headphones",
+            Kind::Earbuds => "earbuds",
+            Kind::SoundCard => "sound",
+            Kind::Camera => "webcam",
+            Kind::Network => "ethernet",
+            Kind::BluetoothRadio => "bluetooth",
+            Kind::Phone => "phone",
+            Kind::Printer => "printer",
+            Kind::Hub => "hub",
+            Kind::Controller => "cpu",
+            Kind::Other => "plug",
+            Kind::Unknown => "unknown",
+        }
+    }
+}
+
+/// Which part keeps a link below what the device can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Limit {
+    /// The port or slot can't go faster.
+    Port,
+    /// A hub between the port and the device.
+    Hub,
+    /// Port supports more, so the cable or an adapter is the likely limit.
+    CableOrAdapter,
+    /// Can't tell which part; only that the link is below the device's best.
+    Unknown,
+}
+
+/// Where devices attach: a USB port, a PCIe slot, a Bluetooth radio, a GPU
+/// output, a storage controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortKind {
+    UsbA,
+    UsbC,
+    UsbInternal,
+    PcieSlot,
+    BluetoothRadio,
+    DisplayOutput,
+    StorageController,
+    Other,
+}
+
+impl PortKind {
+    pub fn icon(self) -> &'static str {
+        match self {
+            PortKind::UsbA | PortKind::UsbInternal => "usb",
+            PortKind::UsbC => "usbc",
+            PortKind::PcieSlot => "pcie",
+            PortKind::BluetoothRadio => "bluetooth",
+            PortKind::DisplayOutput => "monitor",
+            PortKind::StorageController => "sata",
+            PortKind::Other => "plug",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Port {
+    /// Stable within a snapshot; `Device::port` points here.
+    pub id: String,
+    pub name: String,
+    pub kind: PortKind,
+    pub bus: Bus,
+    /// The best the port or slot can do, when the OS says.
+    pub capable: Option<Speed>,
+    /// A person can plug something in here (not an internal header).
+    pub user_visible: bool,
+    /// Hub ports: the hub is a USB 2.0 hub (limits everything behind it).
+    pub on_usb2_hub: bool,
+    /// One line for the card: "USB 3.2 Gen 1 · 900 mA".
+    pub spec: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Driver {
+    pub service: Option<String>,
+    pub inf: Option<String>,
+    pub version: Option<String>,
+    pub date: Option<String>,
+    pub provider: Option<String>,
+}
+
+/// One physical device (a Windows device container, or an internal device).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    /// Stable across scans and reboots where the OS allows (container ID).
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub bus: Bus,
+    /// Full bus label for the detail panel: "USB 3.2 Gen 1 · UASP".
+    pub bus_label: String,
+    pub port: Option<String>,
+    pub running: Option<Speed>,
+    pub capable: Option<Speed>,
+    /// Set when `running` is below `capable`.
+    pub limit: Option<Limit>,
+    /// The link drops its speed when idle (GPUs): don't call it slow.
+    pub idles_down: bool,
+    pub vendor_id: Option<u16>,
+    pub product_id: Option<u16>,
+    pub manufacturer: Option<String>,
+    pub driver: Option<Driver>,
+    /// The OS's problem code (Device Manager's yellow mark), 0 = none.
+    pub problem: u32,
+    pub has_driver: bool,
+    /// Removable storage (Safe eject applies).
+    pub removable: bool,
+    /// Polling rate of input devices, in Hz.
+    pub polling_hz: Option<u32>,
+    pub battery: Option<u8>,
+    /// Power the device asks for, in mA (USB).
+    pub power_ma: Option<u32>,
+    /// Software devices and other non-hardware entries.
+    pub hidden: bool,
+    /// Paired but switched off or out of range (Bluetooth).
+    #[serde(default = "yes")]
+    pub connected: bool,
+    /// What the search button searches for: model and IDs, never labels
+    /// or serials (SPECIFICATION.md F07).
+    pub search_query: String,
+    /// The OS instance IDs that make up this device.
+    pub instance_ids: Vec<String>,
+    /// Every property the OS reported, for the Raw section (F55).
+    pub raw: Vec<(String, String)>,
+}
+
+impl Device {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, kind: Kind, bus: Bus) -> Self {
+        let name = name.into();
+        Device {
+            id: id.into(),
+            search_query: name.clone(),
+            name,
+            kind,
+            bus,
+            bus_label: bus.label().into(),
+            port: None,
+            running: None,
+            capable: None,
+            limit: None,
+            idles_down: false,
+            vendor_id: None,
+            product_id: None,
+            manufacturer: None,
+            driver: None,
+            problem: 0,
+            has_driver: true,
+            removable: false,
+            polling_hz: None,
+            battery: None,
+            power_ma: None,
+            hidden: false,
+            connected: true,
+            instance_ids: Vec::new(),
+            raw: Vec::new(),
+        }
+    }
+
+    /// Below the device's own best, beyond normal idling.
+    pub fn is_slow(&self) -> bool {
+        match (self.running, self.capable) {
+            (
+                Some(Speed::Pcie {
+                    generation: rg,
+                    width: rw,
+                }),
+                Some(Speed::Pcie {
+                    generation: cg,
+                    width: cw,
+                }),
+            ) => rw < cw || (!self.idles_down && rg < cg),
+            (Some(r), Some(c)) => r.mbps() < c.mbps(),
+            _ => false,
+        }
+    }
+
+    /// "USB 2.0", "PCIe", "NVMe", "BT LE": the table's Bus column.
+    pub fn bus_short(&self) -> String {
+        self.bus_label
+            .split(" · ")
+            .next()
+            .unwrap_or(self.bus.label())
+            .to_string()
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Everything a probe saw at one moment.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub devices: Vec<Device>,
+    pub ports: Vec<Port>,
+    /// Values the probe couldn't read, said once ("PCIe link speed: not
+    /// reported"), never as errors.
+    pub notes: Vec<String>,
+}
+
+impl Snapshot {
+    pub fn visible(&self) -> impl Iterator<Item = &Device> {
+        self.devices.iter().filter(|d| !d.hidden)
+    }
+
+    /// Visible and connected right now.
+    pub fn connected(&self) -> impl Iterator<Item = &Device> {
+        self.visible().filter(|d| d.connected)
+    }
+
+    pub fn device(&self, id: &str) -> Option<&Device> {
+        self.devices.iter().find(|d| d.id == id)
+    }
+
+    pub fn port(&self, id: &str) -> Option<&Port> {
+        self.ports.iter().find(|p| p.id == id)
+    }
+
+    /// Devices attached to a port, visible ones only.
+    pub fn on_port<'a>(&'a self, port: &'a str) -> impl Iterator<Item = &'a Device> {
+        self.visible()
+            .filter(move |d| d.port.as_deref() == Some(port))
+    }
+}
