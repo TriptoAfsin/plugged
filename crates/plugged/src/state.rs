@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! What the window shows, worked out from a snapshot: port cards, table rows,
 //! KPI numbers. Pure functions, no GPUI.
 

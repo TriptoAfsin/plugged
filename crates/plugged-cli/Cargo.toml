@@ -4,6 +4,7 @@ description = "The plugged command: the same data as the app, in a terminal."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 authors.workspace = true
 publish = false

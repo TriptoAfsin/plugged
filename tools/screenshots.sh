@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Renders the README mockup screenshots and the app icon PNGs with headless
 # Chrome (or Edge). Run from the repo root: bash tools/screenshots.sh
 set -euo pipefail

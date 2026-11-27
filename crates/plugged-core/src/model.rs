@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! The device model: what a probe reports and the UI shows.
 
 use crate::speed::Speed;

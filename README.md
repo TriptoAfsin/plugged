@@ -124,6 +124,6 @@ No telemetry, no accounts. Plugged goes online only to check for updates (once a
 
 ## Licence
 
-To be decided before the first code is published.
+Plugged is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). Third-party notices are in [NOTICE](NOTICE).
 
 Inspired by [WhatCable](https://www.whatcable.uk/) for macOS and by Windows Device Manager. Not affiliated with either.

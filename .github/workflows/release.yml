@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: Release
 
 # A v* tag builds every download and publishes the release (modelled on

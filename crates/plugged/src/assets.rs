@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Icons embedded in the binary, so nothing is read from disk at start-up
 //! (DESIGN.md § Icons).
 

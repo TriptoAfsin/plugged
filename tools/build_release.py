@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build Plugged for release, the same way locally and in release.yml.
 
 Windows: the C runtime is linked in (Rust `+crt-static`), so plugged.exe

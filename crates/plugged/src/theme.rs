@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Colour and depth tokens from DESIGN.md. The only place colours are
 //! written (AGENTS.md §2 rule 5).
 

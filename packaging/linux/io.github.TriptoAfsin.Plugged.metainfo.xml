@@ -4,7 +4,7 @@
 <component type="desktop-application">
   <id>io.github.TriptoAfsin.Plugged</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>AGPL-3.0-or-later</project_license>
   <name>Plugged</name>
   <summary>See what's plugged in and whether it runs at full speed</summary>
   <developer id="io.github.TriptoAfsin">
@@ -43,6 +43,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.0" date="2026-11-27"/>
     <release version="0.1.0" date="2026-11-27"/>
   </releases>
 </component>

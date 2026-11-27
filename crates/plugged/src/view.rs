@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! The main window (DESIGN.md § Layout): title bar with tabs, KPI strip,
 //! cards / table / issues, detail panel, status bar.
 

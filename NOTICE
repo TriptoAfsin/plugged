@@ -1,0 +1,21 @@
+Plugged
+Copyright (C) 2026 Plugged contributors
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See LICENSE.
+
+Third-party software
+--------------------
+
+Plugged is built with these libraries, among others listed in Cargo.lock:
+
+- GPUI (https://github.com/zed-industries/zed), Apache License 2.0.
+- windows-rs (https://github.com/microsoft/windows-rs), MIT or Apache 2.0.
+- serde and serde_json, MIT or Apache 2.0.
+- smol, MIT or Apache 2.0.
+
+Parts of the packaging (tools/package.py, the installer's PATH handling and
+the release workflow) are adapted from Kitab Reader
+(https://github.com/t21dev/kitab), AGPL-3.0-or-later.

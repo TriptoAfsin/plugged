@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! USB ports and link speeds from the hub driver, the way Microsoft's USBView
 //! reads them. Only the hub "get information" IOCTLs (usbioctl.h), which
 //! return what the hub driver already knows: no request is sent to any

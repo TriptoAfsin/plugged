@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! `plugged` in a terminal (SPECIFICATION.md F50).
 //!
 //! On Windows this is the console `bin\plugged.exe` (the windowed app can't

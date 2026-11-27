@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Link speeds: what a device runs at, and what it (or its port) can do.
 
 use serde::{Deserialize, Serialize};

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Windows: embed the app icon (packaging/windows/plugged.rc) and the version
 //! block (packaging/windows/version.rc), whose FileDescription is the name
 //! Windows shows for the app.

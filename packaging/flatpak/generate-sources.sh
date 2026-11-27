@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # cargo-sources.json: every crate in Cargo.lock, so flatpak-builder can build
 # offline (as Flathub requires). Needs python3 with aiohttp and tomlkit.
 set -e

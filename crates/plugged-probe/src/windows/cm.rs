@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Device properties through CfgMgr32, the API Device Manager itself uses.
 //! Only `CM_Get_*` and `CM_Locate_DevNodeW` (query) calls; nothing here
 //! sets a property or changes a device's state.

@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: AGPL-3.0-or-later
 ; Plugged's Windows installer (Inno Setup 6). Per-user: no administrator
 ; prompt, installed to %LOCALAPPDATA%\Programs\Plugged. plugged.exe carries
 ; its own C runtime (+crt-static), so nothing else is installed.
@@ -34,6 +35,7 @@ OutputBaseFilename=Plugged_{#AppVersion}_x64_setup
 SetupIconFile=plugged.ico
 UninstallDisplayIcon={app}\plugged.exe
 UninstallDisplayName=Plugged
+LicenseFile=..\..\LICENSE
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -56,6 +58,8 @@ Source: "{#SourceDir}\plugged.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; windowed plugged.exe can't print to a terminal.
 Source: "{#SourceDir}\bin\plugged.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; DestName: "README.txt"
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
+Source: "..\..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"
 
 [Icons]
 Name: "{autoprograms}\Plugged"; Filename: "{app}\plugged.exe"; AppUserModelID: "io.github.TriptoAfsin.Plugged"

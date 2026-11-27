@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Lay out Plugged's downloads from a release build (release.yml runs this).
 
   Windows  dist/Plugged/ (for the Inno Setup installer,
@@ -54,6 +55,8 @@ def windows(v: str) -> None:
     shutil.copy2(REL / "plugged-cli.exe", app / "bin" / "plugged.exe")
     shutil.copy2(ROOT / "README.md", app / "README.md")
     shutil.copy2(ROOT / "CHANGELOG.md", app / "CHANGELOG.md")
+    shutil.copy2(ROOT / "LICENSE", app / "LICENSE.txt")
+    shutil.copy2(ROOT / "NOTICE", app / "NOTICE.txt")
     zip_path = DIST / f"Plugged_{v}_x64_portable.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(p for p in app.rglob("*") if p.is_file()):
@@ -73,6 +76,8 @@ def macos(v: str) -> None:
     plist = (PKG / "macos" / "Info.plist").read_text(encoding="utf8").replace("@VERSION@", v)
     (contents / "Info.plist").write_text(plist, encoding="utf8")
     shutil.copy2(PKG / "macos" / "Plugged.icns", res / "Plugged.icns")
+    shutil.copy2(ROOT / "LICENSE", res / "LICENSE.txt")
+    shutil.copy2(ROOT / "NOTICE", res / "NOTICE.txt")
     # Ad-hoc signature: Apple silicon refuses unsigned code; Gatekeeper still
     # asks the first time (no Developer ID yet).
     subprocess.check_call(["codesign", "--force", "--deep", "--sign", "-", str(app)])
@@ -138,6 +143,8 @@ def linux(v: str) -> None:
     (top / "install.sh").write_text(INSTALL_SH, encoding="utf8")
     (top / "install.sh").chmod(0o755)
     shutil.copy2(ROOT / "README.md", top / "README.md")
+    shutil.copy2(ROOT / "LICENSE", top / "LICENSE")
+    shutil.copy2(ROOT / "NOTICE", top / "NOTICE")
     tar = DIST / f"{name}.tar.gz"
     subprocess.check_call(["tar", "-czf", str(tar), "-C", str(DIST), name])
     print(tar)
@@ -161,6 +168,8 @@ def system_tree() -> pathlib.Path:
     doc = share / "doc" / "plugged"
     doc.mkdir(parents=True)
     shutil.copy2(ROOT / "README.md", doc / "README.md")
+    shutil.copy2(ROOT / "LICENSE", doc / "copyright")
+    shutil.copy2(ROOT / "NOTICE", doc / "NOTICE")
     shutil.copy2(ROOT / "CHANGELOG.md", doc / "CHANGELOG.md")
     return root
 
@@ -219,7 +228,7 @@ RPM_SPEC = """Name: plugged
 Version: {version}
 Release: 1
 Summary: {summary}
-License: LicenseRef-proprietary
+License: AGPL-3.0-or-later
 URL: https://github.com/TriptoAfsin/plugged
 BuildArch: {arch}
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! What Plugged remembers between runs: where its window was. Kept in a
 //! small JSON file in the per-user app data folder (SPECIFICATION.md §7).
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Memory modules from the SMBIOS tables (DMTF DSP0134, types 16 and 17),
 //! read with GetSystemFirmwareTable: a copy of tables the firmware wrote at
 //! boot. Read-only, and no administrator rights needed. Serial numbers are

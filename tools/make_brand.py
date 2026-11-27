@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Platform app icons from assets/brand (run after tools/screenshots.sh has
 rendered assets/brand/png/*.png):
 

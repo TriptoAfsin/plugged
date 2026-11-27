@@ -1,2 +1,3 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Icon 1 in plugged.exe: GPUI loads it for the window and taskbar.
 1 ICON "plugged.ico"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Issue rules: a snapshot (and the dropout log) in, a plain list out
 //! (SPECIFICATION.md F04, F05, F20, F41).
 

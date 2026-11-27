@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Plugged's device model, the rules that turn a snapshot into issues, and
 //! report export. Pure Rust: no OS calls (AGENTS.md §2 rule 4), so all of it
 //! is unit-tested on every system.

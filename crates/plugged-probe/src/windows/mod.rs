@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Windows: CfgMgr32 for the device tree and properties, the USB hub driver
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Plugged: what's plugged into this computer, how it's connected, and
 //! whether it runs at full speed. Read-only (SPECIFICATION.md §3).
 

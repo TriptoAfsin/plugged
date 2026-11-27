@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Drive dropout detection (SPECIFICATION.md F05): a storage device that
 //! disappears and comes back with the same identity within a minute, without
 //! the user ejecting it.

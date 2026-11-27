@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Reads the devices the OS knows about and watches for changes.
 //!
 //! Read-only by design (SPECIFICATION.md §3, AGENTS.md §1): every OS call in

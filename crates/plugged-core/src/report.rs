@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Report export (SPECIFICATION.md F51): Markdown, JSON and CSV. Serials and
 //! volume labels are never in the model, so they can't leak from here.
 
