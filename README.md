@@ -20,6 +20,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 
 ## What it shows
 
+- **Memory**: each RAM stick with its size, DDR type, slot and channel, part number, and the speed it runs at against what it's rated for (MT/s and memory clock), plus slots used and peak bandwidth.
 - **Every device, grouped by connection or by kind**: USB, PCIe, NVMe and SATA storage, Bluetooth, displays, audio. Mice, keyboards, controllers, monitors, speakers, headsets, webcams and printers included. Virtual and software devices are hidden unless you ask for them.
 - **Running at vs capable of** for every link: USB 1.1 to USB4, PCIe generation and lane width, SATA, display modes, Bluetooth codec and battery where the system reports them.
 - **A KPI strip** at the top: devices, how many run at full speed, slow links, dropouts, missing drivers. Click one to see the issues behind it.

@@ -120,6 +120,7 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
         {
             let what = format!("{} runs at {}", d.name, ratio(r, c));
             let advice = match d.limit {
+                _ if matches!(r, Speed::Ram { .. }) => "The memory runs below its rated speed. Some boards lower it with more modules installed; otherwise check the memory settings in the BIOS (XMP or EXPO).".to_string(),
                 _ if matches!(r, Speed::Pcie { .. }) => "The slot gives it fewer lanes than the device can use. Many boards wire some M.2 and PCIe slots for x1 or x2, or share lanes between slots: check the motherboard manual for a full-speed slot.".to_string(),
                 Some(Limit::Port) => "The port or slot is the limit. Try a faster one.".to_string(),
                 Some(Limit::Hub) => "A slower hub sits between the port and the device. Plug it straight into the computer.".to_string(),

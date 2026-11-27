@@ -138,6 +138,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/printer.svg"),
     ),
     (
+        "icons/ram.svg",
+        include_bytes!("../../../assets/icons/ram.svg"),
+    ),
+    (
         "icons/receiver.svg",
         include_bytes!("../../../assets/icons/receiver.svg"),
     ),

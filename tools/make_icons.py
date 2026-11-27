@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 EXTRA = {
+    "ram": "M2 8h20v8H2z M6 16v3 M10 16v3 M14 16v3 M18 16v3 M6 11h2v2H6z M11 11h2v2h-2z M16 11h2v2h-2z",
     "receiver": "M9 3h6v8H9z M7 11h10v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z M11 6h2",
     "pen": "M4 20l4-1 11-11-3-3L5 16z M14 7l3 3",
     "tree": "M5 4v14h5 M5 9h5 M14 7h6 M14 13h6 M14 18h6",

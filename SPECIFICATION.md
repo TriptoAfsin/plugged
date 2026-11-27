@@ -83,6 +83,7 @@ Every physical device the OS knows about, wired or wireless, including input and
 
 | Kind | Examples | Extra details shown |
 |---|---|---|
+| Memory | RAM modules (DIMM, SO-DIMM) | Size, type (DDR4/DDR5), slot and channel, maker and part number, running vs rated speed (MT/s), memory clock, slots used, peak bandwidth |
 | Storage | NVMe, SATA SSD/HDD, USB drives and enclosures, SD readers | Capacity, interface, link speed, UASP vs BOT, health, dropouts |
 | Display | Monitors, GPU outputs, docks with video | Name (EDID), resolution, refresh, bit depth, connection (HDMI, DP, USB-C alt mode), HDR |
 | Graphics and PCIe | GPUs, network cards, capture cards, controllers | Link generation and width, running vs capable, CPU or chipset lanes |
@@ -114,6 +115,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F09 | Device-specific icons | Every kind in section 4 has its own icon; buses, statuses and actions too (DESIGN.md). | ✓ | ✓ | ✓ | M1 |
 | F10 | Scan for hardware changes | Title-bar button and F5. Re-reads all buses (read-only, see section 3), then says "Scanned · 2 changes" or "no changes" in the status bar. The list also updates live on plug events. | ✓ | ✓ | ✓ | M1 |
 | F11 | Group by connection or kind | Section 4. | ✓ | ✓ | ✓ | M1 |
+| F12 | Memory and memory speed | Every RAM module with size, type, slot, channel, maker and part number; running vs rated speed in MT/s and the memory clock; slots used; peak bandwidth from channels × speed. A module below its rated speed is a Speed issue. Windows reads SMBIOS type 16/17 (GetSystemFirmwareTable), macOS IOKit / `system_profiler SPMemoryDataType` data, Linux `/sys/firmware/dmi/entries/17-*` (may need permission). Rated speed is the firmware's (JEDEC) figure: XMP/EXPO ratings aren't visible to the OS, so a kit running at its profile counts as full speed. | ✓ | ◐ | ◐ | M1 |
 
 ### 5.2 Speed and links
 

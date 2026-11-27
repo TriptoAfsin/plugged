@@ -2,6 +2,7 @@
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
 mod cm;
+mod smbios;
 mod usb;
 
 use cm::Val;
@@ -782,6 +783,8 @@ pub fn snapshot() -> Snapshot {
         snap.devices.push(d);
     }
 
+    memory(&mut snap);
+
     snap.devices.sort_by(|a, b| {
         a.bus
             .cmp(&b.bus)
@@ -820,6 +823,125 @@ fn pcie_port(snap: &mut Snapshot, dev: &Node) -> Option<String> {
         });
     }
     Some(id)
+}
+
+/// RAM modules from SMBIOS, in one "Memory slots" port.
+fn memory(snap: &mut Snapshot) {
+    let mem = smbios::memory();
+    if mem.modules.is_empty() {
+        snap.notes
+            .push("Memory modules: not reported by the firmware.".into());
+        return;
+    }
+    let total_gb: u64 = mem.modules.iter().map(|m| m.size_mb).sum::<u64>() / 1024;
+    let kind = mem.modules[0].kind;
+    let slots = mem.slots.max(mem.modules.len());
+    // Channels from the bank names ("P0 CHANNEL A", "BANK 0"), when given.
+    let mut channels: Vec<String> = mem
+        .modules
+        .iter()
+        .filter_map(|m| {
+            let b = m.bank.to_uppercase();
+            b.find("CHANNEL").map(|i| b[i + 7..].trim().to_string())
+        })
+        .collect();
+    channels.sort();
+    channels.dedup();
+    let running = mem
+        .modules
+        .iter()
+        .map(|m| m.configured_mts)
+        .filter(|&v| v > 0)
+        .min();
+    let mut spec = format!(
+        "{kind} · {} of {slots} slots · {total_gb} GB",
+        mem.modules.len()
+    );
+    if let (Some(mts), n) = (running, channels.len())
+        && n > 0
+    {
+        // 8 bytes per channel per transfer.
+        let gbs = f64::from(mts) * 8.0 * n as f64 / 1000.0;
+        spec.push_str(&format!(
+            " · {n} channel{} · ~{gbs:.0} GB/s",
+            if n == 1 { "" } else { "s" }
+        ));
+    }
+    let port_id = "mem:slots".to_string();
+    snap.ports.push(Port {
+        id: port_id.clone(),
+        name: "Memory".into(),
+        kind: PortKind::MemorySlots,
+        bus: Bus::Memory,
+        capable: None,
+        user_visible: false,
+        on_usb2_hub: false,
+        spec,
+    });
+    for (i, m) in mem.modules.iter().enumerate() {
+        let gb = m.size_mb as f64 / 1024.0;
+        let size = if gb.fract() == 0.0 {
+            format!("{gb:.0} GB")
+        } else {
+            format!("{gb:.1} GB")
+        };
+        let name = if m.manufacturer.is_empty() {
+            format!("{size} {}", m.kind)
+        } else {
+            format!("{} {size} {}", m.manufacturer, m.kind)
+        };
+        let mut d = Device::new(
+            format!("mem:{i}:{}", m.slot),
+            name,
+            Kind::Memory,
+            Bus::Memory,
+        );
+        d.port = Some(port_id.clone());
+        d.bus_label = format!(
+            "{} · {}",
+            m.kind,
+            if m.slot.is_empty() { "slot" } else { &m.slot }
+        );
+        if m.configured_mts > 0 {
+            d.running = Some(Speed::Ram {
+                mts: m.configured_mts,
+            });
+        }
+        // Rated is the firmware's (JEDEC) speed; a kit running faster on an
+        // XMP/EXPO profile is rated at what it runs at.
+        let rated = m.rated_mts.max(m.configured_mts);
+        if rated > 0 {
+            d.capable = Some(Speed::Ram { mts: rated });
+        }
+        if d.is_slow() {
+            d.limit = Some(Limit::Unknown);
+        }
+        d.manufacturer = Some(m.manufacturer.clone()).filter(|s| !s.is_empty());
+        d.extra = [
+            ("Size", size),
+            (
+                "Type",
+                if m.form.is_empty() {
+                    m.kind.to_string()
+                } else {
+                    format!("{} {}", m.kind, m.form)
+                },
+            ),
+            ("Slot", m.slot.clone()),
+            ("Bank", m.bank.clone()),
+            ("Part number", m.part.clone()),
+        ]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        d.search_query = if m.part.is_empty() {
+            d.name.clone()
+        } else {
+            format!("{} {}", m.manufacturer, m.part).trim().to_string()
+        };
+        snap.devices.push(d);
+    }
 }
 
 /// Built-in devices worth listing; the rest is system plumbing (F54).

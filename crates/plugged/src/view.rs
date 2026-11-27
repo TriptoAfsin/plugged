@@ -110,7 +110,19 @@ impl Main {
             issues: Vec::new(),
             dropouts: DropoutLog::default(),
             tracker: DropoutTracker::default(),
-            tab: Tab::All,
+            // PLUGGED_TAB: start on a tab by name ("memory", "issues").
+            tab: match std::env::var("PLUGGED_TAB")
+                .map(|t| t.to_lowercase())
+                .as_deref()
+            {
+                Ok("issues") => Tab::Issues,
+                Ok(name) => Bus::ALL
+                    .into_iter()
+                    .find(|b| b.label().to_lowercase() == name)
+                    .map(Tab::Bus)
+                    .unwrap_or(Tab::All),
+                Err(_) => Tab::All,
+            },
             // PLUGGED_VIEW / PLUGGED_THEME: start in a given view or theme
             // (screenshots, testing).
             view: if std::env::var("PLUGGED_VIEW").as_deref() == Ok("table") {
@@ -159,7 +171,14 @@ impl Main {
             self.selected = None;
         }
         if self.selected.is_none() {
-            self.selected = self.issues.first().map(|i| i.device.clone());
+            self.selected = match self.tab {
+                Tab::Bus(_) => snap
+                    .visible()
+                    .find(|d| self.tab.shows(d))
+                    .map(|d| d.id.clone()),
+                _ => None,
+            }
+            .or_else(|| self.issues.first().map(|i| i.device.clone()));
         }
         self.snap = Some(snap);
         self.scanning = false;
@@ -225,6 +244,7 @@ impl Main {
                 .raw
                 .iter()
                 .find(|(k, _)| k == "Hardware ID")
+                .or_else(|| d.extra.iter().find(|(k, _)| k == "Part number"))
                 .map(|(_, v)| v.clone())
                 .or_else(|| d.instance_ids.first().cloned())
                 .unwrap_or_default();
@@ -480,6 +500,7 @@ impl Main {
             div()
                 .id("drag")
                 .flex_1()
+                .min_w(px(56.0))
                 .h_full()
                 .window_control_area(WindowControlArea::Drag)
                 .when(!cfg!(windows), |d| {
@@ -1266,6 +1287,9 @@ impl Main {
         if let Some(m) = &d.manufacturer {
             facts.push(("Maker", m.clone(), false));
         }
+        for (k, v) in &d.extra {
+            facts.push((k.as_str(), v.clone(), k == "Part number"));
+        }
         facts.push(("Kind", d.kind.group().to_string(), false));
         if let Some(drv) = &d.driver {
             if let Some(s) = &drv.service {
@@ -1286,7 +1310,13 @@ impl Main {
                 div()
                     .flex()
                     .gap(px(10.0))
-                    .child(div().w(px(76.0)).flex_none().text_color(t.faint).child(k))
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_none()
+                            .text_color(t.faint)
+                            .child(k.to_string()),
+                    )
                     .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
             );
         }

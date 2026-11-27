@@ -13,6 +13,8 @@ pub enum Speed {
     Pcie { generation: u8, width: u8 },
     /// SATA generation: 1 = 1.5, 2 = 3, 3 = 6 Gb/s.
     Sata { generation: u8 },
+    /// Memory transfer rate in MT/s (DDR: twice the memory clock).
+    Ram { mts: u32 },
 }
 
 impl Speed {
@@ -47,6 +49,8 @@ impl Speed {
                 3 => 6_000,
                 _ => 0,
             },
+            // One 64-bit channel.
+            Speed::Ram { mts } => u64::from(mts) * 64,
         }
     }
 
@@ -64,6 +68,7 @@ impl Speed {
                 2 => "3 Gb/s".into(),
                 _ => "6 Gb/s".into(),
             },
+            Speed::Ram { mts } => format!("{mts} MT/s"),
         }
     }
 
@@ -90,6 +95,7 @@ impl Speed {
                 };
                 format!("{gts} GT/s per lane")
             }
+            Speed::Ram { mts } => format!("{} MHz memory clock", mts / 2),
             Speed::Sata { generation } => format!(
                 "SATA {}",
                 ["I", "II", "III"][usize::from(generation.clamp(1, 3) - 1)]

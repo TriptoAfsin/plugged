@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bus {
+    Memory,
     Usb,
     Pcie,
     Storage,
@@ -18,7 +19,8 @@ pub enum Bus {
 }
 
 impl Bus {
-    pub const ALL: [Bus; 8] = [
+    pub const ALL: [Bus; 9] = [
+        Bus::Memory,
         Bus::Usb,
         Bus::Pcie,
         Bus::Storage,
@@ -31,6 +33,7 @@ impl Bus {
 
     pub fn label(self) -> &'static str {
         match self {
+            Bus::Memory => "Memory",
             Bus::Usb => "USB",
             Bus::Pcie => "PCIe",
             Bus::Storage => "Storage",
@@ -47,6 +50,7 @@ impl Bus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    Memory,
     Storage,
     Graphics,
     Monitor,
@@ -75,6 +79,7 @@ impl Kind {
     /// Group label when grouping by kind (SPECIFICATION.md §4).
     pub fn group(self) -> &'static str {
         match self {
+            Kind::Memory => "Memory",
             Kind::Storage => "Storage",
             Kind::Graphics | Kind::Monitor => "Display",
             Kind::Mouse | Kind::Keyboard | Kind::Gamepad | Kind::Receiver | Kind::Pen => "Input",
@@ -93,6 +98,7 @@ impl Kind {
     /// The icon name in `assets/icons/` (DESIGN.md § Icons).
     pub fn icon(self) -> &'static str {
         match self {
+            Kind::Memory => "ram",
             Kind::Storage => "ssd",
             Kind::Graphics => "gpu",
             Kind::Monitor => "monitor",
@@ -145,6 +151,7 @@ pub enum PortKind {
     BluetoothRadio,
     DisplayOutput,
     StorageController,
+    MemorySlots,
     Other,
 }
 
@@ -157,6 +164,7 @@ impl PortKind {
             PortKind::BluetoothRadio => "bluetooth",
             PortKind::DisplayOutput => "monitor",
             PortKind::StorageController => "sata",
+            PortKind::MemorySlots => "ram",
             PortKind::Other => "plug",
         }
     }
@@ -228,6 +236,10 @@ pub struct Device {
     /// Paired but switched off or out of range (Bluetooth).
     #[serde(default = "yes")]
     pub connected: bool,
+    /// Facts only this kind of device has, in order, for the detail panel:
+    /// ("Size", "16 GB"), ("Slot", "DIMM_A1").
+    #[serde(default)]
+    pub extra: Vec<(String, String)>,
     /// What the search button searches for: model and IDs, never labels
     /// or serials (SPECIFICATION.md F07).
     pub search_query: String,
@@ -265,6 +277,7 @@ impl Device {
             power_ma: None,
             hidden: false,
             connected: true,
+            extra: Vec::new(),
             instance_ids: Vec::new(),
             raw: Vec::new(),
         }
