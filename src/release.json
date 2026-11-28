@@ -1,0 +1,77 @@
+{
+  "version": "0.3.2",
+  "date": "2026-11-28",
+  "page": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.3.2",
+  "assets": {
+    "windows": {
+      "name": "Plugged_0.3.2_x64_setup.exe",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x64_setup.exe",
+      "size": 4551924
+    },
+    "windowsPortable": {
+      "name": "Plugged_0.3.2_x64_portable.zip",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x64_portable.zip",
+      "size": 3617999
+    },
+    "macArm": {
+      "name": "Plugged_0.3.2_aarch64.dmg",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.dmg",
+      "size": 3044357
+    },
+    "macIntel": {
+      "name": "Plugged_0.3.2_x86_64.dmg",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.dmg",
+      "size": 3290656
+    },
+    "appimage": {
+      "name": "Plugged_0.3.2_x86_64.AppImage",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.AppImage",
+      "size": 7182840
+    },
+    "appimageArm": {
+      "name": "Plugged_0.3.2_aarch64.AppImage",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.AppImage",
+      "size": 6830600
+    },
+    "deb": {
+      "name": "Plugged_0.3.2_amd64.deb",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_amd64.deb",
+      "size": 4876600
+    },
+    "debArm": {
+      "name": "Plugged_0.3.2_arm64.deb",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_arm64.deb",
+      "size": 4272156
+    },
+    "rpm": {
+      "name": "Plugged_0.3.2_x86_64.rpm",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.rpm",
+      "size": 6834548
+    },
+    "rpmArm": {
+      "name": "Plugged_0.3.2_aarch64.rpm",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.rpm",
+      "size": 6474401
+    },
+    "tarball": {
+      "name": "Plugged_0.3.2_x86_64.tar.gz",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.tar.gz",
+      "size": 6855473
+    },
+    "tarballArm": {
+      "name": "Plugged_0.3.2_aarch64.tar.gz",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.tar.gz",
+      "size": 6473051
+    },
+    "flatpak": {
+      "name": "Plugged_0.3.2_x86_64.flatpak",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.flatpak",
+      "size": 4850368
+    },
+    "checksums": {
+      "name": "SHA256SUMS.txt",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/SHA256SUMS.txt",
+      "size": 1214
+    }
+  }
+}
