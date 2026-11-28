@@ -20,7 +20,7 @@ cask "plugged" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Plugged.app"
   binary "#{appdir}/Plugged.app/Contents/MacOS/plugged"
@@ -28,10 +28,11 @@ cask "plugged" do
   # The app is ad-hoc signed but not notarised yet, so Gatekeeper reports a
   # quarantined copy as damaged. Remove only the quarantine flag (the
   # signature and every other attribute stay); a missing flag isn't an error.
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args:         ["-dr", "com.apple.quarantine", "#{appdir}/Plugged.app"],
-                   print_stderr: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:         ["-dr", "com.apple.quarantine", "{{appdir}}/Plugged.app"],
+        must_succeed: false,
+        print_stderr: false
   end
 
   # Upgrades and uninstalls quit a running copy first.
