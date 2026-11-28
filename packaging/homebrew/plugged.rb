@@ -1,6 +1,8 @@
-# The Homebrew cask, kept in the tap as Casks/plugged.rb. The release
-# workflow's homebrew job fills in the version and both checksums on every
-# release; this copy is the template it starts from.
+# The Homebrew cask, kept in the tap as Casks/plugged.rb. The tap's Update
+# workflow fills in the version and both checksums for each release, installs
+# the result on Apple silicon and Intel runners, and commits it only if the
+# app installs, opens its command line and has no quarantine flag left. This
+# copy is the template it starts from (read from the release's tag).
 cask "plugged" do
   arch arm: "aarch64", intel: "x86_64"
 
@@ -23,11 +25,17 @@ cask "plugged" do
   app "Plugged.app"
   binary "#{appdir}/Plugged.app/Contents/MacOS/plugged"
 
-  # The app is ad-hoc signed but not notarised yet; without this, macOS
-  # reports it as damaged.
+  # The app is ad-hoc signed but not notarised yet, so Gatekeeper reports a
+  # quarantined copy as damaged. Remove only the quarantine flag (the
+  # signature and every other attribute stay); a missing flag isn't an error.
   postflight do
-    system_command "/usr/bin/xattr", args: ["-cr", "#{appdir}/Plugged.app"]
+    system_command "/usr/bin/xattr",
+                   args:         ["-dr", "com.apple.quarantine", "#{appdir}/Plugged.app"],
+                   print_stderr: false
   end
+
+  # Upgrades and uninstalls quit a running copy first.
+  uninstall quit: "io.github.TriptoAfsin.Plugged"
 
   zap trash: [
     "~/Library/Application Support/io.github.TriptoAfsin.Plugged",
@@ -37,7 +45,8 @@ cask "plugged" do
   ]
 
   caveats <<~EOS
-    Plugged is not notarised by Apple yet. This cask clears the quarantine
-    flag after install so the app opens normally.
+    Plugged is ad-hoc signed but not notarised by Apple yet. This cask removes
+    macOS's quarantine flag after installing, so Plugged opens normally.
+    The command line is on your PATH as `plugged` (try `plugged list`).
   EOS
 end

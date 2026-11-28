@@ -107,13 +107,20 @@ Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/rele
 | macOS 13+ | `Plugged_<v>_aarch64.dmg` (Apple silicon) or `Plugged_<v>_x86_64.dmg` (Intel) |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage`, `.flatpak` or `.tar.gz` (x86_64; aarch64 except the Flatpak) |
 
-Or with Homebrew on macOS:
+Or with a package manager:
 
 ```bash
+# macOS (Homebrew)
 brew install --cask triptoafsin/tap/plugged
 ```
 
-The cask clears macOS's quarantine flag after installing (see below), so Plugged opens straight away.
+```powershell
+# Windows (Scoop): installs for your account, no administrator prompt
+scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket
+scoop install triptoafsin/plugged
+```
+
+Both put the `plugged` command on your PATH and pick up new releases within the hour (`brew upgrade`, `scoop update plugged`). The Homebrew cask removes macOS's quarantine flag after installing (see below), so Plugged opens straight away.
 
 Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free-port listing. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
@@ -123,10 +130,10 @@ On Windows, SmartScreen may say "Windows protected your PC": choose More info, t
 
 On macOS, the first launch may say Plugged "is damaged and can't be opened" or "cannot be verified". It isn't damaged: macOS says this about any app that isn't signed and notarised. After dragging Plugged to Applications, either:
 
-- run this once in Terminal, then open Plugged as usual:
+- run this once in Terminal, then open Plugged as usual (it removes only the quarantine flag macOS puts on downloads):
 
   ```bash
-  xattr -cr /Applications/Plugged.app
+  xattr -dr com.apple.quarantine /Applications/Plugged.app
   ```
 
 - or, on macOS 15 (Sequoia) and later: try to open Plugged once, then go to System Settings › Privacy & Security, scroll to Security and click Open Anyway.

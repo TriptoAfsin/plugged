@@ -4,6 +4,13 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Scoop on Windows: `scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket`, then `scoop install triptoafsin/plugged`. Installs for your account with no administrator prompt, with a Start menu shortcut and the `plugged` command.
+
+### Fixed
+- Homebrew: the cask now follows every release (it had stayed at 0.2.1), and each new cask is installed and checked on Apple silicon and Intel Macs before it's published.
+- macOS: the Homebrew cask and the manual instructions remove only the quarantine flag (`xattr -dr com.apple.quarantine`) instead of every extended attribute. Upgrades quit a running Plugged first, and the build verifies the app's signature.
+
 ## [0.3.2] - 2026-11-28
 
 ### Changed

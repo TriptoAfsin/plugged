@@ -79,8 +79,13 @@ def macos(v: str) -> None:
     shutil.copy2(ROOT / "LICENSE", res / "LICENSE.txt")
     shutil.copy2(ROOT / "NOTICE", res / "NOTICE.txt")
     # Ad-hoc signature: Apple silicon refuses unsigned code; Gatekeeper still
-    # asks the first time (no Developer ID yet).
+    # asks the first time (no Developer ID yet). Copied files can carry
+    # extended attributes (Finder info, provenance), which codesign rejects as
+    # "detritus", so the bundle is cleared first; the signature is then
+    # verified so a broken bundle fails the build, not the user's first launch.
+    subprocess.check_call(["xattr", "-cr", str(app)])
     subprocess.check_call(["codesign", "--force", "--deep", "--sign", "-", str(app)])
+    subprocess.check_call(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)])
     arch = "aarch64" if platform.machine() == "arm64" else "x86_64"
     dmg = DIST / f"Plugged_{v}_{arch}.dmg"
     stage = fresh(DIST / "dmg")

@@ -8,7 +8,8 @@ How each download is made. `.github/workflows/release.yml` runs all of it on a `
 | Windows portable `Plugged_<v>_x64_portable.zip` | `tools/package.py` | `plugged.exe` + `bin/plugged.exe` (the console command) |
 | Microsoft Store `Plugged_<v>_x64.msix` (workflow artifact `plugged-msstore`, not a release download) | `tools/package_msix.py` (makepri, makeappx) | `windows/msix/AppxManifest.xml`; tiles drawn from `assets/brand/png/plugged-1024.png`; unsigned, the Store signs it |
 | macOS `Plugged_<v>_<arch>.dmg` (aarch64, x86_64) | `tools/package.py` | `macos/Info.plist`, `macos/Plugged.icns`; ad-hoc signed, not notarised |
-| Homebrew cask | release.yml `homebrew` job | `homebrew/plugged.rb`, written to `Casks/plugged.rb` in the tap with the version and checksums |
+| Homebrew cask | the tap's Update workflow | `homebrew/plugged.rb`, written to `Casks/plugged.rb` in `TriptoAfsin/homebrew-tap` with the version and checksums |
+| Scoop manifest | the bucket's Update workflow | `scoop/plugged.json` (the portable zip), written to `bucket/plugged.json` in `TriptoAfsin/scoop-bucket` with the version, URL and checksum |
 | Linux `.tar.gz`, `.deb`, `.rpm`, `.AppImage` (x86_64, aarch64) | `tools/package.py` | `linux/*.desktop`, `linux/*.metainfo.xml`, `linux/icons/hicolor/` |
 | Flatpak `Plugged_<v>_x86_64.flatpak` | flatpak-builder, offline | `flatpak/io.github.TriptoAfsin.Plugged.yml`; `flatpak/generate-sources.sh` lists every crate |
 
@@ -39,13 +40,24 @@ python tools/package_msix.py 0.3.0                # dist\Plugged_0.3.0_x64.msix
 Add-AppxPackage -Register dist\msix\AppxManifest.xml   # try it unsigned (Developer Mode on)
 ```
 
-## Homebrew tap
+## Homebrew and Scoop
 
-The cask lives in a tap repository, `TriptoAfsin/homebrew-tap` by default (set the repository variable `HOMEBREW_TAP` to use another). The `homebrew` job needs a secret `HOMEBREW_TAP_TOKEN` that can push to the tap (a fine-grained token with Contents: read and write on that one repository). Without it, the job warns and skips. Users then install with:
+The cask lives in [`TriptoAfsin/homebrew-tap`](https://github.com/TriptoAfsin/homebrew-tap) and the Scoop manifest in [`TriptoAfsin/scoop-bucket`](https://github.com/TriptoAfsin/scoop-bucket). Each repo has an Update workflow that runs hourly:
+
+1. read the latest release's `SHA256SUMS.txt` and the template here on `main` (`homebrew/plugged.rb`, `scoop/plugged.json`), and fill in the version, URLs and checksums;
+2. if that differs from what the repo has, install it on real runners (Homebrew on Apple silicon and Intel; Scoop on Windows) and check that the `plugged` command reports the new version, the app starts and it uninstalls cleanly. Homebrew also checks that no `com.apple.quarantine` flag is left and the ad-hoc signature still verifies; Scoop checks the Start menu shortcut;
+3. commit only if every check passed.
+
+So template changes reach users without a release, and a broken cask or manifest never ships. Edit the templates here, never the copies in the tap or bucket. No secrets are needed. Optionally, a secret `PACKAGES_TOKEN` (a fine-grained token with Actions: read and write on both repos) lets release.yml's `package-managers` job start both runs as soon as a release is published, instead of within the hour.
+
+Users install with:
 
 ```sh
 brew install --cask triptoafsin/tap/plugged
+scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket; scoop install triptoafsin/plugged
 ```
+
+On macOS, only `com.apple.quarantine` is removed (`xattr -dr`), never every attribute: the app stays ad-hoc signed and `tools/package.py` verifies that signature at build time.
 
 ## Building locally
 

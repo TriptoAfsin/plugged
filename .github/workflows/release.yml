@@ -41,13 +41,13 @@ jobs:
           ## Downloads
           | System | File |
           |---|---|
-          | Windows (Intel, AMD) | \`Plugged_${VERSION}_x64_setup.exe\` installs for your account, with no administrator prompt. \`Plugged_${VERSION}_x64_portable.zip\` runs without installing. |
+          | Windows (Intel, AMD) | \`Plugged_${VERSION}_x64_setup.exe\` installs to Program Files for all users (it asks for administrator rights once, to install). \`Plugged_${VERSION}_x64_portable.zip\` runs without installing, as does Scoop. |
           | Windows on Arm | The x64 downloads; Windows runs them through its emulation. |
           | macOS, Apple silicon | \`Plugged_${VERSION}_aarch64.dmg\` |
           | macOS, Intel | \`Plugged_${VERSION}_x86_64.dmg\` |
           | Linux | \`.deb\` (Debian, Ubuntu), \`.rpm\` (Fedora, openSUSE), \`.AppImage\` (any distribution), \`.flatpak\`, or \`.tar.gz\` (unpack it and run \`./install.sh\`). x86_64, and aarch64 except the Flatpak. |
 
-          Or on macOS with Homebrew: \`brew install --cask triptoafsin/tap/plugged\`.
+          Or with a package manager: \`brew install --cask triptoafsin/tap/plugged\` on macOS; \`scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket\` and then \`scoop install triptoafsin/plugged\` on Windows. Both pick up this release within the hour.
 
           Plugged reads devices on Windows, macOS and Linux. Bluetooth devices are listed on Windows only for now.
 
@@ -59,7 +59,7 @@ jobs:
           **macOS:** if the first launch says Plugged "is damaged" or "cannot be verified", it isn't damaged: macOS says this about any app that isn't notarised. After dragging Plugged to Applications, run this once in Terminal:
 
           \`\`\`
-          xattr -cr /Applications/Plugged.app
+          xattr -dr com.apple.quarantine /Applications/Plugged.app
           \`\`\`
 
           Or on macOS 15 and later, try to open it once, then click Open Anyway in System Settings › Privacy & Security. The Homebrew cask (\`brew install --cask triptoafsin/tap/plugged\`) clears the flag for you.
@@ -247,55 +247,33 @@ jobs:
           gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F body=@body.md \
             -F draft=false -f make_latest=true --jq .html_url
 
-  # The Homebrew cask follows the release at once. HOMEBREW_TAP_TOKEN: a
-  # token that can push to the tap (repository variable HOMEBREW_TAP, default
-  # TriptoAfsin/homebrew-tap). Without it the job only warns.
-  homebrew:
+  # The Homebrew tap and the Scoop bucket update themselves: each has an
+  # Update workflow that runs hourly, installs the new release on a real Mac
+  # (both architectures) or Windows runner, and commits the cask or manifest
+  # only if the install works. This job just starts those runs now instead of
+  # within the hour. PACKAGES_TOKEN is optional: a fine-grained token with
+  # Actions: read and write on TriptoAfsin/homebrew-tap and
+  # TriptoAfsin/scoop-bucket. Without it, the hourly runs catch up.
+  package-managers:
     needs: [publish]
     if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Update the cask
+      - name: Start the tap and bucket updates
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAP: ${{ vars.HOMEBREW_TAP || 'TriptoAfsin/homebrew-tap' }}
-          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.PACKAGES_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          set -euo pipefail
-          if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN isn't set; the cask in $TAP wasn't updated"
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::PACKAGES_TOKEN isn't set; Homebrew and Scoop pick up $TAG at their next hourly run"
             exit 0
           fi
-          TAP_TOKEN=$(printf '%s' "$TAP_TOKEN" | tr -d '[:space:]')
-          VERSION="${TAG#v}"
-          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt
-          sum() { awk -v f="$1" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS.txt; }
-          ARM=$(sum "Plugged_${VERSION}_aarch64.dmg")
-          INTEL=$(sum "Plugged_${VERSION}_x86_64.dmg")
-          if [ ${#ARM} -ne 64 ] || [ ${#INTEL} -ne 64 ]; then
-            echo "::warning::A macOS disk image is missing from the release; the cask is left as it is"
-            exit 0
-          fi
-          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${TAP}.git" tap
-          mkdir -p tap/Casks
-          # Start from the template in this repo, so cask changes ship too.
-          sed -E \
-            -e "s/^(  version \")[^\"]+\"/\1${VERSION}\"/" \
-            -e "s/(arm: +\")[0-9a-f]{64}\"/\1${ARM}\"/" \
-            -e "s/(intel: +\")[0-9a-f]{64}\"/\1${INTEL}\"/" \
-            packaging/homebrew/plugged.rb > tap/Casks/plugged.rb
-          cd tap
-          grep -q "version \"${VERSION}\"" Casks/plugged.rb
-          if git diff --quiet && git ls-files --error-unmatch Casks/plugged.rb >/dev/null 2>&1; then
-            echo "The cask already has $VERSION"
-            exit 0
-          fi
-          git add Casks/plugged.rb
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "plugged ${VERSION}"
-          git push origin HEAD
+          export GH_TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+          for repo in TriptoAfsin/homebrew-tap TriptoAfsin/scoop-bucket; do
+            if gh workflow run update.yml -R "$repo" -f tag="$TAG"; then
+              echo "Started the update in $repo"
+            else
+              echo "::warning::Couldn't start the update in $repo; its hourly run will catch up"
+            fi
+          done
