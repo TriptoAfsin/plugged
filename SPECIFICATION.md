@@ -222,7 +222,7 @@ Modelled on Kitab's `.github/workflows/release.yml` and `build.yml`:
 
 | System | Files |
 |---|---|
-| Windows x64 | `Plugged_<v>_x64_setup.exe` (Inno Setup, per-user, no admin prompt), `Plugged_<v>_x64_portable.zip` |
+| Windows x64 | `Plugged_<v>_x64_setup.exe` (Inno Setup, all users, Program Files; setup elevates once, the app never does; replaces earlier AppData installs), `Plugged_<v>_x64_portable.zip` |
 | macOS | `Plugged_<v>_aarch64.dmg`, `Plugged_<v>_x86_64.dmg`; Homebrew cask `triptoafsin/tap/plugged` |
 | Linux x86_64, aarch64 | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` (+ `.flatpak` x86_64) |
 | Microsoft Store | `Plugged_<v>_x64.msix`, unsigned, a workflow artifact uploaded to Partner Center by hand (the Store signs it), as Kitab does |

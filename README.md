@@ -103,7 +103,7 @@ Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/rele
 
 | System | Download |
 |---|---|
-| Windows 10/11 | `Plugged_<v>_x64_setup.exe` (installs for your account, no admin prompt) or the portable `.zip` |
+| Windows 10/11 | `Plugged_<v>_x64_setup.exe` (installs to Program Files for all users; asks for administrator rights once, to install; an earlier copy in AppData is moved over automatically) or the portable `.zip` (no install, no admin) |
 | macOS 13+ | `Plugged_<v>_aarch64.dmg` (Apple silicon) or `Plugged_<v>_x86_64.dmg` (Intel) |
 | Linux | `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage`, `.flatpak` or `.tar.gz` (x86_64; aarch64 except the Flatpak) |
 

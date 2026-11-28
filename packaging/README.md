@@ -4,7 +4,7 @@ How each download is made. `.github/workflows/release.yml` runs all of it on a `
 
 | Download | Made by | From |
 |---|---|---|
-| Windows installer `Plugged_<v>_x64_setup.exe` | Inno Setup 6 | `windows/plugged.iss` (per-user, no admin prompt; optional `plugged` command on PATH) |
+| Windows installer `Plugged_<v>_x64_setup.exe` | Inno Setup 6 | `windows/plugged.iss` (all users, Program Files; moves earlier AppData installs over; optional `plugged` command on the system PATH) |
 | Windows portable `Plugged_<v>_x64_portable.zip` | `tools/package.py` | `plugged.exe` + `bin/plugged.exe` (the console command) |
 | Microsoft Store `Plugged_<v>_x64.msix` (workflow artifact `plugged-msstore`, not a release download) | `tools/package_msix.py` (makepri, makeappx) | `windows/msix/AppxManifest.xml`; tiles drawn from `assets/brand/png/plugged-1024.png`; unsigned, the Store signs it |
 | macOS `Plugged_<v>_<arch>.dmg` (aarch64, x86_64) | `tools/package.py` | `macos/Info.plist`, `macos/Plugged.icns`; ad-hoc signed, not notarised |
