@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-28
+
 ### Changed
 - The Windows installer now installs to Program Files for all users (it asks for administrator rights once, to install; Plugged itself still never runs elevated). An earlier copy in `%LOCALAPPDATA%\Programs\Plugged` is closed and removed automatically, its Start menu entry and PATH entry move over, and your settings are kept. The `plugged` command goes on the system PATH.
 
