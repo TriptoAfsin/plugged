@@ -280,8 +280,68 @@ def rpm(v: str, root: pathlib.Path) -> None:
 APPRUN = """#!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
 export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The window needs Vulkan. A system with no Vulkan driver at all (no GPU, a
+# virtual machine, a bare server) gets the bundled software one, Mesa's
+# lavapipe; any real driver on the system is always used instead.
+if [ -z "${VK_ICD_FILENAMES:-}${VK_DRIVER_FILES:-}" ] && [ -f "$here/usr/share/plugged/lvp_icd.json" ]; then
+    found=""
+    for d in /usr/share/vulkan/icd.d /usr/local/share/vulkan/icd.d /etc/vulkan/icd.d \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/vulkan/icd.d"; do
+        for f in "$d"/*.json; do [ -e "$f" ] && found=1; done
+    done
+    if [ -z "$found" ]; then
+        export VK_ICD_FILENAMES="$here/usr/share/plugged/lvp_icd.json"
+        export LD_LIBRARY_PATH="$here/usr/lib/lavapipe:$LD_LIBRARY_PATH"
+    fi
+fi
 exec "$here/usr/bin/plugged" "$@"
 """
+
+# Libraries every Linux desktop has, which an AppImage must take from the
+# system (AppImage's excludelist): never bundled with lavapipe.
+SYSTEM_LIBS = (
+    "linux-vdso", "ld-linux", "libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so",
+    "libresolv.so", "libgcc_s.so", "libstdc++.so", "libX11.so", "libxcb.so", "libX11-xcb.so",
+    "libz.so", "libexpat.so", "libGL", "libEGL",
+)
+
+
+def bundle_lavapipe(app: pathlib.Path) -> None:
+    """Mesa's software Vulkan driver (lavapipe) and what it loads, plus the
+    Vulkan loader, for systems without any Vulkan driver. AppRun uses it only
+    then. Skipped when the build machine has no lavapipe (mesa-vulkan-drivers)."""
+    import json
+
+    icds = sorted(pathlib.Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json"))
+    if not icds:
+        print("no lavapipe on this machine: the AppImage needs a Vulkan driver on the system")
+        return
+    lib = json.loads(icds[0].read_text(encoding="utf8"))["ICD"]["library_path"]
+    if not lib.startswith("/"):
+        hits = [p for p in ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib")
+                if (pathlib.Path(p) / lib).exists()]
+        lib = str(pathlib.Path(hits[0]) / lib) if hits else lib
+    dest = app / "usr" / "lib" / "lavapipe"
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(pathlib.Path(lib).resolve(), dest / pathlib.Path(lib).name)
+    out = subprocess.run(["ldd", lib], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        name, _, rest = line.strip().partition(" => ")
+        path = rest.split(" (")[0].strip()
+        if path.startswith("/") and not name.startswith(SYSTEM_LIBS):
+            shutil.copy2(pathlib.Path(path).resolve(), dest / name)
+    # The Vulkan loader, for systems that don't have it either.
+    for cand in ("/usr/lib/x86_64-linux-gnu/libvulkan.so.1", "/usr/lib/aarch64-linux-gnu/libvulkan.so.1"):
+        if pathlib.Path(cand).exists():
+            shutil.copy2(pathlib.Path(cand).resolve(), dest / "libvulkan.so.1")
+    share = app / "usr" / "share" / "plugged"
+    share.mkdir(parents=True, exist_ok=True)
+    icd = json.loads(icds[0].read_text(encoding="utf8"))
+    # A relative path is read from the manifest's own folder.
+    icd["ICD"]["library_path"] = "../../lib/lavapipe/" + pathlib.Path(lib).name
+    (share / "lvp_icd.json").write_text(json.dumps(icd, indent=2), encoding="utf8")
+    size = sum(f.stat().st_size for f in dest.iterdir()) / 1e6
+    print(f"bundled lavapipe ({size:.0f} MB before compression)")
 
 # Libraries the AppImage carries: keyboard handling and Wayland, which not
 # every system has (the AppImage catalog's test system lacks
@@ -313,6 +373,7 @@ def appimage(v: str, root: pathlib.Path) -> None:
     app = fresh(DIST / "Plugged.AppDir")
     shutil.copytree(root / "usr", app / "usr")
     bundle_libs(app / "usr" / "bin" / "plugged", app / "usr" / "lib")
+    bundle_lavapipe(app)
     (app / "AppRun").write_text(APPRUN, encoding="utf8")
     (app / "AppRun").chmod(0o755)
     shutil.copy2(PKG / "linux" / f"{APP_ID}.desktop", app / f"{APP_ID}.desktop")

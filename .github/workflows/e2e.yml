@@ -146,3 +146,39 @@ jobs:
         run: |
           PREFIX=/tmp/p sh tools/install_from_source.sh --cli
           python3 tools/e2e_cli.py /tmp/p/bin/plugged
+
+  appimage-no-gpu:
+    name: AppImage on a system without any Vulkan driver
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build the AppImage (as the release does)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libfontconfig1-dev libfreetype-dev \
+            libasound2-dev libzstd-dev rpm mesa-vulkan-drivers
+          sudo curl -fsSL -o /usr/local/bin/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+          sudo chmod +x /usr/local/bin/appimagetool
+          python3 tools/build_release.py
+          python3 tools/package.py 0.0.0-e2e
+          ls -lh dist/*.AppImage
+      # Like the AppImage catalog's test: a desktop with X but no GPU, no
+      # Mesa and no Vulkan loader. The bundled lavapipe must carry it.
+      - name: Run it in a bare Ubuntu with only X and fonts
+        run: |
+          cp dist/Plugged_0.0.0-e2e_x86_64.AppImage /tmp/Plugged.AppImage
+          docker run --rm -v /tmp:/t ubuntu:22.04 bash -c '
+            set -e
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb libfontconfig1 libfreetype6 libx11-6 libx11-xcb1 libxcb1 xauth procps > /dev/null
+            ls /usr/share/vulkan/icd.d 2>/dev/null && { echo "this container should have no Vulkan driver"; exit 1; } || true
+            cd /tmp && /t/Plugged.AppImage --appimage-extract > /dev/null
+            export APPDATA=/tmp/a XDG_CONFIG_HOME=/tmp/c
+            xvfb-run -a -s "-screen 0 1280x800x24" ./squashfs-root/AppRun > app.log 2>&1 &
+            sleep 20
+            if pgrep -x plugged > /dev/null; then echo "Plugged is running on software Vulkan"; else cat app.log; exit 1; fi'
