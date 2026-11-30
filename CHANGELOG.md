@@ -33,6 +33,8 @@ All notable changes to Plugged. Dates are UTC.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 
 ### Fixed
+- In the Board view, the tabs and the KPI tiles did nothing; they now open their list.
+- A card's summary tooltip could cover the tooltip of the device row under the pointer; it now shows over the card's heading only.
 - Linux: SATA drives were compared with the controller's top speed, so an older SATA II drive on a SATA III port was called slow. The controller's limit now shows on its port card instead.
 - Linux: loop devices, device-mapper volumes and virtual network interfaces (containers, VPNs) no longer cause a re-scan each time they come and go.
 - **Full speed** showed 0/0 · 100 % when no device reported a link speed.

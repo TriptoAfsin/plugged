@@ -1354,6 +1354,10 @@ impl Main {
                         .hover(|e| e.bg(t.hover))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.tab = tab;
+                            // The Board view has no tabs: a tab opens its list.
+                            if this.view == ViewMode::Board {
+                                this.view = ViewMode::Cards;
+                            }
                             this.more_open = false;
                             cx.notify();
                         }))
@@ -1428,6 +1432,10 @@ impl Main {
                     .when(!on, |d| d.hover(|d| d.bg(t.hover)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.tab = tab;
+                        // The Board view has no tabs: a tab opens its list.
+                        if this.view == ViewMode::Board {
+                            this.view = ViewMode::Cards;
+                        }
                         cx.notify();
                     }))
                     .child(tab.label())
@@ -1777,6 +1785,10 @@ impl Main {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.tab = tab;
+                        // The Board view has no tabs: a tab opens its list.
+                        if this.view == ViewMode::Board {
+                            this.view = ViewMode::Cards;
+                        }
                         if let Some(id) = kpi_device(label, &this.issues) {
                             this.selected = Some(id);
                             this.engines_open = false;
@@ -2425,16 +2437,19 @@ impl Main {
                     .border_color(t.hover_ring)
                     .shadow(t.float())
             })
-            .tooltip(tip(t, card_tip(card, &self.issues)))
             .when_some(target, |e, id| {
                 e.cursor_pointer().on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
                 )
             });
+        // The card's summary shows over its heading only, so it never sits
+        // on top of a device row's own tooltip.
         let mut head = div()
+            .id(SharedString::from(format!("card-head-{}", card.id)))
             .flex()
             .items_center()
             .gap(px(8.0))
+            .tooltip(tip(t, card_tip(card, &self.issues)))
             .child(ico(card.icon, 15.0, t.muted))
             .child({
                 let pill = card
