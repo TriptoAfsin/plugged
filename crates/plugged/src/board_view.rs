@@ -182,15 +182,24 @@ impl Main {
                 "A drawing of a typical board with your slots and devices",
             ),
         ];
+        // Laptops and tablets have no back panel, front panel or slots to
+        // draw: only the lane map.
+        let desktop = self.desktop_board();
+        let mode = if desktop {
+            self.board_mode
+        } else {
+            BoardMode::Lanes
+        };
         let mut switch = div()
             .flex()
             .flex_none()
             .gap(px(2.0))
             .p(px(2.0))
             .rounded(px(8.0))
-            .bg(t.well);
+            .bg(t.well)
+            .when(!desktop, |e| e.invisible());
         for (m, label, tipt) in modes {
-            let on = self.board_mode == m;
+            let on = mode == m;
             switch = switch.child(
                 div()
                     .id(SharedString::from(format!("bmode-{}", m.key())))
@@ -238,7 +247,7 @@ impl Main {
             )
             .child(switch);
 
-        let body = match self.board_mode {
+        let body = match mode {
             BoardMode::Lanes => self.lane_map(t, snap, inner, cx),
             BoardMode::Placement => self.placement_view(t, snap, inner, cx),
             BoardMode::Drawing => self.drawing(t, snap, inner, cx),

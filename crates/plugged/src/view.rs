@@ -689,6 +689,17 @@ impl Main {
         self.select(id, cx);
     }
 
+    /// A desktop board with a back panel, front panel and slots: not a Mac,
+    /// laptop or tablet (DESIGN.md: the Board view's placement and drawing).
+    fn desktop_board(&self) -> bool {
+        !cfg!(target_os = "macos")
+            && !self
+                .snap
+                .as_ref()
+                .and_then(|s| s.board.as_ref())
+                .is_some_and(|b| b.portable)
+    }
+
     fn selected_device(&self) -> Option<&Device> {
         let id = self.selected.as_deref()?;
         self.snap.as_ref()?.device(id)
@@ -1113,8 +1124,11 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ShowBoard, _, cx| {
-                this.view = ViewMode::Board;
-                cx.notify();
+                // Macs have no PCIe slots or chipset link to map.
+                if !cfg!(target_os = "macos") {
+                    this.view = ViewMode::Board;
+                    cx.notify();
+                }
             }))
             .on_action(
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
@@ -1517,14 +1531,17 @@ impl Main {
                         ViewMode::Table,
                         cx,
                     ))
-                    .child(seg(
-                        "board",
-                        "board",
-                        self.view == ViewMode::Board,
-                        keys("Board: lanes, slots and where things are plugged in  Ctrl+3"),
-                        ViewMode::Board,
-                        cx,
-                    )),
+                    // Macs have no PCIe slots or chipset link to map.
+                    .when(!cfg!(target_os = "macos"), |e| {
+                        e.child(seg(
+                            "board",
+                            "board",
+                            self.view == ViewMode::Board,
+                            keys("Board: lanes, slots and where things are plugged in  Ctrl+3"),
+                            ViewMode::Board,
+                            cx,
+                        ))
+                    }),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
                 bar.child(
@@ -2938,7 +2955,9 @@ impl Main {
                     }),
             );
         }
-        if let Some(place) = d.placement {
+        if let Some(place) = d.placement
+            && self.desktop_board()
+        {
             p = p.child(self.placement_switch(t, &d.id, place, cx));
         }
         p = p.child(div().h(px(1.0)).flex_none().bg(t.line));

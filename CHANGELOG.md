@@ -28,6 +28,7 @@ All notable changes to Plugged. Dates are UTC.
 - Shortcuts use ⌘ on macOS (⌘F, ⌘1–3, ⇧⌘G…), and tooltips show them that way.
 - Codes and IDs use Menlo on macOS and DejaVu Sans Mono on Linux (Consolas stays on Windows).
 - Closing the window quits Plugged on every system.
+- Laptops and tablets (from the firmware's chassis type) get only the Board view's lane map: no board drawing or back/front placement, which assume a desktop. macOS has no Board view.
 - Tooltips and hints no longer mention Windows on macOS and Linux.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 

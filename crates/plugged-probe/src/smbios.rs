@@ -186,6 +186,10 @@ pub fn parse(table: &[u8]) -> Memory {
                 out.board.model = clean(s(0x05));
                 out.board.chipset = plugged_core::board::chipset_from_model(&out.board.model);
             }
+            3 => {
+                out.board.portable =
+                    plugged_core::board::chassis_portable(f.get(0x05).copied().unwrap_or(0));
+            }
             4 if out.board.cpu.is_empty() => {
                 out.board.cpu = clean(s(0x10));
             }

@@ -99,6 +99,17 @@ pub struct Board {
     pub slots: Vec<Slot>,
     /// Internal connectors the firmware lists ("USB 3.2", "Front Audio").
     pub headers: Vec<String>,
+    /// A laptop, tablet or other portable (the firmware's chassis type):
+    /// no back panel, front panel or slots to place devices in.
+    #[serde(default)]
+    pub portable: bool,
+}
+
+/// Whether an SMBIOS chassis type (System Enclosure, byte 5, low 7 bits)
+/// is a portable computer: portable, laptop, notebook, hand held, sub
+/// notebook, tablet, convertible or detachable.
+pub fn chassis_portable(code: u8) -> bool {
+    matches!(code & 0x7f, 0x08..=0x0b | 0x0e | 0x1e..=0x20)
 }
 
 /// One PCI function on the way from a device up to the CPU.

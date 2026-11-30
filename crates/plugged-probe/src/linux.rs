@@ -700,6 +700,9 @@ pub fn snapshot() -> Snapshot {
         let dmi = |f: &str| read(Path::new("/sys/class/dmi/id").join(f)).unwrap_or_default();
         let model = dmi("board_name");
         plugged_core::Board {
+            portable: plugged_core::board::chassis_portable(
+                dmi("chassis_type").trim().parse().unwrap_or(0),
+            ),
             maker: dmi("board_vendor"),
             chipset: plugged_core::board::chipset_from_model(&model),
             model,
