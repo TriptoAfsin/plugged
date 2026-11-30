@@ -5,6 +5,7 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
+- **Settings** (Ctrl+, or ⌘,, the sliders button in the title bar, or the app menu): theme (System, Dark, Light), the detail panel, showing virtual and software devices, the update check, notifications, the log and its folder, and Fleet.
 - Notifications (F31): a drive dropping out, or a new problem (a slow or erroring link, a drive's health warning, a missing driver), shows a system notification while Plugged's window isn't the one in front. On Windows they appear for the installed app (the portable zip and Scoop copies have no registered app ID, so Windows may not show them).
 - Drive health (F32): each drive's own health report in the detail panel (Healthy, Warning, Failing), with temperature, wear and hours of use where the system shows them. A failing drive, a health warning, 90 % of rated life used or a drive at 70 °C or more is an issue. Windows shows the status to everyone and the counters to administrators only; Linux shows temperatures (the status needs `sudo smartctl`); macOS shows the SMART status. Plugged never starts a drive self-test.
 - macOS: wired duplex (from the interface's media) and Wi-Fi channel, band, standard, rate and signal (from System Information's report), as on Windows and Linux.

@@ -18,6 +18,8 @@ EXTRA = {
     "chevron-down": "M6 9l6 6 6-6",
     "check": "M5 12.5l4.5 4.5L19 7.5",
     "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M12 11v6 M12 7.5v.01",
+    # Sliders: the gear read as the theme button's sun at 15 px.
+    "settings": "M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4",
     # The Board view (DESIGN.md § Components).
     "chipset": "M6 6h12v12H6z M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M8.5 8.5l2.4 2.4 M15.5 8.5l-2.4 2.4 M8.5 15.5l2.4-2.4 M15.5 15.5l-2.4-2.4 M9 3v3 M12 3v3 M15 3v3 M9 18v3 M12 18v3 M15 18v3",
     "board": "M3 4h18v16H3z M6 7h5v5H6z M14 7v6 M17 7v6 M6 16h12",

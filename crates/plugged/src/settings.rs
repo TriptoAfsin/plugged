@@ -61,6 +61,9 @@ pub struct Settings {
     /// System notifications for dropouts and new problems (F31).
     #[serde(default = "yes")]
     pub notifications: bool,
+    /// Show virtual and software devices too (F54).
+    #[serde(default)]
+    pub show_hidden: bool,
 }
 
 impl Default for Settings {
@@ -80,6 +83,7 @@ impl Default for Settings {
             fleet_dir: None,
             fleet_share: false,
             notifications: true,
+            show_hidden: false,
         }
     }
 }

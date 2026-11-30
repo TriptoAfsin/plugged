@@ -59,7 +59,7 @@ impl Main {
         }
     }
 
-    fn set_update_auto(&mut self, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_update_auto(&mut self, on: bool, cx: &mut Context<Self>) {
         self.update_auto = on;
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.update_check = on) })

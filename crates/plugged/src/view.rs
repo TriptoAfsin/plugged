@@ -35,6 +35,7 @@ actions!(
         FindDeleteWord,
         SelectNext,
         SelectPrev,
+        OpenSettings,
         RenameDone,
         RenameCancel,
         RenameBackspace,
@@ -215,6 +216,9 @@ mod leftovers_view;
 #[path = "fleet_view.rs"]
 mod fleet_view;
 
+#[path = "settings_view.rs"]
+mod settings_view;
+
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
 const ENGINES: [(&str, &str, &str, &str); 4] = [
@@ -329,6 +333,11 @@ pub struct Main {
     window_active: bool,
     /// System notifications on (Settings, F31).
     notifications: bool,
+    /// The Settings sheet, and the section it shows.
+    settings_open: bool,
+    settings_section: settings_view::Section,
+    /// Virtual and software devices shown too (Settings, F54).
+    show_hidden: bool,
     /// Bumped on every move or resize; the save waits until it settles.
     place_gen: u64,
     /// The update check (About card, title bar pill).
@@ -559,6 +568,9 @@ impl Main {
             _activation: activation,
             window_active: true,
             notifications: saved.notifications,
+            settings_open: std::env::var("PLUGGED_SETTINGS").is_ok(),
+            settings_section: settings_view::Section::Appearance,
+            show_hidden: saved.show_hidden,
             place_gen: 0,
             update: match saved.latest {
                 Some(r) if crate::update::is_newer(&r) => UpdateState::Available(r),
@@ -571,6 +583,11 @@ impl Main {
     }
 
     fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
+        if self.show_hidden {
+            for d in &mut snap.devices {
+                d.hidden = false;
+            }
+        }
         for d in &mut snap.devices {
             // A name the user gave; the model name stays for searches.
             if let Some(n) = self.names.get(&d.id) {
@@ -1282,6 +1299,11 @@ impl Render for Main {
                     cx.notify();
                     return;
                 }
+                if this.settings_open {
+                    this.settings_open = false;
+                    cx.notify();
+                    return;
+                }
                 if this.filter_open {
                     this.filter_open = false;
                     cx.notify();
@@ -1301,6 +1323,11 @@ impl Render for Main {
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.set_panel_hidden(!this.panel_hidden, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+                this.settings_open = true;
+                this.about_open = false;
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ShowAbout, _, cx| {
                 this.about_open = true;
@@ -1329,6 +1356,7 @@ impl Render for Main {
             .child(title)
             .child(main)
             .when(self.about_open, |e| e.child(self.about(&t, cx)))
+            .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
     }
 }
 
@@ -1726,6 +1754,26 @@ impl Main {
                         .child("Update"),
                 )
             })
+            .child(
+                div()
+                    .id("settings-open")
+                    .occlude()
+                    .size(px(28.0))
+                    .ml(px(2.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.hover))
+                    .tooltip(tip(t, keys("Settings  Ctrl+,")))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.settings_open = true;
+                        this.about_open = false;
+                        cx.notify();
+                    }))
+                    .child(ico("settings", 15.0, t.muted)),
+            )
             .child(
                 div()
                     .id("about-open")

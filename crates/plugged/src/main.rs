@@ -71,6 +71,7 @@ fn main() {
             KeyBinding::new("secondary-f", view::FocusFind, None),
             KeyBinding::new("secondary-q", view::Quit, None),
             KeyBinding::new("secondary-d", view::TogglePanel, None),
+            KeyBinding::new("secondary-,", view::OpenSettings, None),
             KeyBinding::new("down", view::SelectNext, None),
             KeyBinding::new("up", view::SelectPrev, None),
             // In the find box: Esc clears it (then leaves it), Backspace
@@ -94,6 +95,7 @@ fn main() {
                 name: "Plugged".into(),
                 items: vec![
                     MenuItem::action("About Plugged", view::ShowAbout),
+                    MenuItem::action("Settings...", view::OpenSettings),
                     MenuItem::separator(),
                     MenuItem::action("Quit Plugged", view::Quit),
                 ],
