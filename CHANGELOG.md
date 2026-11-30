@@ -5,6 +5,7 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
+- Drive health (F32): each drive's own health report in the detail panel (Healthy, Warning, Failing), with temperature, wear and hours of use where the system shows them. A failing drive, a health warning, 90 % of rated life used or a drive at 70 °C or more is an issue. Windows shows the status to everyone and the counters to administrators only; Linux shows temperatures (the status needs `sudo smartctl`); macOS shows the SMART status. Plugged never starts a drive self-test.
 - macOS: wired duplex (from the interface's media) and Wi-Fi channel, band, standard, rate and signal (from System Information's report), as on Windows and Linux.
 - Linux: the AppImage carries Mesa's software Vulkan driver and uses it only on systems with no Vulkan driver at all (no GPU, virtual machines), so the window opens there too.
 

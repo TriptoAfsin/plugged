@@ -4,10 +4,12 @@
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
 mod cm;
+mod health;
 pub mod leftovers;
 mod net;
 mod smbios;
 mod usb;
+mod wmi;
 
 use crate::common::tidy;
 use cm::Val;
@@ -808,6 +810,8 @@ pub fn snapshot() -> Snapshot {
     });
     // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
     net::attach(&mut snap.devices);
+    // Drives: health status, and the counters where Windows allows (F32).
+    health::attach(&mut snap.devices);
     // Only drives are ejected; other removable nodes (mice, headsets) aren't.
     for d in &mut snap.devices {
         if !d.removable {

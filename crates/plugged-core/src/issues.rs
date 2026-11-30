@@ -25,6 +25,8 @@ pub enum IssueKind {
     Problem,
     /// A network link: slow, half duplex, errors, weak Wi-Fi (F27).
     Network,
+    /// A drive's own health report (F32).
+    Health,
 }
 
 impl IssueKind {
@@ -35,6 +37,7 @@ impl IssueKind {
             IssueKind::Speed => "Speed",
             IssueKind::Problem => "Problem",
             IssueKind::Network => "Network",
+            IssueKind::Health => "Health",
         }
     }
 
@@ -145,6 +148,7 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
     }
     for d in snap.connected() {
         out.extend(crate::netlink::issues(d));
+        out.extend(crate::health::issues(d));
     }
     out.sort_by_key(|i| i.severity);
     out

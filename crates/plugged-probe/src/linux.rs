@@ -746,6 +746,8 @@ pub fn snapshot() -> Snapshot {
     crate::common::finish_board(&mut snap, Some(board), &chains, uplink);
     // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
     attach_net(&mut snap.devices);
+    // Drives: temperature where the kernel shows it (F32).
+    attach_health(&mut snap.devices);
 
     snap.devices.sort_by(|a, b| {
         a.bus
@@ -861,6 +863,36 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
         })
         .ok()?;
     Some(Watch)
+}
+
+/// Drive health (F32) without root: the drive's temperature from its hwmon
+/// sensor (NVMe drives, and SATA drives with the drivetemp module). The
+/// health status itself needs root (smartctl), so it's left unknown.
+fn attach_health(devices: &mut [Device]) {
+    for d in devices.iter_mut().filter(|d| d.kind == Kind::Storage) {
+        let Some(name) = d.id.strip_prefix("blk:") else {
+            continue;
+        };
+        let dev = Path::new("/sys/block").join(name).join("device");
+        let temp = dirs(&dev.join("hwmon").to_string_lossy())
+            .into_iter()
+            .chain(
+                dirs(&dev.to_string_lossy())
+                    .into_iter()
+                    .filter(|p| name_of(p).starts_with("hwmon")),
+            )
+            .find_map(|h| read(h.join("temp1_input")))
+            .and_then(|t| t.parse::<i64>().ok())
+            .map(|milli| (milli / 1000) as i32);
+        d.health = Some(plugged_core::health::DriveHealth {
+            status: plugged_core::health::HealthStatus::Unknown,
+            media: None,
+            temperature_c: temp,
+            wear_pct: None,
+            power_on_hours: None,
+            note: Some("The drive's health report needs root: sudo smartctl -a".into()),
+        });
+    }
 }
 
 /// Network links (F27) from sysfs (`/sys/class/net/<if>`: speed, duplex,

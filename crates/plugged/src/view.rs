@@ -3085,6 +3085,22 @@ impl Main {
         if let Some(r) = d.running {
             facts.push(("Running at", r.short(), true));
         }
+        // A drive's own health report (F32).
+        if let Some(h) = &d.health {
+            facts.push(("Health", h.status.label().to_string(), false));
+            if let Some(m) = &h.media {
+                facts.push(("Type", m.clone(), false));
+            }
+            if let Some(t) = h.temperature_c {
+                facts.push(("Temperature", format!("{t} °C"), true));
+            }
+            if let Some(w) = h.wear_pct {
+                facts.push(("Wear", format!("{w} % of rated life"), true));
+            }
+            if let Some(hrs) = h.power_on_hours {
+                facts.push(("Used for", format!("{hrs} h"), true));
+            }
+        }
         // A network adapter's link (F27): speed, duplex, Wi-Fi, errors.
         if let Some(l) = &d.link {
             facts.push(("Link", l.summary(), false));
@@ -3163,6 +3179,9 @@ impl Main {
             );
         }
         p = p.child(grid);
+        if let Some(note) = d.health.as_ref().and_then(|h| h.note.clone()) {
+            p = p.child(div().text_size(px(11.0)).text_color(t.faint).child(note));
+        }
         if let Some(b) = d.battery {
             p = p.child(
                 div()

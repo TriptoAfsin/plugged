@@ -380,6 +380,74 @@ fn parse_airport(json: &str) -> std::collections::HashMap<String, plugged_core::
     map
 }
 
+/// SMART status by drive name ("APPLE SSD AP0512Z" -> "Verified"), from
+/// System Information's NVMe and SATA reports. Read only; kept for ten
+/// minutes, since producing it takes a moment.
+fn smart_status() -> std::collections::HashMap<String, String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    type Cache = Option<(Instant, std::collections::HashMap<String, String>)>;
+    static CACHE: Mutex<Cache> = Mutex::new(None);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, m)) = c.as_ref()
+        && at.elapsed() < Duration::from_secs(600)
+    {
+        return m.clone();
+    }
+    let mut m = std::collections::HashMap::new();
+    for kind in ["SPNVMeDataType", "SPSerialATADataType"] {
+        let Ok(o) = std::process::Command::new("/usr/sbin/system_profiler")
+            .args([kind, "-json"])
+            .output()
+        else {
+            continue;
+        };
+        m.extend(parse_smart(&String::from_utf8_lossy(&o.stdout), kind));
+    }
+    *c = Some((Instant::now(), m.clone()));
+    m
+}
+
+fn parse_smart(json: &str, kind: &str) -> std::collections::HashMap<String, String> {
+    let mut m = std::collections::HashMap::new();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return m;
+    };
+    let mut stack: Vec<&serde_json::Value> = v[kind].as_array().into_iter().flatten().collect();
+    while let Some(item) = stack.pop() {
+        if let (Some(n), Some(s)) = (item["_name"].as_str(), item["smart_status"].as_str()) {
+            m.insert(n.to_string(), s.to_string());
+        }
+        stack.extend(item["_items"].as_array().into_iter().flatten());
+    }
+    m
+}
+
+fn attach_health(devices: &mut [Device]) {
+    if !devices.iter().any(|d| d.kind == Kind::Storage) {
+        return;
+    }
+    let smart = smart_status();
+    for d in devices.iter_mut().filter(|d| d.kind == Kind::Storage) {
+        let Some(s) = smart.get(&d.name) else {
+            continue;
+        };
+        let status = match s.as_str() {
+            "Verified" => plugged_core::health::HealthStatus::Healthy,
+            "Failing" => plugged_core::health::HealthStatus::Failing,
+            _ => plugged_core::health::HealthStatus::Unknown,
+        };
+        d.health = Some(plugged_core::health::DriveHealth {
+            status,
+            media: None,
+            temperature_c: None,
+            wear_pct: None,
+            power_on_hours: None,
+            note: None,
+        });
+    }
+}
+
 /// Network links (F27): each Ethernet and Wi-Fi interface in the IOKit
 /// registry, matched to its PCI or USB device by ancestry, with speed and
 /// counters from `if_stats`. Duplex and Wi-Fi channel and signal aren't read
@@ -848,6 +916,8 @@ pub fn snapshot() -> Snapshot {
 
     // Network adapters: link speed, errors (F27).
     attach_net(&mut snap.devices);
+    // Drives: SMART status from System Information (F32).
+    attach_health(&mut snap.devices);
 
     // Macs have no separate chipset; placement guesses still apply.
     crate::common::finish_board(&mut snap, None, &crate::common::Chains::new(), None);
@@ -1057,6 +1127,16 @@ pub fn watch(callback: Callback) -> Option<Watch> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn smart_json() {
+        let j = r#"{"SPNVMeDataType":[{"_name":"Apple SSD Controller","_items":[{"_name":"APPLE SSD AP0512Z","smart_status":"Verified"}]}]}"#;
+        let m = super::parse_smart(j, "SPNVMeDataType");
+        assert_eq!(
+            m.get("APPLE SSD AP0512Z").map(String::as_str),
+            Some("Verified")
+        );
+    }
+
     #[test]
     fn airport_json() {
         let j = r#"{"SPAirPortDataType":[{"spairport_airport_interfaces":[{"_name":"en0","spairport_current_network_information":{"_name":"Home","spairport_network_channel":"149 (5GHz, 80MHz)","spairport_network_phymode":"802.11ax","spairport_network_rate":1200,"spairport_signal_noise":"-55 dBm / -92 dBm"}},{"_name":"awdl0"}]}]}"#;

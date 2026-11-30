@@ -267,6 +267,9 @@ pub struct Device {
     /// A network adapter's link: speed, duplex, errors, Wi-Fi signal (F27).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<crate::netlink::NetLink>,
+    /// A drive's own health report (F32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<crate::health::DriveHealth>,
 }
 
 impl Device {
@@ -305,6 +308,7 @@ impl Device {
             raw: Vec::new(),
             eject: None,
             link: None,
+            health: None,
         }
     }
 

@@ -8,6 +8,7 @@ pub mod board;
 pub mod dropout;
 pub mod events;
 pub mod fleet;
+pub mod health;
 pub mod issues;
 pub mod leftovers;
 pub mod model;

@@ -85,86 +85,15 @@ fn rows() -> Vec<Row> {
 /// from WMI's MSFT_NetAdapter.FullDuplex (what Get-NetAdapter shows). One
 /// read-only WQL query in ROOT\StandardCimv2; Windows doesn't let other
 /// programs ask the network driver itself.
-#[allow(unsafe_code)]
 fn duplex_by_guid() -> std::collections::HashMap<String, bool> {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-        CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
-    };
-    use windows::Win32::System::Variant::VARIANT;
-    use windows::Win32::System::Wmi::{
-        IWbemClassObject, IWbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
-        WBEM_INFINITE, WbemLocator,
-    };
-    use windows::core::BSTR;
-    let mut out = std::collections::HashMap::new();
-    // SAFETY: COM for this (background) thread; an earlier initialisation in
-    // another mode just returns an error we can ignore.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let mut run = || -> windows::core::Result<()> {
-        // SAFETY: creating WMI's locator object, a documented COM class.
-        let locator: IWbemLocator =
-            unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)? };
-        // SAFETY: connecting to the local namespace; all arguments are owned.
-        let services = unsafe {
-            locator.ConnectServer(
-                &BSTR::from(r"ROOT\StandardCimv2"),
-                &BSTR::new(),
-                &BSTR::new(),
-                &BSTR::new(),
-                0,
-                &BSTR::new(),
-                None,
-            )?
-        };
-        // WMI answers "access denied" until the connection says who's asking
-        // (impersonation, the documented step for every WMI client).
-        // SAFETY: setting the proxy's security on our own interface.
-        unsafe {
-            CoSetProxyBlanket(
-                &services,
-                10, // RPC_C_AUTHN_WINNT
-                0,  // RPC_C_AUTHZ_NONE
-                None,
-                RPC_C_AUTHN_LEVEL_CALL,
-                RPC_C_IMP_LEVEL_IMPERSONATE,
-                None,
-                EOAC_NONE,
-            )?;
-        }
-        // SAFETY: a read-only WQL SELECT.
-        let rows = unsafe {
-            services.ExecQuery(
-                &BSTR::from("WQL"),
-                &BSTR::from("SELECT InterfaceGuid, FullDuplex FROM MSFT_NetAdapter"),
-                WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
-                None,
-            )?
-        };
-        loop {
-            let mut row: [Option<IWbemClassObject>; 1] = [None];
-            let mut got = 0u32;
-            // SAFETY: one object into a local array.
-            let hr = unsafe { rows.Next(WBEM_INFINITE, &mut row, &mut got) };
-            if hr.is_err() || got == 0 {
-                break;
-            }
-            let Some(obj) = row[0].take() else { break };
-            let mut guid = VARIANT::default();
-            let mut full = VARIANT::default();
-            // SAFETY: reading two properties into owned VARIANTs.
-            unsafe {
-                obj.Get(windows::core::w!("InterfaceGuid"), 0, &mut guid, None, None)?;
-                obj.Get(windows::core::w!("FullDuplex"), 0, &mut full, None, None)?;
-            }
-            if let (Ok(g), Ok(f)) = (BSTR::try_from(&guid), bool::try_from(&full)) {
-                out.insert(g.to_string().to_uppercase(), f);
-            }
-        }
-        Ok(())
-    };
-    let _ = run();
-    out
+    super::wmi::query(
+        r"ROOT\StandardCimv2",
+        "SELECT InterfaceGuid, FullDuplex FROM MSFT_NetAdapter",
+        &["InterfaceGuid", "FullDuplex"],
+    )
+    .into_iter()
+    .filter_map(|r| Some((r[0].str()?.to_uppercase(), r[1].bool()?)))
+    .collect()
 }
 
 /// The Wi-Fi standard from DOT11_PHY_TYPE.
