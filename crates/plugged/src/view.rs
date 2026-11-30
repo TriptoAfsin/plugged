@@ -257,6 +257,8 @@ pub struct Main {
     engines_open: bool,
     /// The filter dropdown is open.
     filter_open: bool,
+    /// "Copied" shows on Copy ID for a moment.
+    id_copied: bool,
     /// The title bar's More menu (connection tabs that don't fit) is open.
     more_open: bool,
     scanning: bool,
@@ -436,12 +438,21 @@ impl Main {
                 _ => ViewMode::Cards,
             },
             selected: None,
-            theme_pref: match std::env::var("PLUGGED_THEME").as_deref() {
-                Ok("light") => Some(Mode::Light),
-                Ok("dark") => Some(Mode::Dark),
+            theme_pref: match std::env::var("PLUGGED_THEME")
+                .ok()
+                .or(saved.theme.clone())
+                .as_deref()
+            {
+                Some("light") => Some(Mode::Light),
+                Some("dark") => Some(Mode::Dark),
                 _ => None,
             },
-            engine: 0,
+            engine: saved
+                .engine
+                .as_deref()
+                .and_then(|n| ENGINES.iter().position(|e| e.0 == n))
+                .unwrap_or(0),
+            id_copied: false,
             engines_open: false,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
             more_open: false,
@@ -623,18 +634,59 @@ impl Main {
         }
     }
 
-    fn copy_id(&self, cx: &mut App) {
-        if let Some(d) = self.selected_device() {
-            let id = d
-                .raw
-                .iter()
-                .find(|(k, _)| k == "Hardware ID")
-                .or_else(|| d.extra.iter().find(|(k, _)| k == "Part number"))
-                .map(|(_, v)| v.clone())
-                .or_else(|| d.instance_ids.first().cloned())
-                .unwrap_or_default();
-            cx.write_to_clipboard(ClipboardItem::new_string(id));
+    /// Flip between dark and light. Landing on what the system shows goes
+    /// back to following the system. Remembered.
+    fn toggle_theme(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let system = if matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ) {
+            Mode::Dark
+        } else {
+            Mode::Light
+        };
+        let next = if self.theme(window).mode == Mode::Dark {
+            Mode::Light
+        } else {
+            Mode::Dark
+        };
+        self.theme_pref = (next != system).then_some(next);
+        let saved = self
+            .theme_pref
+            .map(|m| if m == Mode::Dark { "dark" } else { "light" }.to_string());
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.theme = saved) })
+            .detach();
+        cx.notify();
+    }
+
+    /// What Copy copies for a device, and what to call it: the hardware
+    /// ID, a memory module's part number, or the OS instance ID.
+    fn copy_target(d: &Device) -> Option<(&'static str, String)> {
+        if let Some((_, v)) = d.raw.iter().find(|(k, _)| k == "Hardware ID") {
+            return Some(("hardware ID", v.clone()));
         }
+        if let Some((_, v)) = d.extra.iter().find(|(k, _)| k == "Part number") {
+            return Some(("part number", v.clone()));
+        }
+        d.instance_ids.first().map(|v| ("device ID", v.clone()))
+    }
+
+    fn copy_id(&mut self, cx: &mut Context<Self>) {
+        let Some((_, text)) = self.selected_device().and_then(Self::copy_target) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.id_copied = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |m, cx| {
+                m.id_copied = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -957,15 +1009,9 @@ impl Render for Main {
                 this.view = ViewMode::Board;
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
-                let next = if this.theme(window).mode == Mode::Dark {
-                    Mode::Light
-                } else {
-                    Mode::Dark
-                };
-                this.theme_pref = Some(next);
-                cx.notify();
-            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
                 if this.more_open {
                     this.more_open = false;
@@ -1327,6 +1373,11 @@ impl Main {
                     .ml(px(2.0))
                     .rounded(px(8.0))
                     .bg(t.well)
+                    // Cards, Table and Board lay out devices; the Issues and
+                    // Log tabs are lists, so the switch hides there.
+                    .when(matches!(self.tab, Tab::Issues | Tab::Log), |e| {
+                        e.invisible()
+                    })
                     .child(seg(
                         "cards",
                         "cards",
@@ -1410,16 +1461,19 @@ impl Main {
                     .rounded(px(7.0))
                     .cursor_pointer()
                     .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, keys("Dark or light  Ctrl+Shift+L")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        let next = if this.theme(window).mode == Mode::Dark {
-                            Mode::Light
+                    .tooltip(tip(
+                        t,
+                        keys(if self.theme_pref.is_none() {
+                            "Dark or light (now following the system)  Ctrl+Shift+L"
                         } else {
-                            Mode::Dark
-                        };
-                        this.theme_pref = Some(next);
-                        cx.notify();
-                    }))
+                            "Dark or light  Ctrl+Shift+L"
+                        }),
+                    ))
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.toggle_theme(window, cx)
+                        }),
+                    )
                     .child(ico(
                         if t.mode == Mode::Dark { "sun" } else { "moon" },
                         15.0,
@@ -1475,7 +1529,7 @@ impl Main {
             return div().into_any_element();
         };
         let k = state::kpis(snap, &self.issues);
-        let pct = |a: usize, b: usize| if b == 0 { 1.0 } else { a as f32 / b as f32 };
+        let pct = |a: usize, b: usize| if b == 0 { 0.0 } else { a as f32 / b as f32 };
         // Icon, label, value, note, colour, value colour, bar fill, tab it opens.
         type Tile = (
             &'static str,
@@ -1501,8 +1555,16 @@ impl Main {
             (
                 "bolt",
                 "Full speed",
-                format!("{}/{}", k.full, k.linked),
-                format!("{} %", (pct(k.full, k.linked) * 100.0).round()),
+                if k.linked == 0 {
+                    "—".to_string()
+                } else {
+                    format!("{}/{}", k.full, k.linked)
+                },
+                if k.linked == 0 {
+                    "no link speeds reported".to_string()
+                } else {
+                    format!("{} %", (pct(k.full, k.linked) * 100.0).round())
+                },
                 t.ok,
                 t.text,
                 pct(k.full, k.linked),
@@ -2438,6 +2500,8 @@ impl Main {
         }
         let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
         let snap = self.snap.as_ref();
+        let text_room = self.list_w - 28.0 - 16.0 - 34.0 - 80.0 - 10.0;
+        let mut any = false;
         for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
             !self.narrowed()
                 || snap
@@ -2449,6 +2513,7 @@ impl Main {
                 plugged_core::Severity::Warn => t.warn,
                 plugged_core::Severity::Info => t.muted,
             };
+            any = true;
             let on = self.selected.as_deref() == Some(issue.device.as_str());
             let id = issue.device.clone();
             list = list.child(
@@ -2468,9 +2533,12 @@ impl Main {
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
                     )
                     .child(ico(issue.kind.icon(), 14.0, fg))
+                    .child(line_w(issue.title.clone(), text_room * 0.45))
+                    // What to try, beside the title (SPECIFICATION.md F04).
                     .child(
-                        line_w(issue.title.clone(), self.list_w - 28.0 - 16.0 - 34.0 - 80.0)
-                            .flex_1(),
+                        line_w(issue.advice.clone(), text_room * 0.55)
+                            .text_size(px(11.5))
+                            .text_color(t.muted),
                     )
                     .child(
                         div()
@@ -2479,6 +2547,14 @@ impl Main {
                             .text_color(t.faint)
                             .child(issue.kind.label()),
                     ),
+            );
+        }
+        if !any {
+            list = list.child(
+                div()
+                    .p(px(16.0))
+                    .text_color(t.faint)
+                    .child("No issues match the find box or filters."),
             );
         }
         list.into_any_element()
@@ -2704,12 +2780,20 @@ impl Main {
         );
         if self.engines_open {
             let mut menu = div()
+                .id("engine-menu")
+                .w(px(PANEL_W - 28.0))
+                .mt(px(4.0))
                 .flex()
                 .flex_col()
                 .p(px(4.0))
                 .rounded(px(10.0))
                 .bg(t.raised)
-                .shadow(t.float());
+                .shadow(t.float())
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.engines_open = false;
+                    cx.notify();
+                }));
             for (i, (name, host, _, icon)) in ENGINES.iter().enumerate() {
                 menu = menu.child(
                     div()
@@ -2725,6 +2809,12 @@ impl Main {
                         .hover(|e| e.bg(t.hover))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.engine = i;
+                            let name = ENGINES[i].0.to_string();
+                            cx.background_executor()
+                                .spawn(async move {
+                                    crate::settings::change(|s| s.engine = Some(name))
+                                })
+                                .detach();
                             this.engines_open = false;
                             cx.notify();
                         }))
@@ -2739,7 +2829,10 @@ impl Main {
                         .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
                 );
             }
-            p = p.child(menu);
+            // Floats over the panel instead of pushing it down.
+            p = p.child(div().h(px(0.0)).child(gpui::deferred(
+                gpui::anchored().snap_to_window().child(menu),
+            )));
         }
         p = p.child(
             div()
@@ -2765,9 +2858,19 @@ impl Main {
                 .child(label)
         };
         let mut actions = div().flex().gap(px(6.0)).child(
-            button("copy", "copy", "Copy ID")
-                .tooltip(tip(t, keys("Copy the hardware ID  Ctrl+Shift+C")))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
+            button(
+                "copy",
+                if self.id_copied { "check" } else { "copy" },
+                if self.id_copied { "Copied" } else { "Copy ID" },
+            )
+            .tooltip(tip(
+                t,
+                keys(&format!(
+                    "Copy the {}  Ctrl+Shift+C",
+                    Self::copy_target(d).map_or("ID", |c| c.0)
+                )),
+            ))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
         );
         // The system's own tool for this device. Plugged only opens it;
         // anything changed there is the user's doing in the OS's tool.
@@ -2839,6 +2942,15 @@ impl Main {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
+                    .id("live")
+                    .tooltip(tip(
+                        t,
+                        if self.live {
+                            "Live: the system tells Plugged when something is plugged in or out"
+                        } else {
+                            "Manual: this system didn't let Plugged watch for changes, so press Scan (F5) after plugging something in"
+                        },
+                    ))
                     .child(div().size(px(6.0)).rounded_full().bg(if self.live {
                         t.ok
                     } else {
@@ -2848,6 +2960,29 @@ impl Main {
             )
             .child(format!("{devices} devices"))
             .child(scan)
+            // What the system didn't report ("Memory modules need root"…).
+            .when_some(
+                snap.filter(|s| !s.notes.is_empty())
+                    .map(|s| s.notes.join("
+")),
+                |e, notes| {
+                    let n = notes.lines().count();
+                    e.child(
+                        div()
+                            .id("notes")
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .text_color(t.warn)
+                            .tooltip(tip(t, notes))
+                            .child(ico("info", 11.0, t.warn))
+                            .child(format!(
+                                "{n} thing{} not reported",
+                                if n == 1 { "" } else { "s" }
+                            )),
+                    )
+                },
+            )
             .child(div().flex_1())
             .child(format!("Plugged {}", env!("CARGO_PKG_VERSION")))
             .into_any_element()

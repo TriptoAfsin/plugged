@@ -41,6 +41,12 @@ pub struct Settings {
     /// A version the user said Skip to: its title bar pill stays hidden.
     #[serde(default)]
     pub skipped_update: Option<String>,
+    /// "dark" or "light"; none follows the system.
+    #[serde(default)]
+    pub theme: Option<String>,
+    /// The Search online engine, by name.
+    #[serde(default)]
+    pub engine: Option<String>,
 }
 
 impl Default for Settings {
@@ -53,6 +59,8 @@ impl Default for Settings {
             update_checked_at: 0,
             latest: None,
             skipped_update: None,
+            theme: None,
+            engine: None,
         }
     }
 }

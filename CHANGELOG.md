@@ -11,6 +11,12 @@ All notable changes to Plugged. Dates are UTC.
 - macOS: System Information opens from the detail panel. On Windows, **Properties** opens the selected device's own Properties from Device Manager instead of Device Manager's main window.
 
 ### Changed
+- Plugged remembers dark or light, and the search engine. Switching to whatever the system shows goes back to following the system.
+- Issue rows show what to try beside the title.
+- Copy ID says **Copied**, and its tooltip says what it copies (hardware ID, a memory module's part number, or the device ID).
+- The search engine menu floats over the panel and closes when you click elsewhere.
+- The Cards / Table / Board switch hides on the Issues and Log tabs, where it did nothing.
+- The status bar says what Live and Manual mean, and shows what the system didn't report (for example memory details that need root on Linux).
 - Shortcuts use ⌘ on macOS (⌘F, ⌘1–3, ⇧⌘G…), and tooltips show them that way.
 - Codes and IDs use Menlo on macOS and DejaVu Sans Mono on Linux (Consolas stays on Windows).
 - Closing the window quits Plugged on every system.
@@ -18,6 +24,8 @@ All notable changes to Plugged. Dates are UTC.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 
 ### Fixed
+- **Full speed** showed 0/0 · 100 % when no device reported a link speed.
+- The Issues tab was blank when the find box or filters hid every issue.
 - **Dropouts today** no longer resets when Plugged restarts: dropouts are saved with the event log (F05).
 
 ## [0.4.0] - 2026-11-30
