@@ -5,7 +5,7 @@
 //! update check (`update.rs`) and links the user clicks.
 
 use super::*;
-use crate::update::{self, Channel, Note};
+use crate::update::{self, Channel};
 
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");
 
@@ -99,7 +99,7 @@ impl Main {
         let button = |id: &'static str, label: String, primary: bool| {
             div()
                 .id(id)
-                .h(px(28.0))
+                .h(px(26.0))
                 .px(px(10.0))
                 .flex()
                 .items_center()
@@ -113,88 +113,91 @@ impl Main {
                 .when(primary, |e| e.hover(|e| e.opacity(0.9)))
                 .child(label)
         };
-        let mut col = div()
+        let col = div()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .p(px(12.0))
+            .p(px(10.0))
             .rounded(px(10.0))
             .bg(t.well)
             .text_size(px(12.0));
+        // The Store and Flatpak bring their own updates: no check here.
         if let Some(hint) = channel.hint() {
             return col
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Updates"))
-                .child(div().text_color(t.muted).child(hint))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(div().flex_1().min_w_0().text_color(t.muted).child(hint))
+                        .when(channel == Channel::Store, |e| {
+                            e.child(
+                                button("update-store", "Open Microsoft Store".into(), false)
+                                    .tooltip(tip(
+                                        t,
+                                        "Opens the Store's Downloads page, where its updates are",
+                                    ))
+                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                                        cx.open_url("ms-windows-store://downloadsandupdates")
+                                    })),
+                            )
+                        }),
+                )
                 .into_any_element();
         }
         let (status, color): (String, Hsla) = match &self.update {
-            UpdateState::Idle if self.update_auto => (
-                "Plugged checks for a new version once a day.".into(),
-                t.muted,
-            ),
+            UpdateState::Idle if self.update_auto => {
+                ("Checks for a new version once a day.".into(), t.muted)
+            }
             UpdateState::Idle => ("Automatic checks are off.".into(), t.muted),
             UpdateState::Checking => ("Checking…".into(), t.muted),
-            UpdateState::UpToDate => (
-                format!("Plugged {} is the latest version.", update::running()),
-                t.ok,
-            ),
-            UpdateState::Available(r) if r.published.is_empty() => {
-                (format!("Version {} is out.", r.version), t.accent)
-            }
-            UpdateState::Available(r) => (
-                format!("Version {} is out ({}).", r.version, r.published),
-                t.accent,
-            ),
+            UpdateState::UpToDate => ("This is the latest version.".into(), t.ok),
+            UpdateState::Available(r) => (format!("Version {} is out.", r.version), t.accent),
             UpdateState::Failed(e) => (e.clone(), t.warn),
         };
         let checking = self.update == UpdateState::Checking;
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(div().flex_1().min_w_0().text_color(color).child(status))
-                .child(
-                    button("update-check", "Check now".into(), false)
-                        .when(checking, |e| e.opacity(0.5))
-                        .tooltip(tip(
-                            t,
-                            "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",
-                        ))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.check_for_updates(true, cx)
-                        })),
-                ),
-        );
-        if let UpdateState::Available(r) = &self.update {
-            let lines = update::notes(&r.notes, 12);
-            if !lines.is_empty() {
-                let mut list = div()
-                    .id("update-notes")
-                    .max_h(px(150.0))
-                    .overflow_y_scroll()
+        let on = self.update_auto;
+        let check_row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().flex_1().min_w_0().text_color(color).child(status))
+            .child(
+                button("update-check", "Check now".into(), false)
+                    .when(checking, |e| e.opacity(0.5))
+                    .tooltip(tip(
+                        t,
+                        "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.check_for_updates(true, cx)
+                    })),
+            );
+        let auto_row = div()
+            .id("update-auto")
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .cursor_pointer()
+            .text_color(t.muted)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_update_auto(!on, cx)))
+            .child(
+                div()
+                    .size(px(14.0))
+                    .flex_none()
                     .flex()
-                    .flex_col()
-                    .gap(px(3.0))
-                    .text_color(t.muted);
-                for (i, n) in lines.into_iter().enumerate() {
-                    list = list.child(match n {
-                        Note::Heading(h) => div()
-                            .when(i > 0, |e| e.mt(px(4.0)))
-                            .text_color(t.text)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(h),
-                        Note::Bullet(b) => div()
-                            .flex()
-                            .gap(px(6.0))
-                            .child(div().flex_none().child("•"))
-                            .child(div().flex_1().min_w_0().child(b)),
-                        Note::Text(x) => div().child(x),
-                    });
-                }
-                col = col.child(list);
-            }
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(if on { t.accent } else { t.faint })
+                    .when(on, |e| e.bg(t.accent).child(ico("check", 10.0, t.bg))),
+            )
+            .child("Check for updates once a day");
+        let mut col = col.child(check_row);
+        if let UpdateState::Available(r) = &self.update {
             let url = r.url.clone();
+            let notes = format!("{REPO}/blob/main/CHANGELOG.md");
             let mut row = div().flex().gap(px(8.0));
             row = match channel.command() {
                 Some(cmd) => row.child(
@@ -220,45 +223,24 @@ impl Main {
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
                 ),
             };
+            row = row.child(
+                button("update-notes", "What's new".into(), false)
+                    .tooltip(tip(t, "Opens the changelog on GitHub"))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&notes))),
+            );
             if self.update_pill().is_some() {
                 row = row.child(
-                    button("update-skip", "Skip this version".into(), false)
+                    button("update-skip", "Skip".into(), false)
                         .tooltip(tip(
                             t,
-                            "Hides the title bar's Update button until a newer version comes out",
+                            "Skip this version: hides the title bar's Update button until a newer one",
                         ))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.skip_update(cx))),
                 );
             }
             col = col.child(row);
         }
-        let on = self.update_auto;
-        col.child(
-            div()
-                .id("update-auto")
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .cursor_pointer()
-                .text_color(t.muted)
-                .on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.set_update_auto(!on, cx)),
-                )
-                .child(
-                    div()
-                        .size(px(14.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.0))
-                        .border_1()
-                        .border_color(if on { t.accent } else { t.faint })
-                        .when(on, |e| e.bg(t.accent).child(ico("check", 10.0, t.bg))),
-                )
-                .child("Check for updates once a day"),
-        )
-        .into_any_element()
+        col.child(auto_row).into_any_element()
     }
     pub(super) fn about(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let updates = self.updates(t, cx);
@@ -300,13 +282,13 @@ impl Main {
         let card = div()
             .id("about-card")
             .w(px(400.0))
-            .p(px(20.0))
+            .p(px(18.0))
             .rounded(px(14.0))
             .bg(t.panel)
             .shadow(t.float())
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(px(12.0))
             // Clicks inside the card don't close it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -348,7 +330,7 @@ impl Main {
                                     .font_family(MONO)
                                     .text_size(px(11.5))
                                     .text_color(t.faint)
-                                    .child(format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                                    .child(format!("Version {}", update::running())),
                             ),
                     )
                     .child(
@@ -376,7 +358,7 @@ impl Main {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(4.0))
                     .text_size(px(12.0))
                     .child(fact("Source", repo_short, true))
                     .child(fact(
@@ -392,12 +374,13 @@ impl Main {
                     )),
             )
             .child(updates)
+            // One primary button: Download when an update is offered.
             .child(link(
                 "about-repo",
                 "external",
                 "GitHub repository",
                 "",
-                true,
+                !matches!(self.update, UpdateState::Available(_)),
             ))
             .child(
                 div()

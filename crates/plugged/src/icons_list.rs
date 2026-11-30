@@ -250,4 +250,20 @@ pub const ICONS: &[(&str, &[u8])] = &[
         "brand/glyph.svg",
         include_bytes!("../../../assets/brand/plugged-glyph.svg"),
     ),
+    (
+        "search/google.png",
+        include_bytes!("../../../assets/search/google.png"),
+    ),
+    (
+        "search/duckduckgo.png",
+        include_bytes!("../../../assets/search/duckduckgo.png"),
+    ),
+    (
+        "search/bing.png",
+        include_bytes!("../../../assets/search/bing.png"),
+    ),
+    (
+        "search/devicehunt.png",
+        include_bytes!("../../../assets/search/devicehunt.png"),
+    ),
 ];

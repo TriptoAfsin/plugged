@@ -178,16 +178,39 @@ mod board_view;
 #[path = "about_view.rs"]
 mod about_view;
 
-const ENGINES: [(&str, &str, &str); 4] = [
-    ("Google", "google.com", "https://www.google.com/search?q="),
-    ("DuckDuckGo", "duckduckgo.com", "https://duckduckgo.com/?q="),
-    ("Bing", "bing.com", "https://www.bing.com/search?q="),
+/// Search online: name, site, query URL and the site's own icon
+/// (assets/search).
+const ENGINES: [(&str, &str, &str, &str); 4] = [
+    (
+        "Google",
+        "google.com",
+        "https://www.google.com/search?q=",
+        "search/google.png",
+    ),
+    (
+        "DuckDuckGo",
+        "duckduckgo.com",
+        "https://duckduckgo.com/?q=",
+        "search/duckduckgo.png",
+    ),
+    (
+        "Bing",
+        "bing.com",
+        "https://www.bing.com/search?q=",
+        "search/bing.png",
+    ),
     (
         "Hardware ID",
         "devicehunt.com",
         "https://devicehunt.com/search/type/usb/vendor/any/device/any?q=",
+        "search/devicehunt.png",
     ),
 ];
+
+/// A search engine's icon, in its own colours.
+fn engine_icon(path: &'static str, size: f32) -> impl IntoElement {
+    gpui::img(path).size(px(size)).flex_none()
+}
 
 pub struct Main {
     snap: Option<Snapshot>,
@@ -978,13 +1001,24 @@ impl Main {
                     )
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Plugged")),
             );
+        // The tabs take what's left and clip, so the buttons and window
+        // controls on the right always stay on screen.
+        let mut row = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .overflow_hidden();
         for tab in tabs {
             let on = tab == self.tab;
             let n = count(tab);
-            bar = bar.child(
+            row = row.child(
                 div()
                     .id(SharedString::from(format!("tab-{}", tab.label())))
                     .occlude()
+                    .flex_none()
                     .h(px(26.0))
                     .px(px(9.0))
                     .flex()
@@ -1014,7 +1048,9 @@ impl Main {
             );
         }
         // Empty bar between the tabs and the buttons (part of the drag area).
-        bar = bar.child(div().flex_1().min_w(px(56.0)).h_full());
+        bar = bar
+            .child(row.child(div().flex_1().min_w(px(24.0)).h_full()))
+            .child(div().w(px(16.0)).flex_none().h_full());
 
         let seg = |id: &'static str,
                    glyph: &'static str,
@@ -2416,7 +2452,7 @@ impl Main {
                         .hover(|e| e.bg(t.hover))
                         .tooltip(tip(t, "Search online  Ctrl+Shift+G"))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
-                        .child(ico("globe", 14.0, t.accent))
+                        .child(engine_icon(engine.3, 15.0))
                         .child(line_w(
                             format!("Search online · {}", engine.0),
                             PANEL_W - 28.0 - 30.0 - 44.0,
@@ -2452,7 +2488,7 @@ impl Main {
                 .rounded(px(10.0))
                 .bg(t.raised)
                 .shadow(t.float());
-            for (i, (name, host, _)) in ENGINES.iter().enumerate() {
+            for (i, (name, host, _, icon)) in ENGINES.iter().enumerate() {
                 menu = menu.child(
                     div()
                         .id(("engine", i))
@@ -2470,7 +2506,14 @@ impl Main {
                             this.engines_open = false;
                             cx.notify();
                         }))
-                        .child(*name)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(engine_icon(icon, 14.0))
+                                .child(*name),
+                        )
                         .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
                 );
             }

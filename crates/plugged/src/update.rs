@@ -450,67 +450,6 @@ fn curl() -> std::path::PathBuf {
     "curl".into()
 }
 
-/// A line of release notes, for the About card.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Note {
-    Heading(String),
-    Bullet(String),
-    Text(String),
-}
-
-/// The notes as headings, bullets and paragraphs with inline Markdown
-/// (links, bold, code) reduced to text. Code blocks and tables are left out.
-/// At most `max` lines.
-pub fn notes(md: &str, max: usize) -> Vec<Note> {
-    let mut out = Vec::new();
-    let mut in_code = false;
-    for line in md.lines() {
-        let t = line.trim();
-        if t.starts_with("```") {
-            in_code = !in_code;
-            continue;
-        }
-        if in_code || t.is_empty() || t.starts_with('|') || t.starts_with("<!--") {
-            continue;
-        }
-        out.push(if let Some(h) = t.strip_prefix('#') {
-            Note::Heading(plain(h.trim_start_matches('#').trim()))
-        } else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-            Note::Bullet(plain(b))
-        } else {
-            Note::Text(plain(t.strip_prefix("> ").unwrap_or(t)))
-        });
-        if out.len() >= max {
-            break;
-        }
-    }
-    out
-}
-
-/// Inline Markdown to plain text: `[text](url)` → text, no `**`, `__`, `` ` ``.
-fn plain(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(open) = rest.find('[') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        match after.find("](") {
-            Some(close) if after[close + 2..].contains(')') => {
-                out.push_str(&after[..close]);
-                let tail = &after[close + 2..];
-                let end = tail.find(')').map_or(tail.len(), |e| e + 1);
-                rest = &tail[end..];
-            }
-            _ => {
-                out.push('[');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out.replace("**", "").replace("__", "").replace('`', "")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,22 +599,5 @@ mod tests {
             r.notes.len()
         );
         assert!(page.is_some());
-    }
-
-    #[test]
-    fn notes_become_plain_lines() {
-        let n = notes(
-            "### Added\n\n- **Fast** [find](https://x.y) in `PDF`\n```\ncode\n```\n| a |\nThanks",
-            10,
-        );
-        assert_eq!(
-            n,
-            vec![
-                Note::Heading("Added".into()),
-                Note::Bullet("Fast find in PDF".into()),
-                Note::Text("Thanks".into()),
-            ]
-        );
-        assert_eq!(notes("- a\n- b\n- c", 2).len(), 2);
     }
 }
