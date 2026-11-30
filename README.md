@@ -124,6 +124,28 @@ Both put the `plugged` command on your PATH and pick up new releases within the 
 
 Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free-port listing. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
+**One-line install.** These fetch the right download for your system from GitHub releases, check it against the release's SHA-256 checksums and install it for your account:
+
+```bash
+# Linux and macOS: the app, and the plugged command in ~/.local/bin
+curl -fsSL https://plugged.t21.dev/install.sh | sh
+# Options: a version, a place, build from source, the command only, or remove
+curl -fsSL https://plugged.t21.dev/install.sh | sh -s -- --version 0.5.0 --prefix ~/.local
+curl -fsSL https://plugged.t21.dev/install.sh | sh -s -- --from-source
+curl -fsSL https://plugged.t21.dev/install.sh | sh -s -- --cli
+curl -fsSL https://plugged.t21.dev/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+# Windows: the portable build, for your account, no administrator prompt
+irm https://plugged.t21.dev/install.ps1 | iex
+# With options
+& ([scriptblock]::Create((irm https://plugged.t21.dev/install.ps1))) -Version 0.5.0
+& ([scriptblock]::Create((irm https://plugged.t21.dev/install.ps1))) -Uninstall
+```
+
+The scripts are [tools/install.sh](tools/install.sh) and [tools/install.ps1](tools/install.ps1); read them first if you like.
+
 **Unsigned builds.** The downloads aren't code-signed yet. Every release lists the SHA-256 checksum of each file.
 
 On Windows, SmartScreen may say "Windows protected your PC": choose More info, then Run anyway.
@@ -143,9 +165,66 @@ On macOS, the first launch may say Plugged "is damaged and can't be opened" or "
 
 **AppImage.** `chmod +x Plugged_*.AppImage` and run it. The `.tar.gz` installs for your user with `./install.sh` (and `./install.sh --remove` takes it away).
 
+## Build from source
+
+For tinkerers, homelabs, other Linux distributions and CPUs the downloads don't cover (RISC-V, 32-bit ARM, PowerPC), or older systems. Plugged is plain Rust: one `cargo build`.
+
+### The short way
+
+```bash
+git clone https://github.com/TriptoAfsin/plugged
+cd plugged
+tools/install_from_source.sh          # the app and the plugged command, into ~/.local
+tools/install_from_source.sh --cli    # only the plugged command
+tools/install_from_source.sh --remove # take it away
+PREFIX=/usr/local sudo -E tools/install_from_source.sh   # for everyone
+```
+
+The script checks for the libraries below, builds a release, and installs the command, the menu entry, the icons and the AppStream file. It needs root only if `PREFIX` does. The one-line installer does the same with `--from-source` or `--cli`.
+
+### What you need
+
+1. **Rust** (stable, 1.95 or newer) from [rustup.rs](https://rustup.rs). `rust-toolchain.toml` picks the right version for you.
+2. **A C compiler and `pkg-config`** (some dependencies have C parts).
+3. **Linux only, for the window:** the development files for keyboard handling, X11/Wayland, fonts and sound, and a **Vulkan** driver to run it (Mesa's `radv` or `anv`, `lavapipe` for software rendering, or NVIDIA's own driver). The command alone (`--cli`) needs none of these, and no GPU.
+
+| System | Packages |
+|---|---|
+| Debian, Ubuntu, Mint, Pop!_OS | `sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libfontconfig1-dev libfreetype-dev libasound2-dev libzstd-dev mesa-vulkan-drivers` |
+| Fedora, RHEL, Rocky, Alma | `sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel libxkbcommon-x11-devel wayland-devel vulkan-loader-devel libxcb-devel fontconfig-devel freetype-devel alsa-lib-devel libzstd-devel mesa-vulkan-drivers` |
+| Arch, Manjaro, EndeavourOS | `sudo pacman -S --needed base-devel pkgconf libxkbcommon libxkbcommon-x11 wayland vulkan-icd-loader libxcb fontconfig freetype2 alsa-lib zstd` (and your GPU's `vulkan-*` driver) |
+| openSUSE | `sudo zypper install gcc pkg-config libxkbcommon-devel libxkbcommon-x11-devel wayland-devel vulkan-devel libxcb-devel fontconfig-devel freetype2-devel alsa-devel libzstd-devel` |
+| Alpine, or any box without a desktop | `apk add build-base` (or your system's compiler), then `tools/install_from_source.sh --cli` |
+| macOS 13+ | `xcode-select --install` |
+| Windows 10/11 | [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" |
+
+### By hand
+
+```bash
+cargo build --release --locked -p plugged       # the app (on macOS and Linux also the command)
+cargo build --release --locked -p plugged-cli   # the command alone: no GUI, no GPU
+./target/release/plugged                        # open the window
+./target/release/plugged-cli summary            # or: list, ports, issues, report --json
+```
+
+On Windows the app is `target\release\plugged.exe` and the console command `target\release\plugged-cli.exe`. `python tools/package.py <version>` makes the same installers, zips, disk images and Linux packages as the releases, on the system it runs on.
+
+### On a headless box or a server
+
+The command reads the same data as the app and suits scripts, cron and monitoring:
+
+```bash
+plugged summary                 # devices, links at full speed, issues
+plugged issues                  # exit code 1 when there are any
+plugged report --json > "$(hostname).json"
+sudo plugged list               # Linux: memory module details need root
+```
+
+If something doesn't build or run on your system, [open an issue](https://github.com/TriptoAfsin/plugged/issues/new) with the distribution, its version, `uname -m` and the error.
+
 ## Privacy
 
-No telemetry, no accounts, nothing uploaded. Plugged only goes online when you click Search online or a link in the About card, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
+No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in About; it sends nothing about you or your devices) and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 
