@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
 ### Added
 - **Tray icon** (F06), Windows and macOS: Plugged's icon in the notification area or menu bar, with a red dot while there are problems. Clicking it opens a popover with the issues, recently connected devices and counts per connection; a click on any of them opens the window there. Linux follows later (it needs a StatusNotifier host).
 - **Command palette** (Ctrl+K, ⌘K; F52): every device, action and setting from the keyboard. Type part of a name and Enter: select a device, eject a drive, switch view or tab, export a report, open a settings section. Words match the start of words.
