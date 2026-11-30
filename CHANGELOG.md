@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### Added
 - Displays show their refresh rate, and the highest rate they offer at the current resolution. One set below its best (a 144 Hz monitor left at 60 Hz, which Windows often does) is flagged, with where to change it. Windows and macOS read it directly; Linux reads it from `xrandr` when X or XWayland is running. Variable-rate displays (ProMotion) have no fixed rate to compare.
 - Speed notes: things that look slow but are normal, or that Plugged can't judge, show as an info icon by the speed, in the row's tooltip and in the details panel. They aren't issues, so they never light the tray or send a notification.

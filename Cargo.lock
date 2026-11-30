@@ -3866,7 +3866,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugged"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-cli"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "plugged-core",
  "plugged-probe",
@@ -3896,7 +3896,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-core"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3904,7 +3904,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-probe"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "core-foundation 0.10.0",
  "core-foundation-sys",
