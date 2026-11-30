@@ -20,6 +20,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # Already in the tree through gpui: decodes the tray icon's PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Draws icons into the tray menu's images; the same resvg GPUI uses.
+resvg = { version = "0.45", default-features = false }
 
 # The tray icon and its popover (F06): Windows and macOS. Linux needs a
 # StatusNotifier host and GTK, which the app doesn't otherwise use.

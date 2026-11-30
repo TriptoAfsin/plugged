@@ -63,6 +63,28 @@ pub fn leftovers() -> plugged_core::Leftovers {
     }
 }
 
+/// Whether process `pid` is still running: the tray lists live MCP
+/// sessions. A read-only query (windows/process.rs; kill(pid, 0) elsewhere).
+pub fn process_alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        windows::process::alive(pid)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::process_alive(pid)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::process_alive(pid)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// This computer's name ("DESKTOP-7K2", "nas-01"), for Fleet reports.
 pub fn host_name() -> String {
     #[cfg(windows)]

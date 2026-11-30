@@ -81,9 +81,11 @@ impl ksni::Tray for PluggedTray {
             .into_iter()
             .map(|line| match line {
                 Line::Separator => ksni::MenuItem::Separator,
-                Line::Item(label, cmd) => ksni::menu::StandardItem {
-                    label,
+                Line::Item { text, cmd, mark } => ksni::menu::StandardItem {
+                    label: text,
                     enabled: cmd.is_some(),
+                    // StatusNotifier menus take icons as PNG bytes.
+                    icon_data: mark.map(mark_png).unwrap_or_default(),
                     activate: Box::new(move |this: &mut Self| {
                         if let Some(c) = cmd.clone() {
                             let _ = this.cmds.try_send(c);
@@ -95,6 +97,15 @@ impl ksni::Tray for PluggedTray {
             })
             .collect()
     }
+}
+
+/// A menu line's mark as a 16 px PNG.
+fn mark_png(m: crate::view::Mark) -> Vec<u8> {
+    let mut out = Vec::new();
+    let px = crate::view::tray_mark_image(m, 16).unwrap_or_default();
+    let _ = image::RgbaImage::from_raw(16, 16, px)
+        .map(|img| img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png));
+    out
 }
 
 /// Make the tray icon and route its clicks and menu to the main window.
@@ -116,6 +127,9 @@ pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &
     })
     .detach();
 }
+
+/// The desktop's panel opens the menu itself on Linux.
+pub fn show_menu() {}
 
 /// Show what's current: the red dot (issues exist) and the menu's contents.
 pub fn update(dot: bool, summary: TraySummary) {

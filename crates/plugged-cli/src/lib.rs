@@ -29,7 +29,7 @@ fn cut(s: &str, n: usize) -> String {
 /// The overview, as `plugged help` prints it.
 pub const HELP: &str = help::OVERVIEW;
 
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
     "summary",
     "list",
     "device",
@@ -38,6 +38,7 @@ const COMMANDS: [&str; 11] = [
     "leftovers",
     "report",
     "agents",
+    "skill",
     "mcp",
     "help",
     "version",
@@ -131,6 +132,10 @@ pub fn run(args: Vec<String>) -> u8 {
     match cmd {
         Some("agents") => {
             print!("{}", help::AGENTS);
+            return 0;
+        }
+        Some("skill") => {
+            print!("{}", help::SKILL);
             return 0;
         }
         Some("mcp") => return mcp::serve(),

@@ -241,7 +241,7 @@ Every command takes `--json`, with stable fields (`plugged help json`).
 claude mcp add plugged -- plugged mcp
 ```
 
-or in a client's config: `{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }`. Agents that use a shell can read `plugged agents` (also [docs/agents.md](docs/agents.md)) to learn the command. OS device IDs, which can hold serial numbers, stay out of agent output unless asked for with `--ids`.
+or in a client's config: `{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }`. Agents that use a shell can read `plugged agents` (also [docs/agents.md](docs/agents.md)) to learn the command, or load it as a skill: `plugged skill > ~/.claude/skills/plugged/SKILL.md` (also [docs/skill/SKILL.md](docs/skill/SKILL.md)). OS device IDs, which can hold serial numbers, stay out of agent output unless asked for with `--ids`.
 
 ### Many computers in one view (Fleet)
 

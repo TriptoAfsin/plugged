@@ -23,14 +23,14 @@ pub(super) enum Section {
 /// The sheet and rail, in pixels: the rail's items are placed exactly so
 /// its highlight can slide between them.
 const CARD_W: f32 = 640.0;
-const CARD_H: f32 = 460.0;
+const CARD_H: f32 = 520.0;
 const RAIL_W: f32 = 176.0;
 const PAD: f32 = 10.0;
 const HEAD: f32 = 28.0;
 const ITEM_H: f32 = 32.0;
 const STEP: f32 = 34.0;
 /// How long the sheet takes to fade out before it's gone.
-const CLOSE_MS: u64 = 120;
+const CLOSE_MS: u64 = 160;
 
 impl Section {
     const TOP: [Section; 6] = [
@@ -68,7 +68,7 @@ impl Section {
             Section::Notifications => "warn",
             Section::Data => "history",
             Section::Fleet => "globe",
-            Section::Agents => "chat",
+            Section::Agents => "robot",
             Section::Updates => "refresh",
             Section::About => "info",
         }
@@ -83,6 +83,19 @@ impl Section {
             CARD_H - PAD - (Section::BOTTOM.len() - i) as f32 * STEP + (STEP - ITEM_H)
         }
     }
+}
+
+/// The agent skill for the `plugged` command (docs/skill/SKILL.md).
+const SKILL: &str = include_str!("../../../docs/skill/SKILL.md");
+
+/// Save the skill where Claude Code reads skills:
+/// ~/.claude/skills/plugged/SKILL.md. Only when the user clicks.
+fn add_skill_to_claude_code() -> std::io::Result<()> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .ok_or_else(|| std::io::Error::other("no home folder"))?;
+    let dir = std::path::PathBuf::from(home).join(".claude/skills/plugged");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("SKILL.md"), SKILL)
 }
 
 impl Main {
@@ -151,8 +164,34 @@ impl Main {
         cx.notify();
     }
 
-    fn set_mcp(&mut self, on: bool, cx: &mut Context<Self>) {
+    /// The apps with a live MCP session, read at most once a second.
+    fn mcp_clients(&self) -> Vec<String> {
+        let mut cache = self.mcp_live.borrow_mut();
+        if let Some((at, list)) = cache.as_ref()
+            && at.elapsed() < Duration::from_secs(1)
+        {
+            return list.clone();
+        }
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        let list: Vec<String> = super::tray_view::live_mcp_sessions()
+            .iter()
+            .map(super::tray_view::client_name)
+            .collect();
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        let list: Vec<String> = Vec::new();
+        *cache = Some((std::time::Instant::now(), list.clone()));
+        list
+    }
+
+    pub(super) fn set_mcp(&mut self, on: bool, cx: &mut Context<Self>) {
+        // What's connected changes with it: read it again next time.
+        self.mcp_live.borrow_mut().take();
         self.mcp = on;
+        // Off ends what's running now, not at its next request.
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if !on {
+            super::tray_view::end_mcp_sessions();
+        }
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.mcp = on) })
             .detach();
@@ -367,7 +406,8 @@ impl Main {
                 },
                 move |e, d| {
                     if closing {
-                        e.opacity(1.0 - d)
+                        // Fades and sinks 6 px: the way it came in, reversed.
+                        e.opacity(1.0 - d).mt(px(6.0 * d))
                     } else {
                         e.opacity(d).mt(px(8.0 * (1.0 - d)))
                     }
@@ -572,20 +612,109 @@ impl Main {
                                 })),
                         )
                 };
-                col.child(check("set-mcp", "Let AI apps read Plugged (MCP)", self.mcp, |m, on, cx| {
-                    m.set_mcp(on, cx)
-                }))
-                .child(help("Apps like Claude Desktop, Claude Code and Cursor can ask what's connected, what's slow and why, through the plugged mcp command. Read-only: they can't change anything, and Plugged sends nothing over the network. Device IDs, which can hold serial numbers, stay out unless the app asks for them."))
-                .child(div().pt(px(8.0)).text_color(t.muted).child("Set up in Claude Code:"))
+                let heading = |text: &'static str| {
+                    div().pt(px(14.0)).pb(px(2.0)).font_weight(FontWeight::SEMIBOLD).child(text)
+                };
+                let live = self.mcp_clients();
+                // Running counts as on, as in the tray menu.
+                let on = self.mcp || !live.is_empty();
+                let (dot, state) = match (on, live.is_empty()) {
+                    (false, _) => (t.faint, "MCP server is off".to_string()),
+                    (true, true) => (t.accent, "MCP server is on, waiting for an AI app".to_string()),
+                    (true, false) => (t.ok, format!("MCP server is running, used by {}", live.join(", "))),
+                };
+                // The switch: a 36 × 20 track, the knob slides to the "on" end.
+                let knob_from = if on { 2.0 } else { 18.0 };
+                let knob_to = if on { 18.0 } else { 2.0 };
+                let switch = div()
+                    .id("mcp-switch")
+                    .relative()
+                    .flex_none()
+                    .w(px(36.0))
+                    .h(px(20.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(if on { t.accent } else { t.line })
+                    .tooltip(tip(t, if on { "Turn off the MCP server" } else { "Turn on the MCP server" }))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mcp(!on, cx)))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(2.0))
+                            .left(px(knob_to))
+                            .size(px(16.0))
+                            .rounded_full()
+                            .bg(if on { t.bg } else { t.muted })
+                            .shadow(t.elev())
+                            .with_animation(
+                                motion_id("mcp-knob", if on { "on" } else { "off" }),
+                                settle(160),
+                                move |e, d| e.left(px(knob_from + (knob_to - knob_from) * d)),
+                            ),
+                    );
+                let restart = (!live.is_empty()).then(|| {
+                    div().flex().pt(px(8.0)).child(
+                        button("mcp-restart", "Restart MCP server").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                            super::tray_view::end_mcp_sessions();
+                            this.mcp_live.borrow_mut().take();
+                            cx.notify();
+                        })),
+                    )
+                });
+                let skill_added = self.copied_cmd.as_deref() == Some("skill-add");
+                col.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.0))
+                        .px(px(12.0))
+                        .py(px(10.0))
+                        .rounded(px(10.0))
+                        .bg(t.well)
+                        .child(div().size(px(9.0)).flex_none().rounded_full().bg(dot))
+                        .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(state))
+                        .child(switch),
+                )
+                .children(restart)
+                .child(div().pt(px(8.0)).child(help(
+                    "Lets AI apps (Claude Desktop, Claude Code, Cursor, VS Code…) ask Plugged what's connected, what's slow and why. Read-only: they can't change anything, and Plugged sends nothing over the network. Device IDs, which can hold serial numbers, stay out unless the app asks for them. Turning it off ends any session at once.",
+                )))
+                .child(heading("Connect an AI app"))
+                .child(help("Switch the server on, then add it to the app once."))
+                .child(div().pt(px(2.0)).text_color(t.muted).child("Claude Code, in a terminal:"))
                 .child(setup("mcp-claude", "claude mcp add plugged -- plugged mcp"))
-                .child(div().pt(px(6.0)).text_color(t.muted).child("Or in an app's MCP settings:"))
+                .child(div().pt(px(6.0)).text_color(t.muted).child("Other apps, in their MCP settings:"))
                 .child(setup(
                     "mcp-json",
                     r#"{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }"#,
                 ))
-                .child(div().pt(px(8.0)).child(help(
-                    "Agents that use a terminal can run plugged agents for a guide to the command; it works whether this is on or off.",
-                )))
+                .child(heading("Or use the command (agent skill)"))
+                .child(help(
+                    "Agents that run terminal commands can use the plugged command instead, on or off. Its skill file tells them how: Claude Code reads it from ~/.claude/skills/plugged/SKILL.md; other agents, wherever they keep skills or instructions.",
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .pt(px(4.0))
+                        .child(
+                            button("skill-copy", if self.copied_cmd.as_deref() == Some("skill-copy") { "Copied" } else { "Copy SKILL.md" })
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.copy_command("skill-copy".into(), SKILL.into(), cx)
+                                })),
+                        )
+                        .child(
+                            button("skill-add", if skill_added { "Added to Claude Code" } else { "Add to Claude Code" })
+                                .tooltip(tip(t, "Saves the skill as ~/.claude/skills/plugged/SKILL.md"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    if add_skill_to_claude_code().is_ok() {
+                                        // Shows "Added" for 2 s, like Copy.
+                                        this.copy_command("skill-add".into(), SKILL.into(), cx);
+                                    }
+                                })),
+                        ),
+                )
             }
             Section::About => col.child(self.about_section(t, cx)),
         }

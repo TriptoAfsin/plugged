@@ -103,7 +103,7 @@ p = subprocess.run([BIN, "list", "--bogus"], capture_output=True, text=True)
 check(p.returncode == 2, "an unknown option exits 2")
 
 # Help: every command has a page, by both spellings.
-for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "agents", "mcp", "filter", "json", "privacy"]:
+for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "agents", "skill", "mcp", "filter", "json", "privacy"]:
     check(len(run("help", c)) > 80, f"plugged help {c} has a page")
 check(run("list", "--help") == run("help", "list"), "plugged list --help is the list page")
 
@@ -114,8 +114,12 @@ msgs = [
     {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "summary", "arguments": {}}},
 ]
+# A fresh settings folder, so this machine's own Settings › AI agents doesn't count.
+fresh = tempfile.mkdtemp()
+off_env = {k: v for k, v in os.environ.items() if k != "PLUGGED_MCP"}
+off_env.update({"APPDATA": fresh, "HOME": fresh, "XDG_CONFIG_HOME": fresh})
 off = subprocess.run([BIN, "mcp"], input=json.dumps(msgs[0]) + "\n", capture_output=True, text=True,
-                     encoding="utf-8", timeout=120, env={k: v for k, v in os.environ.items() if k != "PLUGGED_MCP"})
+                     encoding="utf-8", timeout=120, env=off_env)
 check(off.returncode == 1 and "off" in off.stdout, "mcp is off until Settings turns it on")
 p = subprocess.run([BIN, "mcp"], input="\n".join(json.dumps(m) for m in msgs) + "\n",
                    capture_output=True, text=True, encoding="utf-8", timeout=120,

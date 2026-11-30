@@ -9,7 +9,7 @@
 use crate::view::{Line, TrayCmd, TraySummary};
 use gpui::{AnyWindowHandle, App, Entity};
 use std::cell::RefCell;
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{IconMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 thread_local! {
@@ -46,6 +46,10 @@ fn icon(dot: bool) -> Option<Icon> {
     Icon::from_rgba(rgba, w, h).ok()
 }
 
+/// A menu line's mark image, in pixels (the system scales it to its icon
+/// size).
+const DOT_PX: u32 = 32;
+
 /// The native menu for `s`, and each item's command.
 fn menu(s: &TraySummary) -> (Menu, Vec<(MenuId, TrayCmd)>) {
     let menu = Menu::new();
@@ -55,18 +59,31 @@ fn menu(s: &TraySummary) -> (Menu, Vec<(MenuId, TrayCmd)>) {
             Line::Separator => {
                 let _ = menu.append(&PredefinedMenuItem::separator());
             }
-            Line::Item(label, cmd) => {
+            Line::Item { text, cmd, mark } => {
                 // `&` marks a mnemonic in a menu label: double it.
-                let item = MenuItem::with_id(
+                let (id, text, enabled) = (
                     format!("plugged-{i}"),
-                    label.replace('&', "&&"),
+                    text.replace('&', "&&"),
                     cmd.is_some(),
-                    None,
                 );
+                let icon = mark
+                    .and_then(|m| crate::view::tray_mark_image(m, DOT_PX))
+                    .and_then(|px| tray_icon::menu::Icon::from_rgba(px, DOT_PX, DOT_PX).ok());
+                let menu_id = match icon {
+                    Some(icon) => {
+                        let item = IconMenuItem::with_id(id, text, enabled, Some(icon), None);
+                        let _ = menu.append(&item);
+                        item.id().clone()
+                    }
+                    None => {
+                        let item = MenuItem::with_id(id, text, enabled, None);
+                        let _ = menu.append(&item);
+                        item.id().clone()
+                    }
+                };
                 if let Some(c) = cmd {
-                    commands.push((item.id().clone(), c));
+                    commands.push((menu_id, c));
                 }
-                let _ = menu.append(&item);
             }
         }
     }
@@ -82,8 +99,10 @@ pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &
         .with_icon(i)
         .with_tooltip("Plugged")
         .with_menu(Box::new(m))
-        // Windows: left click opens the window, right click the menu.
-        .with_menu_on_left_click(cfg!(target_os = "macos"))
+        // Plugged opens the menu itself, after refreshing it (MCP sessions
+        // change without telling it). Windows: left click opens the window.
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(false)
         .build()
     else {
         return;
@@ -98,12 +117,17 @@ pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &
     let clicks = tx.clone();
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         if let TrayIconEvent::Click {
-            button: tray_icon::MouseButton::Left,
+            button,
             button_state: tray_icon::MouseButtonState::Up,
             ..
         } = e
         {
-            let _ = clicks.try_send(TrayCmd::Open);
+            let cmd = match button {
+                tray_icon::MouseButton::Left if !cfg!(target_os = "macos") => TrayCmd::Open,
+                tray_icon::MouseButton::Left | tray_icon::MouseButton::Right => TrayCmd::ShowMenu,
+                _ => return,
+            };
+            let _ = clicks.try_send(cmd);
         }
     }));
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
@@ -122,6 +146,15 @@ pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &
         }
     })
     .detach();
+}
+
+/// Open the menu at the pointer (after `update`).
+pub fn show_menu() {
+    TRAY.with(|t| {
+        if let Some(tray) = t.borrow().as_ref() {
+            tray.show_menu();
+        }
+    });
 }
 
 /// Show what's current: the red dot (issues exist) and the menu's contents.

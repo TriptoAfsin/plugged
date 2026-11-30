@@ -1146,6 +1146,19 @@ pub fn watch(callback: Callback) -> Option<Watch> {
     Some(Watch)
 }
 
+/// Whether process `pid` is running (the tray's MCP sessions). `kill` with
+/// signal 0 only checks that the process exists: nothing is sent to it.
+#[allow(unsafe_code)]
+pub fn process_alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 performs only the existence and permission checks.
+    let r = unsafe { libc::kill(pid, 0) };
+    // EPERM: it exists but belongs to someone else.
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -3877,6 +3877,7 @@ dependencies = [
  "plugged-cli",
  "plugged-core",
  "plugged-probe",
+ "resvg",
  "serde",
  "serde_json",
  "smol",

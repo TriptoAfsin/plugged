@@ -17,6 +17,8 @@ EXTRA = {
     "external": "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
     "chevron-down": "M6 9l6 6 6-6",
     # Settings › AI agents.
+    "robot": "M5 9h14v10H5z M12 9V6 M11 4.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M9 13v1.5 M15 13v1.5 M9.5 17h5 M3 13v3 M21 13v3",
+    "power": "M12 3v8 M6.4 6.6a8 8 0 1 0 11.2 0",
     "chat": "M4 5h16v11H10l-5 4v-4H4z M8 10h8 M8 13h5",
     # The find row's overflow menu (views that don't fit).
     "dots": "M4.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M16.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0",

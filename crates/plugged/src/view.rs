@@ -244,7 +244,10 @@ mod tree_view;
 #[path = "tray_view.rs"]
 mod tray_view;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub use tray_view::{Line, TrayCmd, TraySummary, run as tray_run};
+pub use tray_view::{Line, TrayCmd, TraySummary, mark_image as tray_mark_image, run as tray_run};
+// The Linux tray names the mark type; Windows and macOS only draw it.
+#[cfg(target_os = "linux")]
+pub use tray_view::Mark;
 
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
@@ -306,6 +309,9 @@ pub struct Main {
     pub(crate) accent: crate::theme::Accent,
     /// Settings › AI agents: `plugged mcp` may serve AI apps.
     mcp: bool,
+    /// Settings › AI agents' list of connected apps, read at most once a
+    /// second (the sheet redraws every frame while it animates).
+    mcp_live: std::cell::RefCell<Option<(std::time::Instant, Vec<String>)>>,
     engine: usize,
     engines_open: bool,
     /// The filter dropdown is open.
@@ -566,6 +572,7 @@ impl Main {
             },
             selected: None,
             mcp: saved.mcp,
+            mcp_live: Default::default(),
             accent: crate::theme::Accent::from_key(
                 &std::env::var("PLUGGED_ACCENT")
                     .ok()
@@ -757,12 +764,7 @@ impl Main {
         self.snap_gen += 1;
         // The tray icon: its dot (problems or warnings exist) and its menu.
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        crate::tray::update(
-            self.issues
-                .iter()
-                .any(|i| i.severity != plugged_core::Severity::Info),
-            self.tray_summary(),
-        );
+        self.refresh_tray();
         // Fleet: this computer's report in the shared folder, when that's on.
         self.share_fleet_report(cx);
         self.scanning = false;
@@ -1060,6 +1062,21 @@ fn level_colors(t: &Theme, l: Level) -> (Hsla, Hsla) {
         Level::Ok => (t.ok_bg, t.ok),
         Level::Neutral => (t.neutral_bg, t.muted),
     }
+}
+
+/// Busy: the refresh icon turning once every 0.9 s, while a scan, a read or
+/// an update check runs (DESIGN.md › Motion).
+fn spinner(size: f32, color: Hsla) -> impl IntoElement {
+    svg()
+        .path(icon("refresh"))
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
+        .with_animation(
+            "spin",
+            Animation::new(Duration::from_millis(900)).repeat(),
+            |s, d| s.with_transformation(gpui::Transformation::rotate(gpui::percentage(d))),
+        )
 }
 
 fn ico(name: &str, size: f32, color: Hsla) -> impl IntoElement {
@@ -1672,7 +1689,9 @@ impl Main {
                 .flex()
                 .flex_col()
                 .rounded(px(10.0))
-                .bg(t.raised)
+                .bg(t.menu)
+                .border_1()
+                .border_color(t.menu_edge)
                 .shadow(t.float())
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -1896,11 +1915,11 @@ impl Main {
                     .hover(|d| d.bg(t.hover))
                     .tooltip(tip(t, "Scan for hardware changes  F5"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
-                    .child(ico(
-                        "refresh",
-                        14.0,
-                        if self.scanning { t.faint } else { t.muted },
-                    ))
+                    .child(if self.scanning {
+                        spinner(14.0, t.muted).into_any_element()
+                    } else {
+                        ico("refresh", 14.0, t.muted).into_any_element()
+                    })
                     .child(if self.scanning { "Scanning" } else { "Scan" }),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
@@ -2781,7 +2800,9 @@ impl Main {
                 .flex()
                 .flex_col()
                 .rounded(px(10.0))
-                .bg(t.raised)
+                .bg(t.menu)
+                .border_1()
+                .border_color(t.menu_edge)
                 .shadow(t.float())
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -3011,7 +3032,9 @@ impl Main {
             .flex()
             .flex_col()
             .rounded(px(10.0))
-            .bg(t.raised)
+            .bg(t.menu)
+            .border_1()
+            .border_color(t.menu_edge)
             .shadow(t.float())
             .text_size(px(12.0))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -3918,7 +3941,9 @@ impl Main {
                 .flex_col()
                 .p(px(4.0))
                 .rounded(px(10.0))
-                .bg(t.raised)
+                .bg(t.menu)
+                .border_1()
+                .border_color(t.menu_edge)
                 .shadow(t.float())
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -4211,7 +4236,9 @@ impl Main {
             .flex()
             .flex_col()
             .rounded(px(10.0))
-            .bg(t.raised)
+            .bg(t.menu)
+            .border_1()
+            .border_color(t.menu_edge)
             .shadow(t.float())
             .text_size(px(12.0))
             .text_color(t.text)

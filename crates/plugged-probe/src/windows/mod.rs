@@ -8,6 +8,7 @@ mod display;
 mod health;
 pub mod leftovers;
 mod net;
+pub mod process;
 mod smbios;
 mod usb;
 mod wmi;

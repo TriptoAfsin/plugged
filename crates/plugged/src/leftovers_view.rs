@@ -276,8 +276,9 @@ impl Main {
                 .child(
                     button(
                         "left-refresh",
-                        if self.leftovers_loading { "Reading…" } else { "Refresh" },
+                        if self.leftovers_loading { "Reading" } else { "Refresh" },
                     )
+                    .when(self.leftovers_loading, |e| e.child(super::spinner(12.0, t.muted)))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.load_leftovers(cx)
                     })),

@@ -39,6 +39,8 @@ All colours are tokens in `plugged-theme`. Components never contain a literal co
 | `scrim` | `rgba(0,0,0,.55)` | `rgba(20,20,40,.25)` | Behind the About card |
 | `brand` | `#8B7CF6` | `#8B7CF6` | App icon only; never in the UI chrome |
 
+**Menus** (dropdowns): `menu` (dark `#25262D`, light `#FFFFFF`) with a 1 px `menu_edge` (dark `rgba(255,255,255,.14)`, light `rgba(20,20,40,.18)`) and `float`, so a menu stands off the surface it opens over.
+
 **Accent** (Settings › Appearance): Blue (above, the default), Violet `#A78BFA` / `#6D3FD6`, Emerald `#34D399` / `#0B7A55`, Orange `#FB923C` / `#B8420C`, Pink `#F472B6` / `#BE185D`, Graphite `#C0C4CC` / `#3F444D` (dark / light). It sets `accent`, `sel_bg`, `sel_ring` and the hover ring at Blue's strengths. Status colours and `lane_cpu` never change with it.
 
 Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `panel`; status colours ≥ 4.5:1 as text on their `_bg`. Status is never colour alone: every status also has an icon or a word.
@@ -136,7 +138,7 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **Filter dropdown** (beside the find box): a "Filter" button with a count badge when filters are on. It opens a menu with checkboxes in two groups: Connection (USB, USB-C, PCIe, NVMe, SATA, Bluetooth, Display, Memory; any of them) and State (Slow, Problems; narrowing), each with a short description, then "Clear filters". Filters that are on also show as small removable pills next to the button. Esc or a click outside closes the menu.
 - **Search online:** split button. The main part opens the chosen engine; the chevron opens a small menu (Google, DuckDuckGo, Bing, Hardware ID) and remembers the pick. Under it, in `faint`: "Searches for "<query>". Ctrl+Shift+G". Also in every device's right-click menu.
 - **Scan button:** ghost button with the refresh icon and the word "Scan". While scanning the icon turns once (respecting reduced motion) and the button is disabled; the status bar then says "Scanned · N changes".
-- **Tray menu:** a native menu (it draws above the system's tray overflow), on right click (macOS: click). Lines: "Plugged · 37 devices" (greyed), Issues · N with up to five issue titles (each opens that device) and "All N issues…", Recently connected (three, with times), then Open Plugged, Scan for hardware changes, Settings…, and Quit Plugged. Lines stay under 56 characters. A left click opens the window. The icon gets a small `bad` dot while there are problems or warnings.
+- **Tray menu:** a native menu (it draws above the system's tray overflow), on right click (macOS: click). Lines: "Plugged · 37 devices" (greyed), Issues · N with up to five issue titles (each opens that device) and "All N issues…", Recently connected (three, with times), then the MCP server: "MCP server · running" with a green dot (opens Settings › AI agents), "Used by <app>", Restart MCP server, Turn off MCP server; or "Turn on MCP server" when it's off; then Open Plugged, Scan for hardware changes, Settings…, and Quit Plugged. The menu is rebuilt each time it opens. Issue lines have a red (bad) or amber (warn) dot; recently connected devices a blue (Bluetooth) or green dot. Dots are drawn as small icons in mid tones (`Dot` in theme.rs), since native menus follow the system theme. Lines stay under 56 characters. A left click opens the window. The icon gets a small `bad` dot while there are problems or warnings.
 - **Menus and right-click:** `raised` + `float`, 12 px radius; rows with 16 px icon, label, shortcut in `faint`. Device menu: Search online ›, Copy name, Copy hardware ID, Rename…, Eject (drives), Open in Device Manager, Raw properties.
 - **Board view** (Ctrl+3, the third view button): a header (board icon, board name, CPU / RAM / chipset line) and a switch, Lane map · Placement · Drawing, remembered in settings.
   - *Lane map:* a CPU lanes card and a Chipset link card (segments in `lane_cpu` / `lane_chip`, `lane_off` when free; "x19 asked of an x4 link" in `warn` when the chipset's devices could use more than its link). Below, the CPU block and the chipset block, each with its icon, and one row per device: connector, lanes in mono ("x16 · 5.0", "x2 of 4"), then a row with slot, device icon (18 px), name and speed. Quieter outlined rows add memory and the USB and SATA devices behind each side.
@@ -153,10 +155,12 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 
 - Hover and press: 80 ms colour fades only.
 - Easing: ease-out quint, so things settle rather than bounce.
-- Settings: the scrim fades in (160 ms) and the sheet fades and lifts 8 px (200 ms); closing fades both out (120 ms). The rail highlight slides (220 ms); a section's content fades and lifts 4 px (160 ms).
+- Settings: the scrim fades in (160 ms) and the sheet fades and lifts 8 px (200 ms); closing fades both out and sinks the sheet 6 px (160 ms). The rail highlight slides (220 ms); a section's content fades and lifts 4 px (160 ms).
 - Detail panel: showing it, its content slides 24 px and fades in (200 ms); hiding, the reverse (160 ms). The frame never animates its width, so the list lays out once. A new selection fades and lifts its content 6 px (160 ms).
 - A new tab, view or view mode fades and lifts the list 4 px (140 ms); a rescan of the same one doesn't.
 - Popovers and menus: 120 ms fade + 4 px slide.
+- Busy: while a scan, the Leftovers read or an update check runs, its button shows the refresh icon turning once every 0.9 s, and its label says so (Scanning, Reading, Checking).
+- Closing Settings: it fades and sinks 6 px over 160 ms before it goes.
 - A device that just connected flashes its row once with `sel_bg` (300 ms). A removed device fades out over 200 ms.
 - Settings › Appearance › Animations off disables all of it. `prefers-reduced-motion` turns it off by default.
 

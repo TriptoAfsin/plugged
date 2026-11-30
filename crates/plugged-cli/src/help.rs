@@ -19,6 +19,7 @@ Commands:
   leftovers          Windows: devices, pairings and drivers it keeps but doesn't use
   report             A full report: --md (default), --json or --csv
   agents             A guide for AI agents and scripts that use this command
+  skill              The same as an agent skill (SKILL.md) for Claude Code and others
   mcp                MCP server on stdin/stdout for AI apps (turn on: Settings › AI agents)
   help [TOPIC]       This page, a command's page, or: filter, json, privacy
 
@@ -159,6 +160,10 @@ Exit code: 0; 1 when --to can't write the file.
 
 pub const AGENTS: &str = include_str!("../../../docs/agents.md");
 
+/// An agent skill for the command (Claude Code and others read SKILL.md):
+/// `plugged skill > ~/.claude/skills/plugged/SKILL.md`.
+pub const SKILL: &str = include_str!("../../../docs/skill/SKILL.md");
+
 pub const MCP: &str = "\
 plugged mcp: run as a Model Context Protocol server on stdin/stdout, so AI
 apps (Claude Desktop, Claude Code, Cursor, VS Code and others) can ask
@@ -277,6 +282,7 @@ pub fn page(topic: &str) -> Option<&'static str> {
         "leftovers" => LEFTOVERS,
         "report" => REPORT,
         "agents" => AGENTS,
+        "skill" => SKILL,
         "mcp" => MCP,
         "filter" | "filters" => FILTER,
         "json" => JSON,

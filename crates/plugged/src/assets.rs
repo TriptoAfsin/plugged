@@ -28,6 +28,15 @@ impl AssetSource for Assets {
     }
 }
 
+/// An embedded icon's SVG by name: `svg_bytes("refresh")`.
+pub fn svg_bytes(name: &str) -> Option<&'static [u8]> {
+    let path = format!("icons/{name}.svg");
+    list::ICONS
+        .iter()
+        .find(|(p, _)| *p == path)
+        .map(|(_, b)| *b)
+}
+
 /// An icon's asset path by name: `icon("ssd")`.
 pub fn icon(name: &str) -> SharedString {
     SharedString::from(format!("icons/{name}.svg"))

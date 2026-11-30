@@ -90,6 +90,52 @@ impl Accent {
     }
 }
 
+/// A coloured dot before a tray menu line. Native menus follow the
+/// system's theme, not Plugged's, so these are mid tones that read on both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dot {
+    /// The MCP server is running; a device connected recently.
+    Green,
+    /// A broken device (bad).
+    Red,
+    /// Slower or worse than it should be (warn).
+    Amber,
+    /// A Bluetooth device.
+    Blue,
+}
+
+impl Dot {
+    /// RGBA, for drawing the dot as a small image.
+    pub fn rgba(self) -> [u8; 4] {
+        match self {
+            Dot::Green => [0x2e, 0xa6, 0x6b, 0xff],
+            Dot::Red => [0xe5, 0x48, 0x4d, 0xff],
+            Dot::Amber => [0xe2, 0xa3, 0x36, 0xff],
+            Dot::Blue => [0x4c, 0x8d, 0xf6, 0xff],
+        }
+    }
+
+    /// The grey tray menu icons are drawn in: native menus follow the
+    /// system's theme, so a mid tone that reads on light and dark.
+    pub const ICON_STROKE: &'static str = "#6b6f78";
+
+    /// A `size` × `size` RGBA image: the dot, centred, soft-edged.
+    pub fn image(self, size: u32) -> Vec<u8> {
+        let [r, g, b, _] = self.rgba();
+        let c = size as f32 / 2.0;
+        let radius = size as f32 * 0.3;
+        let mut px = Vec::with_capacity((size * size * 4) as usize);
+        for y in 0..size {
+            for x in 0..size {
+                let d = ((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt();
+                let a = (radius + 0.5 - d).clamp(0.0, 1.0);
+                px.extend_from_slice(&[r, g, b, (a * 255.0) as u8]);
+            }
+        }
+        px
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub mode: Mode,
@@ -105,6 +151,10 @@ pub struct Theme {
     pub accent: Hsla,
     pub sel_bg: Hsla,
     pub sel_ring: Hsla,
+    /// Dropdown menus: a surface a step above `raised`, with a hairline
+    /// edge, so a menu stands off the window it opens over.
+    pub menu: Hsla,
+    pub menu_edge: Hsla,
     pub ok: Hsla,
     pub ok_bg: Hsla,
     pub warn: Hsla,
@@ -145,6 +195,8 @@ impl Theme {
             accent: rgb(0x7aa2f7).into(),
             sel_bg: rgba(0x7aa2f724).into(),
             sel_ring: rgba(0x7aa2f773).into(),
+            menu: rgb(0x25262d).into(),
+            menu_edge: rgba(0xffffff24).into(),
             ok: rgb(0x4cc38a).into(),
             ok_bg: rgba(0x4cc38a21).into(),
             warn: rgb(0xe6b450).into(),
@@ -179,6 +231,8 @@ impl Theme {
             accent: rgb(0x2456c9).into(),
             sel_bg: rgba(0x2456c914).into(),
             sel_ring: rgba(0x2456c959).into(),
+            menu: rgb(0xffffff).into(),
+            menu_edge: rgba(0x1414282e).into(),
             ok: rgb(0x1a7f4e).into(),
             ok_bg: rgb(0xe5f4ec).into(),
             warn: rgb(0x8f5b00).into(),

@@ -164,8 +164,12 @@ impl Main {
             .gap(px(8.0))
             .child(div().flex_1().min_w_0().text_color(color).child(status))
             .child(
-                button("update-check", "Check now".into(), false)
-                    .when(checking, |e| e.opacity(0.5))
+                button(
+                    "update-check",
+                    if checking { "Checking".into() } else { "Check now".into() },
+                    false,
+                )
+                .when(checking, |e| e.gap(px(6.0)).child(spinner(12.0, t.muted)))
                     .tooltip(tip(
                         t,
                         "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",

@@ -9,7 +9,7 @@ All notable changes to Plugged. Dates are UTC.
 - Speed notes: things that look slow but are normal, or that Plugged can't judge, show as an info icon by the speed, in the row's tooltip and in the details panel. They aren't issues, so they never light the tray or send a notification.
   - Wi-Fi and network adapters that drop to an older PCIe generation when idle (as graphics cards do) are no longer called slow; a note explains they speed up under load. Fewer lanes than the device can use still counts.
   - DDR3, DDR4 or DDR5 memory running at its base speed (1333, 2133 or 4800 MT/s) gets a note to check whether the kit is rated faster and turn on XMP or EXPO. When the part number gives the rated speed (Corsair, G.Skill, Team), the note says it.
-- **MCP server**: `plugged mcp` serves Plugged to AI apps (Claude Desktop, Claude Code, Cursor, VS Code and others) over the Model Context Protocol. It's off until you turn it on in Settings › AI agents, which also shows how to set it up. Tools: summary, list_devices (with the filter syntax), device, issues, ports and, on Windows, leftovers. All read-only, none uses the network, and OS device IDs (which can hold serial numbers) stay out unless asked for. Set up with `claude mcp add plugged -- plugged mcp`.
+- **MCP server**: `plugged mcp` serves Plugged to AI apps (Claude Desktop, Claude Code, Cursor, VS Code and others) over the Model Context Protocol. It's off until you turn it on in Settings › AI agents, which shows whether it's running and for which app, with Turn on, Turn off and Restart, and how to connect an app. Tools: summary, list_devices (with the filter syntax), device, issues, ports and, on Windows, leftovers. All read-only, none uses the network, and OS device IDs (which can hold serial numbers) stay out unless asked for. Set up with `claude mcp add plugged -- plugged mcp`.
 - **The `plugged` command for scripts and agents**:
   - `--json` on every command, with stable fields;
   - `plugged device <ID|NAME>` shows everything about one device;
@@ -17,8 +17,9 @@ All notable changes to Plugged. Dates are UTC.
   - `plugged leftovers` covers Windows' remembered devices, pairings and drivers.
   - Help: `plugged help <command>`, `plugged <command> --help`, and topics on filters, the JSON fields and privacy. `plugged agents` prints a guide for AI agents, also in [docs/agents.md](docs/agents.md).
   - Unknown options and devices now exit with code 2 and say what to try.
+  - `plugged skill` prints an agent skill (SKILL.md) for the command. Settings › AI agents can copy it or add it to Claude Code (`~/.claude/skills/plugged/SKILL.md`).
 - **Back and Forward** through the tabs and views you've visited: Alt+← and Alt+→ (⌘[ and ⌘] on macOS), and the mouse's side buttons.
-- **Tray menu**: right-click the tray icon for a native menu with the devices count, up to five issues, recently connected devices, Open, Scan, Settings and Quit. It opens above the taskbar's overflow area. A left click opens the window. It replaces the popover.
+- **Tray menu**: right-click the tray icon for a native menu with the devices count, up to five issues, recently connected devices, Open, Scan, Settings and Quit. It opens above the taskbar's overflow area. A left click opens the window. It replaces the popover. Coloured dots mark issues (red, amber), recently connected devices (blue for Bluetooth) and a running MCP server (green), with the apps using it, **Restart MCP server** and **Turn off / Turn on MCP server**; Settings › AI agents shows the same.
 - **Accent colours** in Settings › Appearance: Blue, Violet, Emerald, Orange, Pink and Graphite. Each has a dark and a light version that stay readable. Status colours keep their meaning.
 - **Settings**: About and Updates moved into Settings, at the bottom of its rail. The sheet fades and lifts in, its highlight slides between sections, and Esc fades it out.
 
@@ -30,6 +31,8 @@ All notable changes to Plugged. Dates are UTC.
 - **Motion**:
   - The details panel slides in and out (Ctrl+D or Details), and the Details button looks pressed while it shows.
   - Choosing a device, a tab or a view settles its content in.
+  - **Scan**, Leftovers' **Refresh** and **Check now** show a turning icon while they work; Settings fades and sinks away as it closes.
+- **Menus** (More, Filter, Export, search engine, the views' ⋯) have a lighter surface and an edge, so they stand out from the window.
 - **Problems** filter: shows only real problems; Info items (like a 5 GbE card on a 1 Gbps router) get an info icon instead.
 
 ### Fixed

@@ -177,6 +177,65 @@ pub fn handle(msg: &Value) -> Option<Value> {
     })
 }
 
+/// What a client sees after Plugged ended its session.
+pub const ENDED: &str = "Plugged restarted or turned off its MCP server (tray menu or Settings › AI agents). Reconnect to start a new session.";
+
+/// This process's entry in `mcp-sessions`, so Plugged's tray can list it
+/// and end it. Removed when the server stops.
+struct Session {
+    file: Option<std::path::PathBuf>,
+    stop: Option<std::path::PathBuf>,
+    info: plugged_core::paths::McpSession,
+}
+
+impl Session {
+    fn start() -> Session {
+        let pid = std::process::id();
+        let dir = plugged_core::paths::mcp_sessions_dir();
+        let mut s = Session {
+            file: dir.as_ref().map(|d| d.join(format!("{pid}.json"))),
+            stop: dir.as_ref().map(|d| d.join(format!("{pid}.stop"))),
+            info: plugged_core::paths::McpSession {
+                pid,
+                client: String::new(),
+                started: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+            },
+        };
+        if let Some(d) = &dir {
+            let _ = std::fs::create_dir_all(d);
+        }
+        s.write();
+        s
+    }
+
+    fn write(&mut self) {
+        if let Some(f) = &self.file {
+            let _ = std::fs::write(f, serde_json::to_string(&self.info).unwrap_or_default());
+        }
+    }
+
+    fn client(&mut self, name: &str) {
+        self.info.client = name.chars().take(60).collect();
+        self.write();
+    }
+
+    /// Asked to stop, or the switch is off now.
+    fn ended(&self) -> bool {
+        self.stop.as_ref().is_some_and(|p| p.exists()) || !plugged_core::paths::mcp_enabled()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        for p in [&self.file, &self.stop].into_iter().flatten() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// What a client sees while Settings › AI agents is off.
 pub const OFF: &str = "Plugged's MCP server is off. Turn it on in Plugged: Settings › AI agents › Let AI apps read Plugged. It's read-only and uses no network.";
 
@@ -200,12 +259,35 @@ pub fn serve() -> u8 {
         }
         return 1;
     }
+    let mut session = Session::start();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
             continue;
         }
-        let answer = match serde_json::from_str::<Value>(&line) {
+        let msg = serde_json::from_str::<Value>(&line);
+        // Ended from Plugged's tray, or switched off in Settings: say so to
+        // the next request and stop.
+        if session.ended() {
+            if let Ok(m) = &msg
+                && let Some(id) = m.get("id")
+            {
+                let _ = writeln!(out, "{}", error(id, -32002, ENDED));
+                let _ = out.flush();
+            }
+            break;
+        }
+        if let Ok(m) = &msg
+            && m.get("method").and_then(Value::as_str) == Some("initialize")
+        {
+            let info = m.pointer("/params/clientInfo");
+            let name = info
+                .and_then(|i| i.get("title").or_else(|| i.get("name")))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            session.client(name);
+        }
+        let answer = match msg {
             Ok(msg) => handle(&msg),
             Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
         };
