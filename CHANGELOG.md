@@ -7,7 +7,14 @@ All notable changes to Plugged. Dates are UTC.
 ### Added
 - Log tab (F30): every connect, disconnect, drive dropout, speed change and scan, with its time, newest first and grouped by day. Kept for 30 days in `events.json` beside the settings; **Clear history** empties it. Click an event to select its device.
 
+- macOS: a menu bar (About, Quit, View), and ⌘Q quits.
+- macOS: System Information opens from the detail panel. On Windows, **Properties** opens the selected device's own Properties from Device Manager instead of Device Manager's main window.
+
 ### Changed
+- Shortcuts use ⌘ on macOS (⌘F, ⌘1–3, ⇧⌘G…), and tooltips show them that way.
+- Codes and IDs use Menlo on macOS and DejaVu Sans Mono on Linux (Consolas stays on Windows).
+- Closing the window quits Plugged on every system.
+- Tooltips and hints no longer mention Windows on macOS and Linux.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 
 ### Fixed

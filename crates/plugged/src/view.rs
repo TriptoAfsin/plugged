@@ -30,9 +30,20 @@ actions!(
         SearchOnline,
         FocusFind,
         ClearFind,
-        FindBackspace
+        FindBackspace,
+        Quit,
+        ShowAbout
     ]
 );
+
+/// A shortcut as this system writes it: "Ctrl+Shift+G", or "⇧⌘G" on macOS.
+fn keys(s: &str) -> String {
+    if cfg!(target_os = "macos") {
+        s.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
+    } else {
+        s.to_string()
+    }
+}
 
 /// The filter chips beside the find box. Connection chips widen each other
 /// (USB or SATA); state chips narrow the result (and slow).
@@ -138,7 +149,14 @@ impl Filter {
     }
 }
 
-const MONO: &str = "Consolas";
+/// The monospace face each system ships.
+const MONO: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else if cfg!(windows) {
+    "Consolas"
+} else {
+    "DejaVu Sans Mono"
+};
 const PANEL_W: f32 = 290.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -831,9 +849,9 @@ fn kpi_tip(label: &str, issues: &[Issue]) -> String {
         }
         "Dropouts" => "Drives that disconnected on their own today · none".into(),
         _ if first => {
-            "Missing drivers and Windows problem codes · click to see the first one".into()
+            "Missing drivers and devices the system reports a problem with · click to see the first one".into()
         }
-        _ => "Missing drivers and Windows problem codes · none".into(),
+        _ => "Missing drivers and devices the system reports a problem with · none".into(),
     }
 }
 
@@ -969,6 +987,10 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &ShowAbout, _, cx| {
+                this.about_open = true;
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &FocusFind, window, cx| {
                 window.focus(&this.find_focus);
                 cx.notify();
@@ -1253,7 +1275,7 @@ impl Main {
         let seg = |id: &'static str,
                    glyph: &'static str,
                    on: bool,
-                   tipt: &'static str,
+                   tipt: String,
                    mode: ViewMode,
                    cx: &mut Context<Self>| {
             div()
@@ -1309,7 +1331,7 @@ impl Main {
                         "cards",
                         "cards",
                         self.view == ViewMode::Cards,
-                        "Cards  Ctrl+1",
+                        keys("Cards  Ctrl+1"),
                         ViewMode::Cards,
                         cx,
                     ))
@@ -1317,7 +1339,7 @@ impl Main {
                         "table",
                         "table",
                         self.view == ViewMode::Table,
-                        "Table  Ctrl+2",
+                        keys("Table  Ctrl+2"),
                         ViewMode::Table,
                         cx,
                     ))
@@ -1325,7 +1347,7 @@ impl Main {
                         "board",
                         "board",
                         self.view == ViewMode::Board,
-                        "Board: lanes, slots and where things are plugged in  Ctrl+3",
+                        keys("Board: lanes, slots and where things are plugged in  Ctrl+3"),
                         ViewMode::Board,
                         cx,
                     )),
@@ -1388,7 +1410,7 @@ impl Main {
                     .rounded(px(7.0))
                     .cursor_pointer()
                     .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, "Dark or light  Ctrl+Shift+L"))
+                    .tooltip(tip(t, keys("Dark or light  Ctrl+Shift+L")))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let next = if this.theme(window).mode == Mode::Dark {
                             Mode::Light
@@ -1890,7 +1912,7 @@ impl Main {
                     .child(if self.narrowed() {
                         format!("{shown} of {total}")
                     } else {
-                        "Ctrl+F".to_string()
+                        keys("Ctrl+F")
                     }),
             )
             .into_any_element()
@@ -2650,7 +2672,7 @@ impl Main {
                         .shadow(t.elev())
                         .cursor_pointer()
                         .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, "Search online  Ctrl+Shift+G"))
+                        .tooltip(tip(t, keys("Search online  Ctrl+Shift+G")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
                         .child(engine_icon(engine.3, 15.0))
                         .child(line_w(
@@ -2744,18 +2766,42 @@ impl Main {
         };
         let mut actions = div().flex().gap(px(6.0)).child(
             button("copy", "copy", "Copy ID")
-                .tooltip(tip(t, "Copy the hardware ID  Ctrl+Shift+C"))
+                .tooltip(tip(t, keys("Copy the hardware ID  Ctrl+Shift+C")))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
         );
+        // The system's own tool for this device. Plugged only opens it;
+        // anything changed there is the user's doing in the OS's tool.
         if cfg!(windows) {
+            let instance = d.instance_ids.first().cloned();
             actions = actions.child(
-                button("devmgr", "external", "Device Manager")
+                button("devmgr", "external", "Properties")
                     .tooltip(tip(
                         t,
-                        "Open Device Manager to change drivers or settings there",
+                        "Opens this device's Properties from Device Manager: drivers, events and settings",
+                    ))
+                    .on_click(move |_, _, _| match &instance {
+                        // Device Manager's own Properties sheet for one device.
+                        Some(id) => {
+                            let _ = std::process::Command::new("rundll32.exe")
+                                .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
+                                .spawn();
+                        }
+                        None => {
+                            let _ = std::process::Command::new("mmc").arg("devmgmt.msc").spawn();
+                        }
+                    }),
+            );
+        } else if cfg!(target_os = "macos") {
+            actions = actions.child(
+                button("sysinfo", "external", "System Information")
+                    .tooltip(tip(
+                        t,
+                        "Opens System Information, macOS's own hardware report",
                     ))
                     .on_click(|_, _, _| {
-                        let _ = std::process::Command::new("mmc").arg("devmgmt.msc").spawn();
+                        let _ = std::process::Command::new("/usr/bin/open")
+                            .args(["-b", "com.apple.SystemProfiler"])
+                            .spawn();
                     }),
             );
         }

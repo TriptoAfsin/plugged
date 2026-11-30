@@ -13,8 +13,8 @@ mod update;
 mod view;
 
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
 };
 
 /// The app's ID: Wayland app_id, Flatpak, Windows AppUserModelID, macOS bundle.
@@ -35,22 +35,57 @@ fn main() {
     Application::new()
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {
+            // "secondary" is Cmd on macOS and Ctrl elsewhere.
             cx.bind_keys([
                 KeyBinding::new("f5", view::Scan, None),
-                KeyBinding::new("ctrl-r", view::Scan, None),
-                KeyBinding::new("ctrl-1", view::ShowCards, None),
-                KeyBinding::new("ctrl-2", view::ShowTable, None),
-                KeyBinding::new("ctrl-3", view::ShowBoard, None),
-                KeyBinding::new("ctrl-shift-l", view::ToggleTheme, None),
+                KeyBinding::new("secondary-r", view::Scan, None),
+                KeyBinding::new("secondary-1", view::ShowCards, None),
+                KeyBinding::new("secondary-2", view::ShowTable, None),
+                KeyBinding::new("secondary-3", view::ShowBoard, None),
+                KeyBinding::new("secondary-shift-l", view::ToggleTheme, None),
                 KeyBinding::new("escape", view::ClearSelection, None),
-                KeyBinding::new("ctrl-shift-c", view::CopyId, None),
-                KeyBinding::new("ctrl-shift-g", view::SearchOnline, None),
-                KeyBinding::new("ctrl-f", view::FocusFind, None),
+                KeyBinding::new("secondary-shift-c", view::CopyId, None),
+                KeyBinding::new("secondary-shift-g", view::SearchOnline, None),
+                KeyBinding::new("secondary-f", view::FocusFind, None),
+                KeyBinding::new("secondary-q", view::Quit, None),
                 // In the find box: Esc clears it (then leaves it), Backspace
                 // deletes a character.
                 KeyBinding::new("escape", view::ClearFind, Some("Find")),
                 KeyBinding::new("backspace", view::FindBackspace, Some("Find")),
             ]);
+            cx.on_action(|_: &view::Quit, cx| cx.quit());
+            // The menu bar (macOS shows it; elsewhere it carries the same
+            // shortcuts).
+            cx.set_menus(vec![
+                Menu {
+                    name: "Plugged".into(),
+                    items: vec![
+                        MenuItem::action("About Plugged", view::ShowAbout),
+                        MenuItem::separator(),
+                        MenuItem::action("Quit Plugged", view::Quit),
+                    ],
+                },
+                Menu {
+                    name: "View".into(),
+                    items: vec![
+                        MenuItem::action("Cards", view::ShowCards),
+                        MenuItem::action("Table", view::ShowTable),
+                        MenuItem::action("Board", view::ShowBoard),
+                        MenuItem::separator(),
+                        MenuItem::action("Scan for Hardware Changes", view::Scan),
+                        MenuItem::action("Find", view::FocusFind),
+                        MenuItem::action("Dark or Light", view::ToggleTheme),
+                    ],
+                },
+            ]);
+            // One window: closing it quits, on macOS too (no window left
+            // to come back to).
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
             // Where the window was when Plugged last closed, if that place is
             // still on a screen; otherwise the default size, centred.
             let (bounds, display_id) = settings::load()

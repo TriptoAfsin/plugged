@@ -1114,7 +1114,11 @@ impl Main {
                     .child(if set_by_user {
                         "Set by you. Saved on this computer."
                     } else {
-                        "A guess: Windows reports most ports as rear, even internal ones."
+                        if cfg!(windows) {
+                            "A guess: Windows reports most ports as rear, even internal ones."
+                        } else {
+                            "A guess from what the system reports. Pick the right one if it's wrong."
+                        }
                     }),
             )
             .into_any_element()
