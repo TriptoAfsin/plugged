@@ -4,6 +4,16 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Build from source: a README section with each distribution's packages, `tools/install_from_source.sh` (the app, or `--cli` for the command alone with no GUI libraries or GPU), and headless use.
+- One-line installers: `curl -fsSL https://plugged.t21.dev/install.sh | sh` (Linux and macOS; `--version`, `--prefix`, `--from-source`, `--cli`, `--uninstall`) and `irm https://plugged.t21.dev/install.ps1 | iex` (Windows, the portable build for your account). Both check the download against the release's SHA-256 checksums.
+- Windows: when Direct3D can't start on the graphics card (an old GPU, a broken driver, some virtual machines and remote sessions), Plugged tries the other adapters, then Windows' software renderer, instead of not opening.
+
+### Changed
+- Idle CPU is about 0 %: it was 1.7 % with the window open and 3.2 % minimised, because the UI framework redrew on every display refresh. Measurements in docs/perf.md.
+- Windows: a little less GPU memory (two swap-chain buffers instead of three) and a faster start (installed fonts aren't all re-checked at launch).
+- Linux: the device name lists are read once per run, not on every plug-in.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added

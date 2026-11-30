@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# gpui 0.2.2 with Plugged's Windows patches (tools/patch_gpui.py).
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.5.0"
@@ -30,3 +32,8 @@ expect_used = "warn"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Patched gpui (idle CPU, GPU memory, start-up, software-GPU fallback): made
+# by tools/patch_gpui.py and committed, so a plain `cargo build` uses it.
+[patch.crates-io]
+gpui = { path = "vendor/gpui-0.2.2" }

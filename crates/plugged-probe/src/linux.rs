@@ -177,16 +177,24 @@ pub fn eject(dev: &str) -> Result<(), String> {
 
 pub fn snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
-    let pci_ids = Ids::load(&[
-        "/usr/share/hwdata/pci.ids",
-        "/usr/share/misc/pci.ids",
-        "/usr/share/pci.ids",
-    ]);
-    let usb_ids = Ids::load(&[
-        "/usr/share/hwdata/usb.ids",
-        "/usr/share/misc/usb.ids",
-        "/usr/share/usb.ids",
-    ]);
+    // The name lists are a few MB of text: read and parsed once per run,
+    // not on every plug-in.
+    static PCI_IDS: std::sync::OnceLock<Ids> = std::sync::OnceLock::new();
+    static USB_IDS: std::sync::OnceLock<Ids> = std::sync::OnceLock::new();
+    let pci_ids = PCI_IDS.get_or_init(|| {
+        Ids::load(&[
+            "/usr/share/hwdata/pci.ids",
+            "/usr/share/misc/pci.ids",
+            "/usr/share/pci.ids",
+        ])
+    });
+    let usb_ids = USB_IDS.get_or_init(|| {
+        Ids::load(&[
+            "/usr/share/hwdata/usb.ids",
+            "/usr/share/misc/usb.ids",
+            "/usr/share/usb.ids",
+        ])
+    });
 
     // ---- USB ------------------------------------------------------------
     // Device directories are "usbN" (root hubs) and "B-P.P.P"; "B-P:C.I" are

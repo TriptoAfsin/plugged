@@ -1,6 +1,5 @@
 /target
 /dist
-/vendor
 *.pdb
 .DS_Store
 Thumbs.db

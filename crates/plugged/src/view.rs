@@ -279,6 +279,11 @@ pub struct Main {
     raw_open: bool,
     /// The detail panel is hidden (Ctrl+D); remembered.
     panel_hidden: bool,
+    /// Bumped whenever the snapshot changes, so the filtered copy below is
+    /// rebuilt only when the devices, the find box or the filters change,
+    /// not on every frame.
+    snap_gen: u64,
+    filtered: std::cell::RefCell<Option<(u64, std::rc::Rc<Snapshot>)>>,
     /// The Leftovers tab's list, read when it first shows (Windows).
     leftovers: Option<plugged_core::Leftovers>,
     leftovers_loading: bool,
@@ -492,6 +497,8 @@ impl Main {
             id_copied: false,
             raw_open: false,
             panel_hidden: saved.panel_hidden,
+            snap_gen: 0,
+            filtered: Default::default(),
             leftovers: None,
             leftovers_loading: false,
             copied_cmd: None,
@@ -590,6 +597,7 @@ impl Main {
             .or_else(|| self.issues.first().map(|i| i.device.clone()));
         }
         self.snap = Some(snap);
+        self.snap_gen += 1;
         self.scanning = false;
         self.last_scan = Some((h, m));
         cx.notify();
@@ -607,6 +615,7 @@ impl Main {
         for d in &mut snap.devices {
             if placement_key(d) == key {
                 d.placement = Some(p);
+                self.snap_gen += 1;
             }
         }
         self.placements.insert(key, p);
@@ -1105,9 +1114,14 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The Leftovers tab reads its list the first time it shows.
-        if self.tab == Tab::Leftovers && self.leftovers.is_none() && !self.leftovers_loading {
-            self.load_leftovers(cx);
+        // The Leftovers tab reads its list when it shows, and lets it go when
+        // another tab does (it reads again in about 0.2 s).
+        if self.tab == Tab::Leftovers {
+            if self.leftovers.is_none() && !self.leftovers_loading {
+                self.load_leftovers(cx);
+            }
+        } else if self.leftovers.is_some() {
+            self.leftovers = None;
         }
         let t = self.theme(window);
         TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
@@ -1911,18 +1925,8 @@ impl Main {
         let snap = if !self.narrowed() {
             full
         } else {
-            filtered = Snapshot {
-                devices: full
-                    .devices
-                    .iter()
-                    .filter(|d| self.matches(d, full))
-                    .cloned()
-                    .collect(),
-                ports: full.ports.clone(),
-                notes: full.notes.clone(),
-                board: full.board.clone(),
-            };
-            &filtered
+            filtered = self.filtered_snapshot(full);
+            &*filtered
         };
         let shown = snap.visible().filter(|d| self.tab.shows(d)).count();
         let total = full.visible().filter(|d| self.tab.shows(d)).count();
@@ -2017,7 +2021,42 @@ impl Main {
 
     /// Does `d` match every word in the find box? Looks at the name, kind,
     /// bus, port, maker, part number, IDs and issue text.
+    /// The snapshot narrowed by the find box and filters, reused until one
+    /// of them or the devices change.
+    fn filtered_snapshot(&self, full: &Snapshot) -> std::rc::Rc<Snapshot> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.snap_gen.hash(&mut h);
+        self.find.hash(&mut h);
+        format!("{:?}", self.filters).hash(&mut h);
+        let key = h.finish();
+        if let Some((k, s)) = self.filtered.borrow().as_ref()
+            && *k == key
+        {
+            return s.clone();
+        }
+        let q = plugged_core::query::Query::parse(&self.find);
+        let s = std::rc::Rc::new(Snapshot {
+            devices: full
+                .devices
+                .iter()
+                .filter(|d| self.matches_query(&q, d, full))
+                .cloned()
+                .collect(),
+            ports: full.ports.clone(),
+            notes: full.notes.clone(),
+            board: full.board.clone(),
+        });
+        *self.filtered.borrow_mut() = Some((key, s.clone()));
+        s
+    }
+
     fn matches(&self, d: &Device, snap: &Snapshot) -> bool {
+        self.matches_query(&plugged_core::query::Query::parse(&self.find), d, snap)
+    }
+
+    /// Does `d` match the parsed find box `q` and the filter chips?
+    fn matches_query(&self, q: &plugged_core::query::Query, d: &Device, snap: &Snapshot) -> bool {
         let mut hay = format!(
             "{} {} {} {} {:?}",
             d.name,
@@ -2050,7 +2089,6 @@ impl Main {
         let hay = hay.to_lowercase();
         // Words match the text; bus:, kind:, is: and speed: narrow by field
         // (F53).
-        let q = plugged_core::query::Query::parse(&self.find);
         let words = q.words.iter().all(|w| hay.contains(w.as_str())) && q.keys_match(d);
         let connection: Vec<Filter> = self
             .filters
@@ -2803,14 +2841,17 @@ impl Main {
                 .into_any_element();
         }
         let mut list = div().flex().flex_col().px(px(14.0)).py(px(10.0));
-        let snap = self.snap.as_ref();
+        let shown = self
+            .snap
+            .as_ref()
+            .filter(|_| self.narrowed())
+            .map(|s| self.filtered_snapshot(s));
         let text_room = self.list_w - 28.0 - 16.0 - 34.0 - 80.0 - 10.0;
         let mut any = false;
         for (i, issue) in self.issues.iter().enumerate().filter(|(_, issue)| {
-            !self.narrowed()
-                || snap
-                    .and_then(|s| s.device(&issue.device).map(|d| self.matches(d, s)))
-                    .unwrap_or(false)
+            shown
+                .as_ref()
+                .is_none_or(|s| s.device(&issue.device).is_some())
         }) {
             let fg = match issue.severity {
                 plugged_core::Severity::Bad => t.bad,
