@@ -23,6 +23,8 @@ pub enum IssueKind {
     Driver,
     Speed,
     Problem,
+    /// A network link: slow, half duplex, errors, weak Wi-Fi (F27).
+    Network,
 }
 
 impl IssueKind {
@@ -32,12 +34,14 @@ impl IssueKind {
             IssueKind::Driver => "Driver",
             IssueKind::Speed => "Speed",
             IssueKind::Problem => "Problem",
+            IssueKind::Network => "Network",
         }
     }
 
     pub fn icon(self) -> &'static str {
         match self {
             IssueKind::Dropout => "dropout",
+            IssueKind::Network => "ethernet",
             _ => "warn",
         }
     }
@@ -138,6 +142,9 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
                 advice,
             });
         }
+    }
+    for d in snap.connected() {
+        out.extend(crate::netlink::issues(d));
     }
     out.sort_by_key(|i| i.severity);
     out

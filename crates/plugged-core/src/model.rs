@@ -264,6 +264,9 @@ pub struct Device {
     /// `/dev/sdb` on Linux, `disk4` on macOS. None: not ejectable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eject: Option<String>,
+    /// A network adapter's link: speed, duplex, errors, Wi-Fi signal (F27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<crate::netlink::NetLink>,
 }
 
 impl Device {
@@ -301,6 +304,7 @@ impl Device {
             instance_ids: Vec::new(),
             raw: Vec::new(),
             eject: None,
+            link: None,
         }
     }
 

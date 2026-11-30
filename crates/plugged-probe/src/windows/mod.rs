@@ -5,6 +5,7 @@
 
 mod cm;
 pub mod leftovers;
+mod net;
 mod smbios;
 mod usb;
 
@@ -805,6 +806,8 @@ pub fn snapshot() -> Snapshot {
             .cmp(&b.bus)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
+    // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
+    net::attach(&mut snap.devices);
     // Only drives are ejected; other removable nodes (mice, headsets) aren't.
     for d in &mut snap.devices {
         if !d.removable {

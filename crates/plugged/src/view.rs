@@ -3055,6 +3055,26 @@ impl Main {
         }
         if let Some(r) = d.running {
             facts.push(("Running at", r.short(), true));
+        }
+        // A network adapter's link (F27): speed, duplex, Wi-Fi, errors.
+        if let Some(l) = &d.link {
+            facts.push(("Link", l.summary(), false));
+            facts.push(("Interface", l.interface.clone(), false));
+            if let Some(sig) = l.signal {
+                facts.push(("Signal", format!("{sig} %"), true));
+            }
+            if let Some(st) = &l.standard {
+                facts.push(("Wi-Fi", st.clone(), false));
+            }
+            if l.up {
+                facts.push((
+                    "Errors",
+                    format!("{} in, {} out", l.rx_errors, l.tx_errors),
+                    true,
+                ));
+            }
+        }
+        if let Some(r) = d.running {
             facts.push(("Standard", r.standard(), false));
         }
         if let Some(c) = d.capable {
