@@ -1,10 +1,14 @@
 // Fetches the latest GitHub release at build time and writes src/release.json,
 // so download buttons link straight to the real files and the page shows real
-// sizes. If GitHub is unreachable, the last committed release.json is kept.
+// sizes. It also writes public/latest.json, which the app's update check asks
+// for before GitHub's API (that one limits requests per address): the
+// version, date, release page and that version's CHANGELOG.md section. If
+// GitHub is unreachable, the last committed files are kept.
 import { readFile, writeFile } from "node:fs/promises";
 
 const REPO = "TriptoAfsin/plugged";
 const OUT = new URL("../src/release.json", import.meta.url);
+const LATEST = new URL("../public/latest.json", import.meta.url);
 
 // Which asset is which download. First match wins.
 const PICK = [
@@ -43,14 +47,40 @@ async function main() {
   };
   await writeFile(OUT, JSON.stringify(data, null, 2) + "\n");
   console.log(`release: v${data.version} (${Object.keys(assets).length} downloads)`);
+
+  // That version's CHANGELOG.md section, read at its tag. The GitHub release
+  // body also holds the download table and checksums, which the app doesn't show.
+  const raw = await fetch(
+    `https://api.github.com/repos/${REPO}/contents/CHANGELOG.md?ref=${encodeURIComponent(rel.tag_name)}`,
+    { headers: { ...headers, Accept: "application/vnd.github.raw" } },
+  );
+  if (!raw.ok) throw new Error(`GitHub answered ${raw.status} for CHANGELOG.md`);
+  const notes = changelogSection(await raw.text(), data.version);
+  const latest = { version: data.version, published: data.date, url: data.page, notes };
+  await writeFile(LATEST, JSON.stringify(latest, null, 2) + "\n");
+  console.log(`latest.json: v${data.version} (${notes.length} characters of notes)`);
+}
+
+/** The text under `## [version] - date`, up to the next section or the link list. */
+function changelogSection(md, version) {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const start = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+  if (start < 0) return "";
+  const out = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith("## [") || /^\[[^\]]+\]: /.test(l)) break;
+    out.push(l);
+  }
+  return out.join("\n").trim();
 }
 
 main().catch(async (err) => {
   try {
     await readFile(OUT);
-    console.warn(`release: ${err.message}; keeping the committed release.json`);
+    await readFile(LATEST);
+    console.warn(`release: ${err.message}; keeping the committed release.json and latest.json`);
   } catch {
-    console.error(`release: ${err.message} and no release.json to fall back on`);
+    console.error(`release: ${err.message} and no release.json or latest.json to fall back on`);
     process.exit(1);
   }
 });

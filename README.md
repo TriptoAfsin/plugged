@@ -24,6 +24,7 @@ npm run deploy    # build and `wrangler deploy` (needs `wrangler login`)
 ## Content that comes from the app
 
 - **Release data.** `scripts/release.mjs` asks the GitHub API for the latest release at build time and writes `src/release.json`: the version, date, and every download link and size (Windows x64, macOS Apple silicon and Intel, Linux x86_64 and aarch64, checksums). The hero's download button and the installer size come from there. If GitHub is unreachable, the committed `release.json` is used.
+- **The app's update check.** The same script writes `public/latest.json` (`version`, `published`, `url` and that version's `CHANGELOG.md` section, read at the release tag), served at <https://plugged.t21.dev/latest.json>. Plugged asks it alongside GitHub's rate-limited API and github.com's latest-release redirect, and the newest answer wins, so a site that hasn't redeployed yet does no harm. The release workflow on `main` (`website` job) reruns the script and pushes the result here after every release.
 - **Copy.** Every claim is from `README.md` or `SPECIFICATION.md` on `main`. The speed and memory figures in the hero are the project's targets and are labelled as such. Do not add a number that is not in those files.
 - **Icons.** `public/favicon.ico`, `favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` and `icon.svg` come from `assets/brand/` on `main`.
 - **Screenshots.** `public/screenshots/*.webp` are WebP copies of `docs/screenshots/*.png` on `main` (2000px and 1000px wide). When those change, re-export them with ffmpeg:
