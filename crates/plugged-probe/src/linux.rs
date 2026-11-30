@@ -540,7 +540,12 @@ pub fn snapshot() -> Snapshot {
                 })
             };
             d.running = sata("sata_spd");
-            d.capable = sata("hw_sata_spd_limit").or(Some(Speed::Sata { generation: 3 }));
+            let host = sata("hw_sata_spd_limit");
+            // hw_sata_spd_limit is the controller's limit, not the drive's:
+            // an older SATA II drive on a SATA III port isn't slow. Linux
+            // doesn't show the drive's own top speed without root, so it's
+            // left unknown (the port card keeps the controller's limit).
+            d.capable = None;
             if d.is_slow() {
                 d.limit = Some(Limit::Unknown);
             }
@@ -557,7 +562,7 @@ pub fn snapshot() -> Snapshot {
                     name: "SATA controller".into(),
                     kind: PortKind::StorageController,
                     bus: Bus::Storage,
-                    capable: Some(Speed::Sata { generation: 3 }),
+                    capable: host.or(Some(Speed::Sata { generation: 3 })),
                     user_visible: true,
                     on_usb2_hub: false,
                     spec: "SATA · AHCI".into(),
@@ -836,7 +841,7 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
                     break;
                 }
                 let msg = String::from_utf8_lossy(&buf[..n as usize]);
-                if msg.starts_with("add@") || msg.starts_with("remove@") {
+                if interesting(&msg) {
                     callback();
                 }
             }
@@ -845,9 +850,81 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
     Some(Watch)
 }
 
+/// Whether a kernel uevent can change what Plugged shows: hardware coming
+/// or going on the buses it reads, or a display hotplug. Loop and RAM disks,
+/// device-mapper volumes and virtual network interfaces (containers, VPNs)
+/// come and go all the time and are skipped, so they don't cause re-scans.
+fn interesting(msg: &str) -> bool {
+    let mut fields = msg.split('\0');
+    let head = fields.next().unwrap_or("");
+    let (action, devpath) = head.split_once('@').unwrap_or(("", ""));
+    let mut subsystem = "";
+    let mut hotplug = false;
+    for f in fields {
+        if let Some(v) = f.strip_prefix("SUBSYSTEM=") {
+            subsystem = v;
+        } else if f == "HOTPLUG=1" {
+            hotplug = true;
+        }
+    }
+    if devpath.contains("/virtual/") {
+        return false;
+    }
+    match action {
+        "add" | "remove" => matches!(
+            subsystem,
+            "usb"
+                | "block"
+                | "pci"
+                | "nvme"
+                | "scsi"
+                | "drm"
+                | "bluetooth"
+                | "sound"
+                | "thunderbolt"
+                | "power_supply"
+                | "net"
+        ),
+        "change" => subsystem == "drm" && hotplug,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_hardware_uevents_rescan() {
+        let ev = |head: &str, sub: &str| format!("{head}\0ACTION=x\0SUBSYSTEM={sub}\0");
+        assert!(interesting(&ev(
+            "add@/devices/pci0000:00/0000:00:14.0/usb1/1-2",
+            "usb"
+        )));
+        assert!(interesting(&ev(
+            "remove@/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/host6/target6:0:0/6:0:0:0/block/sdb",
+            "block"
+        )));
+        assert!(!interesting(&ev(
+            "add@/devices/virtual/block/loop7",
+            "block"
+        )));
+        assert!(!interesting(&ev(
+            "add@/devices/virtual/net/veth12ab",
+            "net"
+        )));
+        assert!(!interesting(&ev(
+            "bind@/devices/pci0000:00/0000:00:14.0/usb1/1-2",
+            "usb"
+        )));
+        assert!(!interesting(&ev("add@/devices/system/cpu/cpu3", "cpu")));
+        assert!(interesting(
+            "change@/devices/pci0000:00/0000:00:02.0/drm/card0\0SUBSYSTEM=drm\0HOTPLUG=1\0"
+        ));
+        assert!(!interesting(
+            "change@/devices/pci0000:00/0000:00:02.0/drm/card0\0SUBSYSTEM=drm\0"
+        ));
+    }
 
     #[test]
     fn parses_link_strings() {

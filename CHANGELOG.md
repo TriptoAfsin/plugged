@@ -28,6 +28,8 @@ All notable changes to Plugged. Dates are UTC.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 
 ### Fixed
+- Linux: SATA drives were compared with the controller's top speed, so an older SATA II drive on a SATA III port was called slow. The controller's limit now shows on its port card instead.
+- Linux: loop devices, device-mapper volumes and virtual network interfaces (containers, VPNs) no longer cause a re-scan each time they come and go.
 - **Full speed** showed 0/0 · 100 % when no device reported a link speed.
 - The Issues tab was blank when the find box or filters hid every issue.
 - **Dropouts today** no longer resets when Plugged restarts: dropouts are saved with the event log (F05).
