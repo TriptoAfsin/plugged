@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-30
+
 ### Added
 - Linux: the tray icon and its popover, as on Windows and macOS. It's a StatusNotifierItem (pure Rust over D-Bus, no GTK), shown by KDE Plasma, Xfce, Cinnamon, MATE, LXQt, Budgie and GNOME with the AppIndicator extension.
 
