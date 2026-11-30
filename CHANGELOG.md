@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 ### Added
 - Log tab (F30): every connect, disconnect, drive dropout, speed change and scan, with its time, newest first and grouped by day. Kept for 30 days in `events.json` beside the settings; **Clear history** empties it. Click an event to select its device.
 
