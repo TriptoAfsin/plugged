@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
 ### Added
 - Build from source: a README section with each distribution's packages, `tools/install_from_source.sh` (the app, or `--cli` for the command alone with no GUI libraries or GPU), and headless use.
 - One-line installers: `curl -fsSL https://plugged.t21.dev/install.sh | sh` (Linux and macOS; `--version`, `--prefix`, `--from-source`, `--cli`, `--uninstall`) and `irm https://plugged.t21.dev/install.ps1 | iex` (Windows, the portable build for your account). Both check the download against the release's SHA-256 checksums.
