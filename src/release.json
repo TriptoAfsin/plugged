@@ -1,76 +1,76 @@
 {
-  "version": "0.3.2",
-  "date": "2026-11-28",
-  "page": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.3.2",
+  "version": "0.4.0",
+  "date": "2026-11-30",
+  "page": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.4.0",
   "assets": {
     "windows": {
-      "name": "Plugged_0.3.2_x64_setup.exe",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x64_setup.exe",
-      "size": 4551924
+      "name": "Plugged_0.4.0_x64_setup.exe",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x64_setup.exe",
+      "size": 4669403
     },
     "windowsPortable": {
-      "name": "Plugged_0.3.2_x64_portable.zip",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x64_portable.zip",
-      "size": 3617999
+      "name": "Plugged_0.4.0_x64_portable.zip",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x64_portable.zip",
+      "size": 3794719
     },
     "macArm": {
-      "name": "Plugged_0.3.2_aarch64.dmg",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.dmg",
-      "size": 3044357
+      "name": "Plugged_0.4.0_aarch64.dmg",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_aarch64.dmg",
+      "size": 3857687
     },
     "macIntel": {
-      "name": "Plugged_0.3.2_x86_64.dmg",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.dmg",
-      "size": 3290656
+      "name": "Plugged_0.4.0_x86_64.dmg",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x86_64.dmg",
+      "size": 4060368
     },
     "appimage": {
-      "name": "Plugged_0.3.2_x86_64.AppImage",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.AppImage",
-      "size": 7182840
+      "name": "Plugged_0.4.0_x86_64.AppImage",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x86_64.AppImage",
+      "size": 7944696
     },
     "appimageArm": {
-      "name": "Plugged_0.3.2_aarch64.AppImage",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.AppImage",
-      "size": 6830600
+      "name": "Plugged_0.4.0_aarch64.AppImage",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_aarch64.AppImage",
+      "size": 7547400
     },
     "deb": {
-      "name": "Plugged_0.3.2_amd64.deb",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_amd64.deb",
-      "size": 4876600
+      "name": "Plugged_0.4.0_amd64.deb",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_amd64.deb",
+      "size": 5480116
     },
     "debArm": {
-      "name": "Plugged_0.3.2_arm64.deb",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_arm64.deb",
-      "size": 4272156
+      "name": "Plugged_0.4.0_arm64.deb",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_arm64.deb",
+      "size": 4853004
     },
     "rpm": {
-      "name": "Plugged_0.3.2_x86_64.rpm",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.rpm",
-      "size": 6834548
+      "name": "Plugged_0.4.0_x86_64.rpm",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x86_64.rpm",
+      "size": 7666097
     },
     "rpmArm": {
-      "name": "Plugged_0.3.2_aarch64.rpm",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.rpm",
-      "size": 6474401
+      "name": "Plugged_0.4.0_aarch64.rpm",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_aarch64.rpm",
+      "size": 7259131
     },
     "tarball": {
-      "name": "Plugged_0.3.2_x86_64.tar.gz",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.tar.gz",
-      "size": 6855473
+      "name": "Plugged_0.4.0_x86_64.tar.gz",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x86_64.tar.gz",
+      "size": 7692279
     },
     "tarballArm": {
-      "name": "Plugged_0.3.2_aarch64.tar.gz",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_aarch64.tar.gz",
-      "size": 6473051
+      "name": "Plugged_0.4.0_aarch64.tar.gz",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_aarch64.tar.gz",
+      "size": 7262868
     },
     "flatpak": {
-      "name": "Plugged_0.3.2_x86_64.flatpak",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/Plugged_0.3.2_x86_64.flatpak",
-      "size": 4850368
+      "name": "Plugged_0.4.0_x86_64.flatpak",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/Plugged_0.4.0_x86_64.flatpak",
+      "size": 5433648
     },
     "checksums": {
       "name": "SHA256SUMS.txt",
-      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.3.2/SHA256SUMS.txt",
+      "url": "https://github.com/TriptoAfsin/plugged/releases/download/v0.4.0/SHA256SUMS.txt",
       "size": 1214
     }
   }
