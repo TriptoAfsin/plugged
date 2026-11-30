@@ -49,10 +49,17 @@ fn main() {
                 KeyBinding::new("secondary-f", view::FocusFind, None),
                 KeyBinding::new("secondary-q", view::Quit, None),
                 KeyBinding::new("secondary-d", view::TogglePanel, None),
+                KeyBinding::new("down", view::SelectNext, None),
+                KeyBinding::new("up", view::SelectPrev, None),
                 // In the find box: Esc clears it (then leaves it), Backspace
                 // deletes a character.
                 KeyBinding::new("escape", view::ClearFind, Some("Find")),
                 KeyBinding::new("backspace", view::FindBackspace, Some("Find")),
+                KeyBinding::new("secondary-v", view::FindPaste, Some("Find")),
+                KeyBinding::new("ctrl-backspace", view::FindDeleteWord, Some("Find")),
+                KeyBinding::new("alt-backspace", view::FindDeleteWord, Some("Find")),
+                // No selection yet: select-all-then-type becomes "clear".
+                KeyBinding::new("secondary-a", view::ClearFind, Some("Find")),
             ]);
             cx.on_action(|_: &view::Quit, cx| cx.quit());
             // The menu bar (macOS shows it; elsewhere it carries the same

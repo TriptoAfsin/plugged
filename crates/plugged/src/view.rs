@@ -31,6 +31,10 @@ actions!(
         FocusFind,
         ClearFind,
         FindBackspace,
+        FindPaste,
+        FindDeleteWord,
+        SelectNext,
+        SelectPrev,
         Quit,
         ShowAbout,
         TogglePanel
@@ -652,6 +656,39 @@ impl Main {
         cx.notify();
     }
 
+    /// Up and Down: the previous or next device in this tab, in the
+    /// table's order, within the find box and filters.
+    fn step_selection(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(snap) = self.snap.as_ref() else {
+            return;
+        };
+        let mut devs: Vec<&Device> = snap
+            .visible()
+            .filter(|d| self.tab.shows(d) && (!self.narrowed() || self.matches(d, snap)))
+            .collect();
+        devs.sort_by(|a, b| {
+            state::level(a)
+                .cmp(&state::level(b))
+                .then(b.connected.cmp(&a.connected))
+                .then(a.bus.cmp(&b.bus))
+                .then(a.name.cmp(&b.name))
+        });
+        if devs.is_empty() {
+            return;
+        }
+        let at = self
+            .selected
+            .as_deref()
+            .and_then(|s| devs.iter().position(|d| d.id == s));
+        let next = match at {
+            Some(i) => (i as isize + by).clamp(0, devs.len() as isize - 1) as usize,
+            None if by > 0 => 0,
+            None => devs.len() - 1,
+        };
+        let id = devs[next].id.clone();
+        self.select(id, cx);
+    }
+
     fn selected_device(&self) -> Option<&Device> {
         let id = self.selected.as_deref()?;
         self.snap.as_ref()?.device(id)
@@ -1103,6 +1140,8 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.set_panel_hidden(!this.panel_hidden, cx)
             }))
@@ -1975,6 +2014,24 @@ impl Main {
             }))
             .on_action(cx.listener(|this, _: &FindBackspace, _, cx| {
                 this.find.pop();
+                cx.notify();
+            }))
+            // Paste: the first line of the clipboard, without control
+            // characters, up to the box's 80 characters.
+            .on_action(cx.listener(|this, _: &FindPaste, _, cx| {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    let line = text.lines().next().unwrap_or("").trim();
+                    let room = 80usize.saturating_sub(this.find.chars().count());
+                    this.find
+                        .extend(line.chars().filter(|c| !c.is_control()).take(room));
+                    cx.notify();
+                }
+            }))
+            // Delete the last word (and the spaces before it).
+            .on_action(cx.listener(|this, _: &FindDeleteWord, _, cx| {
+                let t = this.find.trim_end();
+                let cut = t.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                this.find.truncate(cut);
                 cx.notify();
             }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
