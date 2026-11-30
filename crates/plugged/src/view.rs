@@ -12,7 +12,9 @@ use gpui::{
     Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     WindowAppearance, WindowControlArea, actions, div, prelude::FluentBuilder, px, svg,
 };
-use plugged_core::{Bus, Device, DropoutLog, DropoutTracker, Issue, Snapshot, issues};
+use plugged_core::{
+    Bus, Device, DropoutTracker, Event, EventKind, History, Issue, Snapshot, issues,
+};
 use std::time::Duration;
 
 actions!(
@@ -178,6 +180,9 @@ mod board_view;
 #[path = "about_view.rs"]
 mod about_view;
 
+#[path = "log_view.rs"]
+mod log_view;
+
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
 const ENGINES: [(&str, &str, &str, &str); 4] = [
@@ -215,7 +220,11 @@ fn engine_icon(path: &'static str, size: f32) -> impl IntoElement {
 pub struct Main {
     snap: Option<Snapshot>,
     issues: Vec<Issue>,
-    dropouts: DropoutLog,
+    /// Connects, disconnects, dropouts, speed changes and scans, 30 days
+    /// (F05, F30; events.json).
+    history: History,
+    /// The local time's offset from UTC, for the log's times.
+    utc_offset: i64,
     tracker: DropoutTracker,
     tab: Tab,
     view: ViewMode,
@@ -230,6 +239,8 @@ pub struct Main {
     engines_open: bool,
     /// The filter dropdown is open.
     filter_open: bool,
+    /// The title bar's More menu (connection tabs that don't fit) is open.
+    more_open: bool,
     scanning: bool,
     last_scan: Option<(u8, u8)>,
     changes: Option<usize>,
@@ -269,6 +280,21 @@ pub(crate) enum UpdateState {
 /// What a placement is remembered by: the port, else the device.
 fn placement_key(d: &Device) -> String {
     d.port.clone().unwrap_or_else(|| d.id.clone())
+}
+
+/// The local time's offset from UTC in seconds, from the OS clock.
+fn utc_offset() -> i64 {
+    let now = unix_now() as i64;
+    let (h, m, s) = plugged_probe::local_clock();
+    let local = i64::from(h) * 3600 + i64::from(m) * 60 + i64::from(s);
+    // Within half a day either way (UTC-12 to UTC+14), to the quarter hour.
+    let mut d = local - now.rem_euclid(86_400);
+    if d > 14 * 3600 {
+        d -= 86_400;
+    } else if d < -12 * 3600 {
+        d += 86_400;
+    }
+    (d as f64 / 900.0).round() as i64 * 900
 }
 
 fn unix_now() -> u64 {
@@ -367,7 +393,8 @@ impl Main {
             about_open: std::env::var("PLUGGED_ABOUT").is_ok(),
             snap: None,
             issues: Vec::new(),
-            dropouts: DropoutLog::default(),
+            history: crate::settings::load_history(),
+            utc_offset: utc_offset(),
             tracker: DropoutTracker::default(),
             // PLUGGED_TAB: start on a tab by name ("memory", "issues").
             tab: match std::env::var("PLUGGED_TAB")
@@ -375,6 +402,7 @@ impl Main {
                 .as_deref()
             {
                 Ok("issues") => Tab::Issues,
+                Ok("log") => Tab::Log,
                 Ok(name) => Bus::ALL
                     .into_iter()
                     .find(|b| b.label().to_lowercase() == name)
@@ -398,6 +426,7 @@ impl Main {
             engine: 0,
             engines_open: false,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
+            more_open: false,
             scanning: true,
             last_scan: None,
             changes: None,
@@ -441,8 +470,20 @@ impl Main {
         let now = unix_now();
         let (h, m, s) = plugged_probe::local_clock();
         let today = now.saturating_sub(u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s));
-        self.tracker.observe(&snap, now, &mut self.dropouts);
-        self.dropouts.prune(now.saturating_sub(30 * 86_400));
+        let before = self.history.events.len();
+        if let Some(old) = &self.snap {
+            for e in plugged_core::events::diff(old, &snap, now) {
+                self.history.push(e);
+            }
+        }
+        for id in self.tracker.observe(&snap, now, &mut self.history.dropouts) {
+            let e = plugged_core::events::dropout_event(&snap, &id, &self.history.dropouts, now);
+            self.history.push(e);
+        }
+        self.history.prune(now);
+        if self.history.events.len() != before {
+            self.save_history(cx);
+        }
         self.changes = self.snap.as_ref().map(|old| {
             let a: std::collections::HashSet<&str> =
                 old.connected().map(|d| d.id.as_str()).collect();
@@ -450,7 +491,7 @@ impl Main {
                 snap.connected().map(|d| d.id.as_str()).collect();
             a.symmetric_difference(&b).count()
         });
-        self.issues = issues(&snap, &self.dropouts, today);
+        self.issues = issues(&snap, &self.history.dropouts, today);
         if self
             .selected
             .as_ref()
@@ -509,6 +550,14 @@ impl Main {
             return;
         }
         self.scanning = true;
+        self.history.push(Event {
+            at: unix_now(),
+            kind: EventKind::Scan,
+            device: String::new(),
+            name: "Scan for hardware changes".into(),
+            detail: String::new(),
+        });
+        self.save_history(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             let snap = cx
@@ -900,6 +949,11 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if this.more_open {
+                    this.more_open = false;
+                    cx.notify();
+                    return;
+                }
                 if this.filter_open {
                     this.filter_open = false;
                     cx.notify();
@@ -947,6 +1001,7 @@ impl Main {
         let count = |tab: Tab| -> usize {
             match tab {
                 Tab::Issues => self.issues.len(),
+                Tab::Log => self.history.events.len(),
                 _ => snap
                     .map(|s| s.connected().filter(|d| tab.shows(d)).count())
                     .unwrap_or(0),
@@ -959,6 +1014,54 @@ impl Main {
             }
         }
         tabs.push(Tab::Issues);
+        tabs.push(Tab::Log);
+        // What fits beside the brand and the buttons; connection tabs that
+        // don't go into a More menu (All, Issues and Log always show).
+        let tab_w = |tab: Tab| {
+            18.0 + 6.0
+                + 2.0
+                + text_w(tab.label(), 12.5, false)
+                + text_w(&count(tab).to_string(), 10.5, true)
+        };
+        let right = if cfg!(target_os = "macos") {
+            235.0
+        } else {
+            370.0
+        } + if self.update_pill().is_some() {
+            75.0
+        } else {
+            0.0
+        };
+        let left = if cfg!(target_os = "macos") {
+            171.0
+        } else {
+            105.0
+        };
+        let avail = f32::from(window.viewport_size().width) - left - right - 40.0;
+        let fixed: f32 = tabs
+            .iter()
+            .filter(|t| !matches!(t, Tab::Bus(_)))
+            .map(|t| tab_w(*t))
+            .sum();
+        let buses: Vec<Tab> = tabs
+            .iter()
+            .copied()
+            .filter(|t| matches!(t, Tab::Bus(_)))
+            .collect();
+        let all_fit = fixed + buses.iter().map(|t| tab_w(*t)).sum::<f32>() <= avail;
+        let mut room = avail - fixed - 80.0;
+        let mut more: Vec<Tab> = Vec::new();
+        if !all_fit {
+            for b in &buses {
+                let w = tab_w(*b);
+                if w <= room && more.is_empty() {
+                    room -= w;
+                } else {
+                    more.push(*b);
+                }
+            }
+        }
+        tabs.retain(|t| !more.contains(t));
 
         // The whole bar drags the window; every control on it occludes the
         // bar, so a click on a tab is a click, not a drag. Windows finds the
@@ -1011,7 +1114,102 @@ impl Main {
             .items_center()
             .gap(px(2.0))
             .overflow_hidden();
+        let mut more_el = if more.is_empty() {
+            None
+        } else {
+            let hidden_on = more.contains(&self.tab);
+            let label = if hidden_on {
+                format!("{} {}", self.tab.label(), count(self.tab))
+            } else {
+                "More".to_string()
+            };
+            let mut menu = div()
+                .id("more-menu")
+                .mt(px(6.0))
+                .w(px(180.0))
+                .p(px(4.0))
+                .flex()
+                .flex_col()
+                .rounded(px(10.0))
+                .bg(t.raised)
+                .shadow(t.float())
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.more_open = false;
+                    cx.notify();
+                }));
+            for tab in &more {
+                let tab = *tab;
+                let on = tab == self.tab;
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!("more-{}", tab.label())))
+                        .h(px(28.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .when(on, |e| e.bg(t.sel_bg))
+                        .hover(|e| e.bg(t.hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.tab = tab;
+                            this.more_open = false;
+                            cx.notify();
+                        }))
+                        .child(tab.label())
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(10.5))
+                                .text_color(t.faint)
+                                .child(count(tab).to_string()),
+                        ),
+                );
+            }
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .child(
+                        div()
+                            .id("tab-more")
+                            .occlude()
+                            .h(px(26.0))
+                            .px(px(9.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded(px(7.0))
+                            .cursor_pointer()
+                            .text_color(if hidden_on { t.text } else { t.muted })
+                            .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
+                            .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
+                            .tooltip(tip(t, "More connections"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.more_open = !this.more_open;
+                                cx.notify();
+                            }))
+                            .child(label)
+                            .child(ico("chevron-down", 12.0, t.faint)),
+                    )
+                    .when(self.more_open, |e| {
+                        e.child(gpui::deferred(
+                            gpui::anchored().snap_to_window().child(menu),
+                        ))
+                    })
+                    .into_any_element(),
+            )
+        };
         for tab in tabs {
+            // The More menu sits after the connection tabs.
+            if tab == Tab::Issues
+                && let Some(m) = more_el.take()
+            {
+                row = row.child(m);
+            }
             let on = tab == self.tab;
             let n = count(tab);
             row = row.child(
@@ -1429,6 +1627,8 @@ impl Main {
         let total = full.visible().filter(|d| self.tab.shows(d)).count();
         let inner: AnyElement = if self.tab == Tab::Issues {
             self.issues_list(t, cx)
+        } else if self.tab == Tab::Log {
+            self.log_list(t, cx)
         } else if self.view == ViewMode::Table {
             self.table(t, snap, cx)
         } else {

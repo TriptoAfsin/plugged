@@ -36,7 +36,9 @@ One small settings file on your computer, `settings.json`, holding:
 | macOS | `~/Library/Application Support/io.github.TriptoAfsin.Plugged` |
 | Linux | `$XDG_CONFIG_HOME/plugged` (usually `~/.config/plugged`; inside the sandbox for Flatpak) |
 
-Delete the file and Plugged forgets. Reports and the `plugged report` command write only to the file or terminal you choose.
+Beside it, `events.json` holds the Log tab's events and drive dropouts from the last 30 days: when a device connected, disconnected, dropped out or changed speed, with its name, port and speed (no serial numbers or drive labels). Log › Clear history empties it.
+
+Delete the files and Plugged forgets. Reports and the `plugged report` command write only to the file or terminal you choose.
 
 ## 4. When Plugged goes online
 

@@ -6,6 +6,7 @@
 
 pub mod board;
 pub mod dropout;
+pub mod events;
 pub mod issues;
 pub mod model;
 pub mod report;
@@ -13,6 +14,7 @@ pub mod speed;
 
 pub use board::{Board, LaneSource, Placement};
 pub use dropout::{DropoutLog, DropoutTracker};
+pub use events::{Event, EventKind, History};
 pub use issues::{Issue, IssueKind, Severity, issues};
 pub use model::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot};
 pub use speed::Speed;

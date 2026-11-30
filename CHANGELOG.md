@@ -4,6 +4,15 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Log tab (F30): every connect, disconnect, drive dropout, speed change and scan, with its time, newest first and grouped by day. Kept for 30 days in `events.json` beside the settings; **Clear history** empties it. Click an event to select its device.
+
+### Changed
+- Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
+
+### Fixed
+- **Dropouts today** no longer resets when Plugged restarts: dropouts are saved with the event log (F05).
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

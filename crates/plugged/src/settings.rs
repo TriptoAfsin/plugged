@@ -3,7 +3,7 @@
 //! What Plugged remembers between runs: where its window was, the Board
 //! view's mode, where the user says devices are plugged in and the update
 //! check. Kept in a small JSON file in the per-user app data folder
-//! (SPECIFICATION.md §7).
+//! (SPECIFICATION.md §7), with the 30-day event log beside it.
 
 use gpui::{App, Bounds, DisplayId, Window, WindowBounds, px, size};
 use serde::{Deserialize, Serialize};
@@ -109,6 +109,37 @@ fn save(s: &Settings) {
     }
     if let Ok(text) = serde_json::to_string_pretty(s) {
         // Write beside it, then rename: a crash mid-write can't leave half a file.
+        let tmp = f.with_extension("json.tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &f);
+        }
+    }
+}
+
+/// The event log and dropouts (F05, F30), kept beside the settings in
+/// `events.json`.
+fn history_file() -> Option<PathBuf> {
+    dir().map(|d| d.join("events.json"))
+}
+
+pub fn load_history() -> plugged_core::History {
+    history_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Save the event log (write beside it, then rename). Blocks on the disk:
+/// call it off the UI thread. Saves run one at a time, so an older copy
+/// can't land after a newer one.
+pub fn save_history(h: &plugged_core::History) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(f) = history_file() else { return };
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(text) = serde_json::to_string(h) {
         let tmp = f.with_extension("json.tmp");
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, &f);

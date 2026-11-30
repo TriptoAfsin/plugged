@@ -11,6 +11,8 @@ pub enum Tab {
     All,
     Bus(Bus),
     Issues,
+    /// The event log (F30).
+    Log,
 }
 
 impl Tab {
@@ -19,12 +21,13 @@ impl Tab {
             Tab::All => "All",
             Tab::Bus(b) => b.label(),
             Tab::Issues => "Issues",
+            Tab::Log => "Log",
         }
     }
 
     pub fn shows(self, d: &Device) -> bool {
         match self {
-            Tab::All | Tab::Issues => true,
+            Tab::All | Tab::Issues | Tab::Log => true,
             Tab::Bus(b) => d.bus == b,
         }
     }
