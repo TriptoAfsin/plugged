@@ -324,6 +324,11 @@ pub struct Main {
     _watch: Option<plugged_probe::Watcher>,
     _appearance: Subscription,
     _moved: Subscription,
+    _activation: Subscription,
+    /// The window is the one in front: no notifications then (F31).
+    window_active: bool,
+    /// System notifications on (Settings, F31).
+    notifications: bool,
     /// Bumped on every move or resize; the save waits until it settles.
     place_gen: u64,
     /// The update check (About card, title bar pill).
@@ -402,6 +407,9 @@ impl Main {
         })
         .detach();
         let appearance = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
+        let activation = cx.observe_window_activation(window, |this, window, _| {
+            this.window_active = window.is_window_active();
+        });
         // Remember where the window is, 600 ms after it stops moving.
         let moved = cx.observe_window_bounds(window, |this, window, cx| {
             this.place_gen += 1;
@@ -548,6 +556,9 @@ impl Main {
             _watch: watch,
             _appearance: appearance,
             _moved: moved,
+            _activation: activation,
+            window_active: true,
+            notifications: saved.notifications,
             place_gen: 0,
             update: match saved.latest {
                 Some(r) if crate::update::is_newer(&r) => UpdateState::Available(r),
@@ -594,7 +605,38 @@ impl Main {
                 snap.connected().map(|d| d.id.as_str()).collect();
             a.symmetric_difference(&b).count()
         });
+        let old_issues: std::collections::HashSet<String> = self
+            .issues
+            .iter()
+            .map(|i| format!("{}|{:?}", i.device, i.kind))
+            .collect();
+        let had_snapshot = self.snap.is_some();
         self.issues = issues(&snap, &self.history.dropouts, today);
+        // New problems while the window isn't in front: a notification (F31).
+        if had_snapshot && self.notifications && !self.window_active {
+            let new: Vec<&Issue> = self
+                .issues
+                .iter()
+                .filter(|i| i.severity != plugged_core::Severity::Info)
+                .filter(|i| !old_issues.contains(&format!("{}|{:?}", i.device, i.kind)))
+                .collect();
+            match new.as_slice() {
+                [] => {}
+                [one] => crate::notify::show(&one.title, &one.advice),
+                many => crate::notify::show(
+                    &format!("{} new issues", many.len()),
+                    &many
+                        .iter()
+                        .take(3)
+                        .map(|i| i.title.as_str())
+                        .collect::<Vec<_>>()
+                        .join(
+                            "
+",
+                        ),
+                ),
+            }
+        }
         if self
             .selected
             .as_ref()

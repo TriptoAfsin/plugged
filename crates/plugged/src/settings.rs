@@ -58,6 +58,9 @@ pub struct Settings {
     pub fleet_dir: Option<String>,
     #[serde(default)]
     pub fleet_share: bool,
+    /// System notifications for dropouts and new problems (F31).
+    #[serde(default = "yes")]
+    pub notifications: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +79,7 @@ impl Default for Settings {
             names: Default::default(),
             fleet_dir: None,
             fleet_share: false,
+            notifications: true,
         }
     }
 }
