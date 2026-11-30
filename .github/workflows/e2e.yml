@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: E2E
+
+# End to end on real runners: the plugged command (tools/e2e_cli.py), the app
+# starting and staying up, the build-from-source script with the README's
+# package list, the one-line installers against the latest release, and a
+# command-only build on Alpine (musl, no GUI libraries).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  command:
+    name: Command (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Build the command (no GUI libraries needed)
+        run: cargo build --release --locked -p plugged-cli
+      - name: Command checks
+        shell: bash
+        run: python3 tools/e2e_cli.py target/release/plugged-cli
+
+  app:
+    name: App starts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      # Linux: the README's own package list, so the docs stay right, plus a
+      # virtual display and Mesa's software Vulkan to run the window on.
+      - name: Linux packages (README, Debian/Ubuntu line)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          line=$(grep -m1 '^| Debian, Ubuntu' README.md | sed -E 's/.*`(sudo apt install [^`]*)`.*/\1/')
+          echo "$line"
+          $line -y
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+      - name: Build and install from source (Linux, tools/install_from_source.sh)
+        if: runner.os == 'Linux'
+        run: |
+          PREFIX="$RUNNER_TEMP/p" sh tools/install_from_source.sh
+          test -x "$RUNNER_TEMP/p/bin/plugged"
+          test -f "$RUNNER_TEMP/p/share/applications/io.github.TriptoAfsin.Plugged.desktop"
+          grep -q "^Exec=$RUNNER_TEMP/p/bin/plugged" "$RUNNER_TEMP/p/share/applications/io.github.TriptoAfsin.Plugged.desktop"
+          echo "APP=$RUNNER_TEMP/p/bin/plugged" >> "$GITHUB_ENV"
+      - name: Build (Windows, macOS)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          cargo build --release --locked -p plugged
+          echo "APP=$PWD/target/release/plugged" >> "$GITHUB_ENV"
+      - name: The app opens and stays up for 15 s (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export APPDATA="$RUNNER_TEMP/appdata" XDG_CONFIG_HOME="$RUNNER_TEMP/config"
+          xvfb-run -a -s "-screen 0 1280x800x24" "$APP" > app.log 2>&1 &
+          sleep 15
+          if pgrep -x plugged > /dev/null; then echo "Plugged is running"; pkill -x plugged; else cat app.log; exit 1; fi
+          # The app binary is the command too on Linux.
+          "$APP" --version
+      - name: The app opens and stays up for 15 s (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "$APP" > app.log 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 $pid 2>/dev/null; then echo "Plugged is running"; kill $pid; else cat app.log; exit 1; fi
+          "$APP" --version
+      - name: The app opens and stays up for 15 s (Windows; software rendering if the runner has no GPU)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\appdata"
+          $p = Start-Process "$env:APP.exe" -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "Plugged exited with $($p.ExitCode)" }
+          "Plugged is running"
+          Stop-Process -Id $p.Id -Force
+
+  installers:
+    name: Installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libvulkan1
+      - name: install.sh, then --uninstall (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          sh tools/install.sh --prefix "$RUNNER_TEMP/p"
+          "$RUNNER_TEMP/p/bin/plugged" --version
+          "$RUNNER_TEMP/p/bin/plugged" summary
+          sh tools/install.sh --prefix "$RUNNER_TEMP/p" --uninstall
+          test ! -e "$RUNNER_TEMP/p/bin/plugged"
+          if [ "$RUNNER_OS" = macOS ]; then test ! -e "$HOME/Applications/Plugged.app"; fi
+      - name: install.ps1, then -Uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\p"
+          & ./tools/install.ps1 -Dir $dir
+          & "$dir\bin\plugged.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "plugged --version failed" }
+          & "$dir\bin\plugged.exe" summary
+          & ./tools/install.ps1 -Dir $dir -Uninstall
+          if (Test-Path $dir) { throw "still there after -Uninstall" }
+
+  alpine:
+    name: Command from source (Alpine, musl)
+    runs-on: ubuntu-latest
+    container: rust:alpine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools (the README's Alpine line)
+        run: apk add --no-cache build-base python3
+      - name: install_from_source.sh --cli
+        run: |
+          PREFIX=/tmp/p sh tools/install_from_source.sh --cli
+          python3 tools/e2e_cli.py /tmp/p/bin/plugged
