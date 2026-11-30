@@ -34,6 +34,7 @@ All notable changes to Plugged. Dates are UTC.
 - Connection tabs that don't fit in the title bar go into a **More** menu; All, Issues and Log always show.
 
 ### Fixed
+- macOS: plugging in a display, a Thunderbolt or other PCIe device now updates Plugged straight away, not only USB devices and drives.
 - Linux: the AppImage carries the keyboard (libxkbcommon, libxkbcommon-x11, libxcb-xkb) and Wayland client libraries, so it starts on systems that don't have them.
 - In the Board view, the tabs and the KPI tiles did nothing; they now open their list.
 - A card's summary tooltip could cover the tooltip of the device row under the pointer; it now shows over the card's heading only.

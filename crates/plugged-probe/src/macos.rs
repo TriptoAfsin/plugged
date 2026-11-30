@@ -723,8 +723,11 @@ fn drain_borrowed(it: IoObject) -> usize {
     }
 }
 
-/// USB and storage arrivals and removals, through IOKit match
-/// notifications on a thread with its own run loop. Listening only.
+/// USB, storage, PCIe (including Thunderbolt-attached devices) and display
+/// arrivals and removals, through IOKit match notifications on a thread
+/// with its own run loop. Listening only. A class a Mac doesn't have simply
+/// never matches (IODisplayConnect on Intel Macs, DCPAVServiceProxy for
+/// Apple silicon's display ports).
 #[allow(unsafe_code)]
 pub fn watch(callback: Callback) -> Option<Watch> {
     let refcon = Box::into_raw(Box::new(callback)) as usize;
@@ -743,7 +746,13 @@ pub fn watch(callback: Callback) -> Option<Watch> {
                     IONotificationPortGetRunLoopSource(port),
                     kCFRunLoopDefaultMode,
                 );
-                for class in [c"IOUSBHostDevice", c"IOBlockStorageDevice"] {
+                for class in [
+                    c"IOUSBHostDevice",
+                    c"IOBlockStorageDevice",
+                    c"IOPCIDevice",
+                    c"IODisplayConnect",
+                    c"DCPAVServiceProxy",
+                ] {
                     for kind in [c"IOServiceFirstMatch", c"IOServiceTerminate"] {
                         let mut it = 0;
                         let name = CString::from(class);
