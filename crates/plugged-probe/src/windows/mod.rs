@@ -4,6 +4,7 @@
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
 mod cm;
+pub mod leftovers;
 mod smbios;
 mod usb;
 

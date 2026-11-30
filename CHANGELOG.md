@@ -7,6 +7,7 @@ All notable changes to Plugged. Dates are UTC.
 ### Added
 - Log tab (F30): every connect, disconnect, drive dropout, speed change and scan, with its time, newest first and grouped by day. Kept for 30 days in `events.json` beside the settings; **Clear history** empties it. Click an event to select its device.
 
+- Windows: a **Leftovers** tab lists devices Windows remembers that aren't connected (Device Manager's hidden devices) and the driver packages in its driver store, each marked **Safe to remove**, **Remove with care** (a network adapter's fixed IP, a drive letter, a COM port) or **Leave alone**, with who uses each package. Plugged never removes anything itself: each row has **Copy command** (`pnputil /remove-device …` or `pnputil /delete-driver …`) to run in Terminal (Admin), and Device Manager is a click away.
 - **Export** in the status bar saves a Markdown, JSON or CSV report wherever you choose (F51), as `plugged report` does.
 - The detail panel shows **Raw properties** (everything the system reported, folded away, with Copy all; F55), the power a USB device asks for (F23), whether a drive is removable, and the driver's provider.
 - macOS: a menu bar (About, Quit, View), and ⌘Q quits.

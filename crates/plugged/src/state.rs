@@ -13,6 +13,8 @@ pub enum Tab {
     Issues,
     /// The event log (F30).
     Log,
+    /// Devices that aren't connected and old driver packages (Windows).
+    Leftovers,
 }
 
 impl Tab {
@@ -22,12 +24,13 @@ impl Tab {
             Tab::Bus(b) => b.label(),
             Tab::Issues => "Issues",
             Tab::Log => "Log",
+            Tab::Leftovers => "Leftovers",
         }
     }
 
     pub fn shows(self, d: &Device) -> bool {
         match self {
-            Tab::All | Tab::Issues | Tab::Log => true,
+            Tab::All | Tab::Issues | Tab::Log | Tab::Leftovers => true,
             Tab::Bus(b) => d.bus == b,
         }
     }

@@ -201,6 +201,9 @@ mod about_view;
 #[path = "log_view.rs"]
 mod log_view;
 
+#[path = "leftovers_view.rs"]
+mod leftovers_view;
+
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
 const ENGINES: [(&str, &str, &str, &str); 4] = [
@@ -261,6 +264,11 @@ pub struct Main {
     id_copied: bool,
     /// The detail panel's Raw properties section is open (F55).
     raw_open: bool,
+    /// The Leftovers tab's list, read when it first shows (Windows).
+    leftovers: Option<plugged_core::Leftovers>,
+    leftovers_loading: bool,
+    /// Which Copy command button says Copied.
+    copied_cmd: Option<String>,
     /// The status bar's Export menu is open.
     export_open: bool,
     /// "Saved …" or why a save failed, shown in the status bar for a moment.
@@ -429,6 +437,7 @@ impl Main {
             {
                 Ok("issues") => Tab::Issues,
                 Ok("log") => Tab::Log,
+                Ok("leftovers") => Tab::Leftovers,
                 Ok(name) => Bus::ALL
                     .into_iter()
                     .find(|b| b.label().to_lowercase() == name)
@@ -460,6 +469,9 @@ impl Main {
                 .unwrap_or(0),
             id_copied: false,
             raw_open: false,
+            leftovers: None,
+            leftovers_loading: false,
+            copied_cmd: None,
             export_open: false,
             export_note: None,
             engines_open: false,
@@ -935,6 +947,10 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The Leftovers tab reads its list the first time it shows.
+        if self.tab == Tab::Leftovers && self.leftovers.is_none() && !self.leftovers_loading {
+            self.load_leftovers(cx);
+        }
         let t = self.theme(window);
         TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
         self.list_w = f32::from(window.viewport_size().width) - PANEL_W;
@@ -1079,6 +1095,7 @@ impl Main {
             match tab {
                 Tab::Issues => self.issues.len(),
                 Tab::Log => self.history.events.len(),
+                Tab::Leftovers => self.leftovers.as_ref().map_or(0, |l| l.ghosts.len()),
                 _ => snap
                     .map(|s| s.connected().filter(|d| tab.shows(d)).count())
                     .unwrap_or(0),
@@ -1092,6 +1109,10 @@ impl Main {
         }
         tabs.push(Tab::Issues);
         tabs.push(Tab::Log);
+        // Windows keeps devices and drivers after they're unplugged.
+        if cfg!(windows) {
+            tabs.push(Tab::Leftovers);
+        }
         // What fits beside the brand and the buttons; connection tabs that
         // don't go into a More menu (All, Issues and Log always show).
         let tab_w = |tab: Tab| {
@@ -1384,9 +1405,10 @@ impl Main {
                     .bg(t.well)
                     // Cards, Table and Board lay out devices; the Issues and
                     // Log tabs are lists, so the switch hides there.
-                    .when(matches!(self.tab, Tab::Issues | Tab::Log), |e| {
-                        e.invisible()
-                    })
+                    .when(
+                        matches!(self.tab, Tab::Issues | Tab::Log | Tab::Leftovers),
+                        |e| e.invisible(),
+                    )
                     .child(seg(
                         "cards",
                         "cards",
@@ -1722,6 +1744,8 @@ impl Main {
             self.issues_list(t, cx)
         } else if self.tab == Tab::Log {
             self.log_list(t, cx)
+        } else if self.tab == Tab::Leftovers {
+            self.leftovers_list(t, cx)
         } else if self.view == ViewMode::Table {
             self.table(t, snap, cx)
         } else {

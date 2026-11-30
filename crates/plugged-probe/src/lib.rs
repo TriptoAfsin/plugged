@@ -48,6 +48,21 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
+/// Devices Windows remembers that aren't connected, and the driver packages
+/// in its driver store, with how safe removing each one is. Read-only, and
+/// slower than a snapshot (it reads every device Windows ever saw): call it
+/// off the UI thread, when the user asks. Empty elsewhere.
+pub fn leftovers() -> plugged_core::Leftovers {
+    #[cfg(windows)]
+    {
+        windows::leftovers::leftovers()
+    }
+    #[cfg(not(windows))]
+    {
+        plugged_core::Leftovers::default()
+    }
+}
+
 /// Calls `on_change` (from an OS thread) whenever a device arrives or leaves.
 /// Keep the returned watcher alive; dropping it stops the notifications.
 pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Option<Watcher> {

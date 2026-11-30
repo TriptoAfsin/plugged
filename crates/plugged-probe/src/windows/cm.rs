@@ -5,9 +5,10 @@
 //! sets a property or changes a device's state.
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_GETIDLIST_FILTER_PRESENT, CM_Get_DevNode_PropertyW,
-    CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW, CM_Get_Device_Interface_List_SizeW,
-    CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_PropertyW, CM_LOCATE_DEVNODE_NORMAL,
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_GETIDLIST_FILTER_NONE, CM_GETIDLIST_FILTER_PRESENT,
+    CM_Get_DevNode_PropertyW, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW,
+    CM_Get_Device_Interface_List_SizeW, CM_Get_Device_Interface_ListW,
+    CM_Get_Device_Interface_PropertyW, CM_LOCATE_DEVNODE_NORMAL, CM_LOCATE_DEVNODE_PHANTOM,
     CM_Locate_DevNodeW, CR_BUFFER_SMALL, CR_SUCCESS,
 };
 use windows::Win32::Devices::Properties::DEVPROPTYPE;
@@ -51,6 +52,9 @@ pub const PCI_CUR_SPEED: DEVPROPKEY = key(PCI, 9);
 pub const PCI_CUR_WIDTH: DEVPROPKEY = key(PCI, 10);
 pub const PCI_MAX_SPEED: DEVPROPKEY = key(PCI, 11);
 pub const PCI_MAX_WIDTH: DEVPROPKEY = key(PCI, 12);
+// When the device last arrived and was last removed (FILETIME).
+pub const LAST_ARRIVAL: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29, 102);
+pub const LAST_REMOVAL: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29, 103);
 // Whether a paired device is connected right now (Bluetooth).
 pub const IS_CONNECTED: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29, 15);
 // Bluetooth battery level, 0–100 (Windows 10 2004 and later).
@@ -211,24 +215,45 @@ pub fn interface_prop(path: &str, k: &DEVPROPKEY) -> Option<Val> {
 }
 
 /// Instance IDs of every device that is present now. A query.
-#[allow(unsafe_code)]
 pub fn present_ids() -> Vec<String> {
+    id_list(CM_GETIDLIST_FILTER_PRESENT)
+}
+
+/// Instance IDs of every device Windows knows, connected or not (Device
+/// Manager's "Show hidden devices"). A query.
+pub fn all_ids() -> Vec<String> {
+    id_list(CM_GETIDLIST_FILTER_NONE)
+}
+
+/// `CM_Get_Device_ID_ListW` with a filter. A query.
+#[allow(unsafe_code)]
+fn id_list(filter: u32) -> Vec<String> {
     let mut len = 0u32;
     // SAFETY: size query into a local.
-    let cr = unsafe {
-        CM_Get_Device_ID_List_SizeW(&mut len, PCWSTR::null(), CM_GETIDLIST_FILTER_PRESENT)
-    };
+    let cr = unsafe { CM_Get_Device_ID_List_SizeW(&mut len, PCWSTR::null(), filter) };
     if cr != CR_SUCCESS || len == 0 {
         return Vec::new();
     }
     let mut buf = vec![0u16; len as usize];
     // SAFETY: `buf` has the length the size query returned.
-    let cr =
-        unsafe { CM_Get_Device_ID_ListW(PCWSTR::null(), &mut buf, CM_GETIDLIST_FILTER_PRESENT) };
+    let cr = unsafe { CM_Get_Device_ID_ListW(PCWSTR::null(), &mut buf, filter) };
     if cr != CR_SUCCESS {
         return Vec::new();
     }
     multi_sz(&buf)
+}
+
+/// The device node of a device that isn't connected (a phantom), to read
+/// its properties. `CM_LOCATE_DEVNODE_PHANTOM` only lets the lookup find
+/// non-present nodes; it changes nothing.
+#[allow(unsafe_code)]
+pub fn locate_phantom(id: &str) -> Option<u32> {
+    let w = wide(id);
+    let mut inst = 0u32;
+    // SAFETY: `w` is NUL-terminated and outlives the call.
+    let cr =
+        unsafe { CM_Locate_DevNodeW(&mut inst, PCWSTR(w.as_ptr()), CM_LOCATE_DEVNODE_PHANTOM) };
+    (cr == CR_SUCCESS).then_some(inst)
 }
 
 /// The device node handle for an instance ID. A lookup, not a change.
