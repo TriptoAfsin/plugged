@@ -177,6 +177,9 @@ pub fn eject(dev: &str) -> Result<(), String> {
 
 pub fn snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
+    // A USB 3 device whose top speed had to be estimated (no access to its
+    // descriptors without root).
+    let mut usb_estimated = false;
     // The name lists are a few MB of text: read and parsed once per run,
     // not on every plug-in.
     static PCI_IDS: std::sync::OnceLock<Ids> = std::sync::OnceLock::new();
@@ -244,9 +247,23 @@ pub fn snapshot() -> Snapshot {
         let bcd = read(p.join("version"))
             .and_then(|v| v.trim().parse::<f32>().ok())
             .unwrap_or(2.0);
-        let capable = match running {
-            Some(r) if bcd >= 3.0 && r.mbps() < 5_000 => Some(Speed::USB_5G),
-            r => r,
+        // The device's own top speed from its BOS descriptor when the node
+        // can be read; otherwise estimated from the USB version it reports.
+        let bos = match (
+            read(p.join("busnum")).and_then(|v| v.parse::<u32>().ok()),
+            read(p.join("devnum")).and_then(|v| v.parse::<u32>().ok()),
+        ) {
+            (Some(b), Some(d)) if bcd >= 3.0 => bos_top_speed(b, d),
+            _ => None,
+        };
+        if bcd >= 3.0 && bos.is_none() {
+            usb_estimated = true;
+        }
+        let capable = match (bos, running) {
+            (Some(top), Some(r)) if top.mbps() > r.mbps() => Some(top),
+            (Some(_), r) => r,
+            (None, Some(r)) if bcd >= 3.0 && r.mbps() < 5_000 => Some(Speed::USB_5G),
+            (None, r) => r,
         };
         if kind == Kind::BluetoothRadio {
             let id = format!("bt:{n}");
@@ -744,6 +761,12 @@ pub fn snapshot() -> Snapshot {
         plugged_core::board::is_chipset_uplink(&h).then(|| (h, pcie_link(&dir, "current")))
     });
     crate::common::finish_board(&mut snap, Some(board), &chains, uplink);
+    if usb_estimated {
+        snap.notes.push(
+            "USB devices' top speeds are estimated from their USB version: reading them exactly needs root (sudo plugged)."
+                .into(),
+        );
+    }
     // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
     attach_net(&mut snap.devices);
     // Drives: temperature where the kernel shows it (F32).
@@ -863,6 +886,96 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
         })
         .ok()?;
     Some(Watch)
+}
+
+/// `struct usbdevfs_ctrltransfer` from <linux/usbdevice_fs.h>.
+#[repr(C)]
+struct CtrlTransfer {
+    request_type: u8,
+    request: u8,
+    value: u16,
+    index: u16,
+    length: u16,
+    timeout: u32,
+    data: *mut libc::c_void,
+}
+
+/// USBDEVFS_CONTROL: _IOWR('U', 0, struct usbdevfs_ctrltransfer).
+const USBDEVFS_CONTROL: libc::c_ulong = 0xc018_5500;
+
+/// A USB device's top speed from its BOS descriptor: GET_DESCRIPTOR (a
+/// standard read request, USB 3.2 §9.4.3) through usbfs. Needs write access
+/// to /dev/bus/usb/BBB/DDD (root, or a udev rule); None without it.
+#[allow(unsafe_code)]
+fn bos_top_speed(bus: u32, dev: u32) -> Option<Speed> {
+    let path = std::ffi::CString::new(format!("/dev/bus/usb/{bus:03}/{dev:03}")).ok()?;
+    // SAFETY: a NUL-terminated path; the descriptor is closed below.
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return None;
+    }
+    /// One GET_DESCRIPTOR(BOS) of `len` bytes into `buf`.
+    fn get(fd: libc::c_int, buf: &mut [u8; 512], len: u16) -> Option<usize> {
+        let mut t = CtrlTransfer {
+            request_type: 0x80, // device to host, standard, device
+            request: 6,         // GET_DESCRIPTOR
+            value: 0x0f << 8,   // BOS
+            index: 0,
+            length: len,
+            timeout: 1000,
+            data: buf.as_mut_ptr().cast(),
+        };
+        // SAFETY: `t` points at `buf`, which holds at least `len` bytes.
+        let n = unsafe { libc::ioctl(fd, USBDEVFS_CONTROL, &mut t as *mut CtrlTransfer) };
+        (n >= 0).then_some(n as usize)
+    }
+    let mut buf = [0u8; 512];
+    let total = get(fd, &mut buf, 5)
+        .filter(|n| *n >= 5)
+        .map(|_| u16::from_le_bytes([buf[2], buf[3]]).min(512));
+    let got = total.and_then(|t| get(fd, &mut buf, t));
+    // SAFETY: the descriptor opened above.
+    unsafe { libc::close(fd) };
+    parse_bos(&buf[..got?])
+}
+
+/// The fastest link a BOS descriptor promises: SuperSpeed (5 Gbps), or the
+/// highest SuperSpeedPlus sublink rate (10 or 20 Gbps).
+fn parse_bos(b: &[u8]) -> Option<Speed> {
+    let mut best: Option<u32> = None;
+    let mut i = 5;
+    while i + 3 <= b.len() {
+        let len = b[i] as usize;
+        if len < 3 || i + len > b.len() {
+            break;
+        }
+        if b[i + 1] == 0x10 {
+            match b[i + 2] {
+                0x03 => best = best.max(Some(5_000)),
+                0x0a if len >= 12 => {
+                    let count = (b[i + 4] & 0x1f) as usize + 1;
+                    for k in 0..count {
+                        let o = i + 12 + k * 4;
+                        if o + 4 > i + len {
+                            break;
+                        }
+                        let a = u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+                        let exp = (a >> 4) & 0x3;
+                        let mantissa = a >> 16;
+                        let mbps = match exp {
+                            3 => mantissa * 1000,
+                            2 => mantissa,
+                            _ => 0,
+                        };
+                        best = best.max(Some(mbps));
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += len;
+    }
+    best.filter(|m| *m >= 5_000).map(|mbps| Speed::Usb { mbps })
 }
 
 /// Drive health (F32) without root: the drive's temperature from its hwmon
@@ -1067,6 +1180,26 @@ fn interesting(msg: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bos_speeds() {
+        // BOS header, USB 2.0 extension, SuperSpeed, SuperSpeedPlus with one
+        // 10 Gbps sublink pair (Gen 2x1).
+        let mut b = vec![5, 0x0f, 0, 0, 3];
+        b.extend([7, 0x10, 0x02, 0, 0, 0, 0]);
+        b.extend([10, 0x10, 0x03, 0, 0x0e, 0, 1, 0x0a, 0xff, 0x07]);
+        let ssp = [20u8, 0x10, 0x0a, 0, 0x01, 0, 0, 0, 0, 0, 0, 0];
+        let mut ssp = ssp.to_vec();
+        for attr in [0x000a_0030u32, 0x000a_00b0u32] {
+            ssp.extend(attr.to_le_bytes());
+        }
+        b.extend(ssp);
+        let total = b.len() as u16;
+        b[2..4].copy_from_slice(&total.to_le_bytes());
+        assert_eq!(parse_bos(&b), Some(Speed::USB_10G));
+        assert_eq!(parse_bos(&b[..17 + 5]), Some(Speed::USB_5G));
+        assert_eq!(parse_bos(&[5, 0x0f, 5, 0, 0]), None);
+    }
 
     #[test]
     fn only_hardware_uevents_rescan() {

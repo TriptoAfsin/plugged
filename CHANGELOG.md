@@ -10,6 +10,7 @@ All notable changes to Plugged. Dates are UTC.
 - Linux: the AppImage carries Mesa's software Vulkan driver and uses it only on systems with no Vulkan driver at all (no GPU, virtual machines), so the window opens there too.
 
 ### Fixed
+- Linux: a USB device's top speed comes from its own capability descriptor (BOS) when Plugged can read it (running with sudo, or a udev rule), so a 10 Gbps drive on a 5 Gbps port is flagged; otherwise it's estimated from the USB version as before, and the status bar says so.
 - Linux: with no Vulkan driver, Plugged said nothing and quit; it now says what to install and that the `plugged` command works without it.
 
 ## [0.6.0] - 2026-11-30
