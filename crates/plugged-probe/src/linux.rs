@@ -901,7 +901,8 @@ struct CtrlTransfer {
 }
 
 /// USBDEVFS_CONTROL: _IOWR('U', 0, struct usbdevfs_ctrltransfer).
-const USBDEVFS_CONTROL: libc::c_ulong = 0xc018_5500;
+/// (glibc takes the request as an unsigned long, musl as an int: cast at the call.)
+const USBDEVFS_CONTROL: u32 = 0xc018_5500;
 
 /// A USB device's top speed from its BOS descriptor: GET_DESCRIPTOR (a
 /// standard read request, USB 3.2 §9.4.3) through usbfs. Needs write access
@@ -926,7 +927,7 @@ fn bos_top_speed(bus: u32, dev: u32) -> Option<Speed> {
             data: buf.as_mut_ptr().cast(),
         };
         // SAFETY: `t` points at `buf`, which holds at least `len` bytes.
-        let n = unsafe { libc::ioctl(fd, USBDEVFS_CONTROL, &mut t as *mut CtrlTransfer) };
+        let n = unsafe { libc::ioctl(fd, USBDEVFS_CONTROL as _, &mut t as *mut CtrlTransfer) };
         (n >= 0).then_some(n as usize)
     }
     let mut buf = [0u8; 512];
