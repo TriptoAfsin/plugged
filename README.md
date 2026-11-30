@@ -37,7 +37,14 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Search online** for any device, by model and hardware ID (never your drive labels or serials), on Google, DuckDuckGo, Bing or a hardware-ID site.
 - **Scan for hardware changes** (F5), plus live updates whenever something is plugged in or removed.
 - **Board view**: which devices get PCIe lanes from the CPU and which share the chipset's link, the board's PCIe and M.2 slots, and whether each device is on the back panel, the front panel or the board itself, with an optional drawing of the board.
-- **Tray popover** with issues and recently connected devices (planned).
+- **Network links**: each wired and Wi-Fi adapter's negotiated speed, duplex and error counters, and Wi-Fi channel, band, standard and signal. A gigabit adapter stuck at 100 Mbps, a half-duplex link or errors piling up become issues with what to check (the cable, the switch port).
+- **Drive health**: what each drive says about itself (Healthy, Warning, Failing), with temperature, wear and hours of use where the system shows them.
+- **Log**: every connect, disconnect, dropout, speed change and scan for the last 30 days.
+- **Leftovers** (Windows): devices Windows remembers that aren't connected, and old driver packages, each marked safe, careful or leave alone, with the command to remove it yourself.
+- **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
+- **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
+- **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines.
+- **Tray popover** with issues and recently connected devices (in progress).
 
 <table>
   <tr>
@@ -72,7 +79,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
   </tr>
 </table>
 
-<p align="center"><i>Planned tray popover (mockup):</i></p>
+<p align="center"><i>Tray popover, being built (design mockup):</i></p>
 
 <p align="center">
   <img src="docs/screenshots/tray-dark.png" width="360" alt="Tray popover, dark theme">
@@ -83,19 +90,19 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 
 Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
 
-## Planned features
+## Features
 
 | | |
 |---|---|
-| **First release (Windows)** | Inventory, running vs capable speeds, cards and table views, KPI strip and Issues, drive dropouts, bottleneck explainer, tray popover, Search online, Scan, event log, notifications, Safe eject, offline vendor and product names, driver details, Markdown/JSON/CSV report, dark and light themes, portable build, auto-update |
-| **Next** | Best free port, PCIe lane map, USB power budget, display link check, live throughput, drive health (SMART), device and port names, device history, `plugged` CLI, command palette, filter syntax (`bus:usb speed:<5gbps`), topology tree view, raw properties, accent colour, translations |
-| **Then** | macOS and Linux at the same level, USB-C charging and cable details where the system exposes them |
+| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build |
+| **In progress** | Tray popover (Windows and macOS), settings, command palette (Ctrl+K), topology tree view |
+| **Next** | Best free port, display link check, live throughput, device history, accent colour, translations, USB-C charging and cable details where the system exposes them |
 
 The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).
 
 ## Fast and light
 
-Event-driven, no polling, no web view, no background service. Targets: under 400 ms to open, 0 % CPU when idle, under 40 MB of memory with the window open.
+Event-driven, no polling, no web view, no background service. Measured on Windows (details in [docs/perf.md](docs/perf.md)): about 0 % CPU when idle, window open or minimised, and 75 to 120 MB of memory with the window open, most of it the graphics driver.
 
 ## Install
 
