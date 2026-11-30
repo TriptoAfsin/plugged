@@ -10,6 +10,8 @@ mod notify;
 mod settings;
 mod state;
 mod theme;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
 mod update;
 mod view;
 
@@ -158,8 +160,28 @@ fn main() {
             window.focus(&view.read(cx).focus_handle_clone());
             view
         });
-        if opened.is_err() {
-            cx.quit();
+        match opened {
+            Ok(handle) => {
+                // The tray icon and its popover (Windows, macOS).
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Ok(main) = handle.update(cx, |_, _, cx| cx.entity()) {
+                    tray::init(main.clone(), handle.into(), cx);
+                    // PLUGGED_TRAY: open the popover at start (screenshots).
+                    if std::env::var("PLUGGED_TRAY").is_ok()
+                        && let Some(d) = cx.primary_display()
+                    {
+                        let b = d.bounds();
+                        let (x, y) = (
+                            f64::from(f32::from(b.size.width)) - 200.0,
+                            f64::from(f32::from(b.size.height)) - 20.0,
+                        );
+                        view::toggle_tray_popover(main, handle.into(), x, y, cx);
+                    }
+                }
+                #[cfg(not(any(windows, target_os = "macos")))]
+                let _ = handle;
+            }
+            Err(_) => cx.quit(),
         }
         cx.activate(true);
     });

@@ -5,6 +5,7 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
+- **Tray icon** (F06), Windows and macOS: Plugged's icon in the notification area or menu bar, with a red dot while there are problems. Clicking it opens a popover with the issues, recently connected devices and counts per connection; a click on any of them opens the window there. Linux follows later (it needs a StatusNotifier host).
 - **Command palette** (Ctrl+K, ⌘K; F52): every device, action and setting from the keyboard. Type part of a name and Enter: select a device, eject a drive, switch view or tab, export a report, open a settings section. Words match the start of words.
 - **Tree view** (Ctrl+4, the fourth view button; F56): controller or hub › port › device as an outline with the table's columns; a slow link is highlighted where it sits in the chain, and controllers fold.
 - **Settings** (Ctrl+, or ⌘,, the sliders button in the title bar, or the app menu): theme (System, Dark, Light), the detail panel, showing virtual and software devices, the update check, notifications, the log and its folder, and Fleet.

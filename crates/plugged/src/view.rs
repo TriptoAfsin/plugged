@@ -234,6 +234,12 @@ mod palette_view;
 #[path = "tree_view.rs"]
 mod tree_view;
 
+#[cfg(any(windows, target_os = "macos"))]
+#[path = "tray_view.rs"]
+mod tray_view;
+#[cfg(any(windows, target_os = "macos"))]
+pub use tray_view::toggle_tray_popover;
+
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
 const ENGINES: [(&str, &str, &str, &str); 4] = [
@@ -657,6 +663,13 @@ impl Main {
             .map(|i| format!("{}|{:?}", i.device, i.kind))
             .collect();
         let had_snapshot = self.snap.is_some();
+        // The tray icon's dot: problems or warnings exist.
+        #[cfg(any(windows, target_os = "macos"))]
+        crate::tray::set_dot(
+            issues(&snap, &self.history.dropouts, today)
+                .iter()
+                .any(|i| i.severity != plugged_core::Severity::Info),
+        );
         self.issues = issues(&snap, &self.history.dropouts, today);
         // New problems while the window isn't in front: a notification (F31).
         if had_snapshot && self.notifications && !self.window_active {
@@ -1220,6 +1233,12 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The tray popover places itself with the main window's scale.
+        #[cfg(any(windows, target_os = "macos"))]
+        tray_view::SCALE.store(
+            window.scale_factor().to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         // The Leftovers tab reads its list when it shows, and lets it go when
         // another tab does (it reads again in about 0.2 s).
         if self.tab == Tab::Leftovers {

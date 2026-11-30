@@ -19,6 +19,13 @@ anyhow = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+# The tray icon and its popover (F06): Windows and macOS. Linux needs a
+# StatusNotifier host and GTK, which the app doesn't otherwise use.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.27", default-features = false }
+# Already in the tree through gpui: decodes the tray icon's PNG.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 # Notifications for dropouts and slow links (F31) on macOS and Linux (D-Bus,
 # pure Rust). Windows shows its toasts through the windows crate gpui
 # already brings.
