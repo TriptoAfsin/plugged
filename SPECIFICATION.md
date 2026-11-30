@@ -164,7 +164,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
-| F60 | Auto-update | Checks GitHub Releases at most once a day (and a mirror `latest.json`, as Kitab does). Shows "Update available"; downloads only when the user clicks. Can be turned off. | ✓ | ✓ | ◐ (package managers update themselves) | M1 |
+| F60 | Auto-update | Checks at most once a day: `plugged.t21.dev/latest.json`, GitHub's API and the latest-release redirect, newest answer wins (as Kitab does). Shows an Update button; Download opens the release page in the browser (Plugged never downloads code itself, AGENTS.md §2 rule 11); Scoop and Homebrew copies offer their update command. Can be turned off. Store and Flatpak don't check. | ✓ | ✓ | ◐ (package managers update themselves) | M1 |
 | F61 | Start at login, tray only | Off by default. When on, starts hidden in the tray. | ✓ | ✓ | ✓ | M1 |
 | F62 | Density | Dense, Compact (default), Standard. | ✓ | ✓ | ✓ | M1 |
 | F63 | Accent colour | Presets plus any hex, adjusted for contrast (as Kitab). | ✓ | ✓ | ✓ | M2 |

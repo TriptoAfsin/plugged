@@ -5,9 +5,11 @@ All notable changes to Plugged. Dates are UTC.
 ## [Unreleased]
 
 ### Added
+- Update check (F60): once a day Plugged asks its website and GitHub for the latest version. A new one shows an **Update** button in the title bar; About shows what's new, with **Download** (opens the release page), or for Scoop and Homebrew a button that copies `scoop update plugged` / `brew upgrade --cask plugged`, and **Skip this version**. Turn it off in About › Check for updates once a day, or press Check now. Nothing is sent about you or your devices, and Plugged never downloads or installs anything itself. The Microsoft Store and Flatpak versions don't check: their stores update them.
 - Scoop on Windows: `scoop bucket add triptoafsin https://github.com/TriptoAfsin/scoop-bucket`, then `scoop install triptoafsin/plugged`. Installs for your account with no administrator prompt, with a Start menu shortcut and the `plugged` command.
 
 ### Fixed
+- Two settings changed at almost the same time (moving the window while setting where a device is plugged in) could undo one another.
 - Homebrew: the cask now follows every release (it had stayed at 0.2.1), and each new cask is installed and checked on Apple silicon and Intel Macs before it's published.
 - macOS: the Homebrew cask and the manual instructions remove only the quarantine flag (`xattr -dr com.apple.quarantine`) instead of every extended attribute. Upgrades quit a running Plugged first, and the build verifies the app's signature.
 

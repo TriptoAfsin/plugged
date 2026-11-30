@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What Plugged remembers between runs: where its window was, the Board
-//! view's mode and where the user says devices are plugged in. Kept in a
-//! small JSON file in the per-user app data folder (SPECIFICATION.md §7).
+//! view's mode, where the user says devices are plugged in and the update
+//! check. Kept in a small JSON file in the per-user app data folder
+//! (SPECIFICATION.md §7).
 
 use gpui::{App, Bounds, DisplayId, Window, WindowBounds, px, size};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ pub struct WindowPlace {
     pub maximized: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub window: Option<WindowPlace>,
@@ -27,6 +28,37 @@ pub struct Settings {
     /// The Board view's last mode: "lanes", "placement" or "drawing".
     #[serde(default)]
     pub board_mode: Option<String>,
+    /// About › Check for updates once a day. On unless turned off.
+    #[serde(default = "yes")]
+    pub update_check: bool,
+    /// When the last update check got an answer (Unix seconds), so a restart
+    /// doesn't ask again the same day.
+    #[serde(default)]
+    pub update_checked_at: u64,
+    /// What that check found, shown until the next one.
+    #[serde(default)]
+    pub latest: Option<crate::update::Release>,
+    /// A version the user said Skip to: its title bar pill stays hidden.
+    #[serde(default)]
+    pub skipped_update: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            window: None,
+            placements: Default::default(),
+            board_mode: None,
+            update_check: true,
+            update_checked_at: 0,
+            latest: None,
+            skipped_update: None,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The per-user folder: %APPDATA%\Plugged, ~/Library/Application
@@ -59,7 +91,18 @@ pub fn load() -> Settings {
         .unwrap_or_default()
 }
 
-pub fn save(s: &Settings) {
+/// Load, change and save the file, one change at a time: two changes made
+/// at once (a window move and a placement) can't undo each other. Blocks on
+/// the disk: call it off the UI thread.
+pub fn change(f: impl FnOnce(&mut Settings)) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = load();
+    f(&mut s);
+    save(&s);
+}
+
+fn save(s: &Settings) {
     let Some(f) = file() else { return };
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);

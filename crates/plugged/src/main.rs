@@ -9,6 +9,7 @@ mod assets;
 mod settings;
 mod state;
 mod theme;
+mod update;
 mod view;
 
 use gpui::{

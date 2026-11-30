@@ -224,6 +224,23 @@ pub struct Main {
     _moved: Subscription,
     /// Bumped on every move or resize; the save waits until it settles.
     place_gen: u64,
+    /// The update check (About card, title bar pill).
+    update: UpdateState,
+    update_auto: bool,
+    skipped_update: Option<String>,
+    /// "Copied" shows on the update command button for a moment.
+    update_copied: bool,
+}
+
+/// Where the update check is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum UpdateState {
+    /// Not checked yet this run, and nothing remembered.
+    Idle,
+    Checking,
+    UpToDate,
+    Available(crate::update::Release),
+    Failed(String),
 }
 
 /// What a placement is remembered by: the port, else the device.
@@ -281,9 +298,7 @@ impl Main {
                 if settled {
                     cx.background_executor()
                         .spawn(async move {
-                            let mut s = crate::settings::load();
-                            s.window = Some(place);
-                            crate::settings::save(&s);
+                            crate::settings::change(|s| s.window = Some(place));
                         })
                         .await;
                 }
@@ -291,6 +306,32 @@ impl Main {
             .detach();
         });
         let saved = crate::settings::load();
+        // The daily update check: 10 s after start if the last answer is a
+        // day old, then a day after each answer (SPECIFICATION.md F60).
+        if crate::update::Channel::current().checks() {
+            let due = saved.update_checked_at + crate::update::EVERY_SECS;
+            let first = due.saturating_sub(unix_now()).max(10);
+            cx.spawn(async move |this, cx| {
+                let mut wait = first;
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_secs(wait))
+                        .await;
+                    let Ok(on) = this.update(cx, |m, _| m.update_auto) else {
+                        break;
+                    };
+                    if on
+                        && this
+                            .update(cx, |m, cx| m.check_for_updates(false, cx))
+                            .is_err()
+                    {
+                        break;
+                    }
+                    wait = crate::update::EVERY_SECS;
+                }
+            })
+            .detach();
+        }
         Main {
             // PLUGGED_BOARD: start the Board view in a mode (screenshots).
             board_mode: BoardMode::from_key(
@@ -358,6 +399,13 @@ impl Main {
             _appearance: appearance,
             _moved: moved,
             place_gen: 0,
+            update: match saved.latest {
+                Some(r) if crate::update::is_newer(&r) => UpdateState::Available(r),
+                _ => UpdateState::Idle,
+            },
+            update_auto: saved.update_check,
+            skipped_update: saved.skipped_update,
+            update_copied: false,
         }
     }
 
@@ -420,11 +468,7 @@ impl Main {
         self.placements.insert(key, p);
         let placements = self.placements.clone();
         cx.background_executor()
-            .spawn(async move {
-                let mut s = crate::settings::load();
-                s.placements = placements;
-                crate::settings::save(&s);
-            })
+            .spawn(async move { crate::settings::change(|s| s.placements = placements) })
             .detach();
         cx.notify();
     }
@@ -432,11 +476,7 @@ impl Main {
     fn set_board_mode(&mut self, m: BoardMode, cx: &mut Context<Self>) {
         self.board_mode = m;
         cx.background_executor()
-            .spawn(async move {
-                let mut s = crate::settings::load();
-                s.board_mode = Some(m.key().to_string());
-                crate::settings::save(&s);
-            })
+            .spawn(async move { crate::settings::change(|s| s.board_mode = Some(m.key().to_string())) })
             .detach();
         cx.notify();
     }
@@ -1056,6 +1096,33 @@ impl Main {
                         cx,
                     )),
             )
+            .when_some(self.update_pill().map(str::to_string), |bar, v| {
+                bar.child(
+                    div()
+                        .id("update-pill")
+                        .occlude()
+                        .h(px(24.0))
+                        .px(px(9.0))
+                        .ml(px(4.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .rounded(px(12.0))
+                        .cursor_pointer()
+                        .bg(t.sel_bg)
+                        .text_color(t.accent)
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .hover(|d| d.opacity(0.85))
+                        .tooltip(tip(t, format!("Plugged {v} is out: see what's new")))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.about_open = true;
+                            cx.notify();
+                        }))
+                        .child(ico("refresh", 12.0, t.accent))
+                        .child("Update"),
+                )
+            })
             .child(
                 div()
                     .id("about-open")

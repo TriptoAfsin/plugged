@@ -277,3 +277,57 @@ jobs:
               echo "::warning::Couldn't start the update in $repo; its hourly run will catch up"
             fi
           done
+
+  # The website follows the release: the `landing` branch reruns its release
+  # script (download links and sizes, and latest.json with this version's
+  # CHANGELOG.md section), commits the result and deploys plugged.t21.dev.
+  # The app's update check asks plugged.t21.dev/latest.json alongside
+  # GitHub's rate-limited API, and the newest answer wins, so a late site does
+  # no harm. Deploying needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit for
+  # the account that owns t21.dev) and CLOUDFLARE_ACCOUNT_ID; without them
+  # the branch is still updated, and `npm run deploy` on it publishes.
+  website:
+    needs: [publish]
+    if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: landing
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update the site's release data
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/release.mjs
+          grep -q "\"version\": \"${TAG#v}\"" public/latest.json
+          if git diff --quiet; then
+            echo "The site already has $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: release data for $TAG"
+          git push origin HEAD:landing
+      - name: Deploy plugged.t21.dev
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN isn't set; run npm run deploy on the landing branch to publish the site"
+            exit 0
+          fi
+          npm ci
+          npm run build
+          npx wrangler deploy

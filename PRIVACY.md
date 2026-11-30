@@ -27,7 +27,8 @@ One small settings file on your computer, `settings.json`, holding:
 
 - where the window was and its size;
 - the Board view you last used;
-- where you said devices are plugged in (back panel, front panel or on the board), keyed by port.
+- where you said devices are plugged in (back panel, front panel or on the board), keyed by port;
+- the update check: whether it's on, when it last got an answer, the latest version and its notes, and a version you chose to skip.
 
 | Platform | Location |
 |---|---|
@@ -39,14 +40,14 @@ Delete the file and Plugged forgets. Reports and the `plugged report` command wr
 
 ## 4. When Plugged goes online
 
-Plugged makes no network connections by itself. It only hands a web address to your browser when you click one of these:
+Plugged's only network connection of its own is the update check below. Otherwise it only hands a web address to your browser when you click one of these:
 
 - **Search online**: opens a search for the selected device's model and hardware ID on the engine you choose (Google, DuckDuckGo, Bing or devicehunt.com). The query never contains serial numbers, drive labels or user names.
-- **About → GitHub repository, Report an issue, Releases, Privacy, Terms**: opens the project's pages on GitHub.
+- **About → GitHub repository, Report an issue, Releases, Privacy, Terms, Download**: opens the project's pages on GitHub.
 
 Once your browser opens those sites, their own privacy policies apply, not this one.
 
-**Updates.** Plugged doesn't check for updates today. If an update check is added, it will send nothing about you or your devices, run at most once a day, and have a setting to turn it off. This policy will be updated first. The Microsoft Store, Homebrew and Flatpak versions get updates from their stores and will not check on their own.
+**Update check, on unless you turn it off.** Ten seconds after Plugged opens if the last answer is more than a day old, and then once a day while it stays open, Plugged asks three places at once for the latest release's number and notes: Plugged's website (`plugged.t21.dev/latest.json`), GitHub's public API (`api.github.com/repos/TriptoAfsin/plugged/releases/latest`) and GitHub's latest-release page (`github.com/TriptoAfsin/plugged/releases/latest`, only to see which version it points to). Asking all three means one of them being down, busy or behind doesn't matter. The requests carry nothing about you or your devices; Cloudflare (which hosts the website) and GitHub see your IP address, as with any web request. Turn it off in About › Check for updates once a day; Check now still works when you press it. **Plugged never downloads or installs anything itself**: Download opens the release page in your browser, and the Scoop and Homebrew versions offer their update command (`scoop update plugged`, `brew upgrade --cask plugged`) to copy. **The Microsoft Store and Flatpak versions don't check at all**: the Store or Flatpak brings their updates.
 
 ## 5. Stores and package managers
 
@@ -66,7 +67,7 @@ Because we hold no personal data about you, there is nothing for us to access, c
 
 ## 9. Security
 
-Plugged has no network service and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
+Plugged has no network service, makes no connection other than the update check, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
 
 ## 10. Changes
 
