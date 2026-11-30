@@ -53,6 +53,11 @@ pub struct Settings {
     /// Names the user gave devices, by device ID (F42). Kept here only.
     #[serde(default)]
     pub names: std::collections::BTreeMap<String, String>,
+    /// The Fleet folder (F44), and whether this computer puts its report there.
+    #[serde(default)]
+    pub fleet_dir: Option<String>,
+    #[serde(default)]
+    pub fleet_share: bool,
 }
 
 impl Default for Settings {
@@ -69,6 +74,8 @@ impl Default for Settings {
             engine: None,
             panel_hidden: false,
             names: Default::default(),
+            fleet_dir: None,
+            fleet_share: false,
         }
     }
 }

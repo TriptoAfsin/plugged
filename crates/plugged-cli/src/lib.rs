@@ -11,6 +11,8 @@
 //! plugged ports           ports and what's on them
 //! plugged issues          issues only; exit code 1 when there are any
 //! plugged report --md | --json | --csv
+//! plugged report --json --to DIR   this computer's report into a shared
+//!                                  folder, as DIR/<host>.json (Fleet, F44)
 
 use plugged_core::{DropoutLog, issues, report};
 
@@ -33,6 +35,8 @@ pub const HELP: &str = "Usage: plugged <command>
   ports                ports and slots, and what's on them
   issues               issues only; exit code 1 when there are any
   report [--md|--json|--csv]
+  report --json --to DIR   write DIR/<this computer>.json for Fleet
+                           (a shared folder; run it from cron or Task Scheduler)
   --version            the version
 ";
 
@@ -142,8 +146,38 @@ pub fn run(args: Vec<String>) -> u8 {
             }
         }
         Some("report") => {
+            let meta = plugged_core::fleet::Meta {
+                host: plugged_probe::host_name(),
+                generated_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0),
+                plugged: env!("CARGO_PKG_VERSION").to_string(),
+            };
+            let to = args
+                .iter()
+                .position(|a| a == "--to")
+                .and_then(|i| args.get(i + 1));
+            if let Some(dir) = to {
+                let json = plugged_core::fleet::report_json(&snap, &list, &meta);
+                let path =
+                    std::path::Path::new(dir).join(plugged_core::fleet::file_name(&meta.host));
+                let tmp = path.with_extension("json.tmp");
+                // Written beside it, then renamed: a reader never sees half a file.
+                let r = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, &path));
+                return match r {
+                    Ok(()) => {
+                        println!("{}", path.display());
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Couldn't write {}: {e}", path.display());
+                        1
+                    }
+                };
+            }
             let out = if has("--json") {
-                report::json(&snap, &list)
+                plugged_core::fleet::report_json(&snap, &list, &meta)
             } else if has("--csv") {
                 report::csv(&snap)
             } else {

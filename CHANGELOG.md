@@ -7,6 +7,8 @@ All notable changes to Plugged. Dates are UTC.
 ### Added
 - Build from source: a README section with each distribution's packages, `tools/install_from_source.sh` (the app, or `--cli` for the command alone with no GUI libraries or GPU), and headless use.
 - One-line installers: `curl -fsSL https://plugged.t21.dev/install.sh | sh` (Linux and macOS; `--version`, `--prefix`, `--from-source`, `--cli`, `--uninstall`) and `irm https://plugged.t21.dev/install.ps1 | iex` (Windows, the portable build for your account). Both check the download against the release's SHA-256 checksums.
+- **Fleet** tab (F44): many computers in one view without a server. Pick a folder they all reach (a network share, NFS, Syncthing); each computer puts its report there (the tab's checkbox, or `plugged report --json --to <folder>` from cron or Task Scheduler), and the tab lists them worst first, with each one's issues and how old its report is.
+- `plugged report --json` now says which computer wrote it, when, and with which Plugged version.
 - Network links (F27): each wired and Wi-Fi adapter's negotiated speed, duplex, error counters, and Wi-Fi signal, channel, band and standard, in the detail panel. Windows reads all of it; Linux too (Wi-Fi rate and channel need `iw`); macOS reads speed and errors so far. New issues: a wired link below 1 Gbps (a damaged or two-pair cable, a slow or fixed-speed port), half duplex, errors piling up, a weak Wi-Fi signal; a multi-gig adapter on a 1 Gbps router is a note, not a warning.
 - Windows: when Direct3D can't start on the graphics card (an old GPU, a broken driver, some virtual machines and remote sessions), Plugged tries the other adapters, then Windows' software renderer, instead of not opening.
 

@@ -220,6 +220,22 @@ plugged report --json > "$(hostname).json"
 sudo plugged list               # Linux: memory module details need root
 ```
 
+### Many computers in one view (Fleet)
+
+Plugged has no server. Point every computer at one folder they all reach (an SMB share, an NFS mount, a Syncthing folder) and each writes its report there:
+
+```bash
+# Linux and macOS, hourly from cron
+0 * * * * plugged report --json --to /mnt/homelab/plugged
+```
+
+```powershell
+# Windows, hourly with Task Scheduler
+schtasks /create /tn "Plugged report" /sc hourly /tr "plugged report --json --to \\nas\homelab\plugged"
+```
+
+Then open the **Fleet** tab on any computer with the app, choose the same folder, and every machine is listed worst first: its problems and warnings (slow links, half-duplex or erroring network links, missing drivers, dropouts) and how old its report is. A computer running the app can also tick "Put this computer's report here" instead of a scheduled task.
+
 If something doesn't build or run on your system, [open an issue](https://github.com/TriptoAfsin/plugged/issues/new) with the distribution, its version, `uname -m` and the error.
 
 ## Privacy

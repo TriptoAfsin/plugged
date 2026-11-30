@@ -63,6 +63,32 @@ pub fn leftovers() -> plugged_core::Leftovers {
     }
 }
 
+/// This computer's name ("DESKTOP-7K2", "nas-01"), for Fleet reports.
+pub fn host_name() -> String {
+    #[cfg(windows)]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    }
+    #[cfg(unix)]
+    {
+        // Linux's kernel file; elsewhere the hostname command.
+        std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .ok()
+            .or_else(|| {
+                std::process::Command::new("hostname")
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            })
+            .map(|h| h.trim().to_string())
+            .unwrap_or_default()
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        String::new()
+    }
+}
+
 /// Safe eject (F33), the only state-changing call in Plugged (AGENTS.md §1),
 /// always through the system's own eject: `CM_Request_Device_EjectW` on
 /// Windows (as the taskbar does), `diskutil eject` on macOS (as Finder

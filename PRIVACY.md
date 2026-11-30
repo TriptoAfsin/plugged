@@ -29,6 +29,7 @@ One small settings file on your computer, `settings.json`, holding:
 - the Board view you last used;
 - where you said devices are plugged in (back panel, front panel or on the board), keyed by port;
 - names you gave devices;
+- the Fleet folder you chose, if any, and whether this computer puts its report there;
 - the update check: whether it's on, when it last got an answer, the latest version and its notes, and a version you chose to skip.
 
 | Platform | Location |
@@ -38,6 +39,8 @@ One small settings file on your computer, `settings.json`, holding:
 | Linux | `$XDG_CONFIG_HOME/plugged` (usually `~/.config/plugged`; inside the sandbox for Flatpak) |
 
 Beside it, `events.json` holds the Log tab's events and drive dropouts from the last 30 days: when a device connected, disconnected, dropped out or changed speed, with its name, port and speed (no serial numbers or drive labels). Log › Clear history empties it.
+
+**Fleet (off unless you turn it on).** If you choose a Fleet folder and tick "Put this computer's report here", Plugged writes this computer's report (its name, devices, speeds and issues; no serial numbers or drive labels) into that folder whenever something is plugged in or out, so that other computers you run can read it. The folder is yours: Plugged sends nothing over the network itself, and whoever can open the folder can read the reports.
 
 Delete the files and Plugged forgets. Reports and the `plugged report` command write only to the file or terminal you choose.
 

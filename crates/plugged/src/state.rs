@@ -15,6 +15,8 @@ pub enum Tab {
     Log,
     /// Devices that aren't connected and old driver packages (Windows).
     Leftovers,
+    /// Every computer whose report is in a shared folder (F44).
+    Fleet,
 }
 
 impl Tab {
@@ -25,12 +27,13 @@ impl Tab {
             Tab::Issues => "Issues",
             Tab::Log => "Log",
             Tab::Leftovers => "Leftovers",
+            Tab::Fleet => "Fleet",
         }
     }
 
     pub fn shows(self, d: &Device) -> bool {
         match self {
-            Tab::All | Tab::Issues | Tab::Log | Tab::Leftovers => true,
+            Tab::All | Tab::Issues | Tab::Log | Tab::Leftovers | Tab::Fleet => true,
             Tab::Bus(b) => d.bus == b,
         }
     }

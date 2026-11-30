@@ -212,6 +212,9 @@ mod log_view;
 #[path = "leftovers_view.rs"]
 mod leftovers_view;
 
+#[path = "fleet_view.rs"]
+mod fleet_view;
+
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
 const ENGINES: [(&str, &str, &str, &str); 4] = [
@@ -289,6 +292,13 @@ pub struct Main {
     leftovers_loading: bool,
     /// Which Copy command button says Copied.
     copied_cmd: Option<String>,
+    /// Fleet (F44): the shared folder, whether this computer writes its
+    /// report there, the reports read from it, and which host is open.
+    fleet_dir: Option<String>,
+    fleet_share: bool,
+    fleet: Option<Vec<plugged_core::fleet::Host>>,
+    fleet_loading: bool,
+    fleet_open: Option<String>,
     /// Safe eject: the device being ejected, or the last result for it
     /// (device ID, message, worked).
     ejecting: Option<String>,
@@ -465,6 +475,7 @@ impl Main {
                 Ok("issues") => Tab::Issues,
                 Ok("log") => Tab::Log,
                 Ok("leftovers") => Tab::Leftovers,
+                Ok("fleet") => Tab::Fleet,
                 Ok(name) => Bus::ALL
                     .into_iter()
                     .find(|b| b.label().to_lowercase() == name)
@@ -502,6 +513,11 @@ impl Main {
             leftovers: None,
             leftovers_loading: false,
             copied_cmd: None,
+            fleet_dir: saved.fleet_dir.clone(),
+            fleet_share: saved.fleet_share,
+            fleet: None,
+            fleet_loading: false,
+            fleet_open: None,
             ejecting: None,
             eject_note: None,
             export_open: false,
@@ -598,6 +614,8 @@ impl Main {
         }
         self.snap = Some(snap);
         self.snap_gen += 1;
+        // Fleet: this computer's report in the shared folder, when that's on.
+        self.share_fleet_report(cx);
         self.scanning = false;
         self.last_scan = Some((h, m));
         cx.notify();
@@ -1123,6 +1141,10 @@ impl Render for Main {
         } else if self.leftovers.is_some() {
             self.leftovers = None;
         }
+        // The Fleet tab reads its folder when it shows.
+        if self.tab == Tab::Fleet && self.fleet.is_none() && !self.fleet_loading {
+            self.load_fleet(cx);
+        }
         let t = self.theme(window);
         TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
         self.list_w = f32::from(window.viewport_size().width) - self.panel_w();
@@ -1276,6 +1298,7 @@ impl Main {
                 Tab::Issues => self.issues.len(),
                 Tab::Log => self.history.events.len(),
                 Tab::Leftovers => self.leftovers.as_ref().map_or(0, |l| l.ghosts.len()),
+                Tab::Fleet => self.fleet.as_ref().map_or(0, Vec::len),
                 _ => snap
                     .map(|s| s.connected().filter(|d| tab.shows(d)).count())
                     .unwrap_or(0),
@@ -1293,6 +1316,7 @@ impl Main {
         if cfg!(windows) {
             tabs.push(Tab::Leftovers);
         }
+        tabs.push(Tab::Fleet);
         // What fits beside the brand and the buttons; connection tabs that
         // don't go into a More menu (All, Issues and Log always show).
         let tab_w = |tab: Tab| {
@@ -1599,7 +1623,10 @@ impl Main {
                     // Cards, Table and Board lay out devices; the Issues and
                     // Log tabs are lists, so the switch hides there.
                     .when(
-                        matches!(self.tab, Tab::Issues | Tab::Log | Tab::Leftovers),
+                        matches!(
+                            self.tab,
+                            Tab::Issues | Tab::Log | Tab::Leftovers | Tab::Fleet
+                        ),
                         |e| e.invisible(),
                     )
                     .child(seg(
@@ -1936,6 +1963,8 @@ impl Main {
             self.log_list(t, cx)
         } else if self.tab == Tab::Leftovers {
             self.leftovers_list(t, cx)
+        } else if self.tab == Tab::Fleet {
+            self.fleet_list(t, cx)
         } else if self.view == ViewMode::Table {
             self.table(t, snap, cx)
         } else {
@@ -3454,7 +3483,15 @@ impl Main {
             return;
         };
         let text = match format {
-            "json" => plugged_core::report::json(&snap, &self.issues),
+            "json" => plugged_core::fleet::report_json(
+                &snap,
+                &self.issues,
+                &plugged_core::fleet::Meta {
+                    host: plugged_probe::host_name(),
+                    generated_at: unix_now(),
+                    plugged: env!("CARGO_PKG_VERSION").to_string(),
+                },
+            ),
             "csv" => plugged_core::report::csv(&snap),
             _ => plugged_core::report::markdown(&snap, &self.issues),
         };
