@@ -89,12 +89,13 @@ pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &
         while let Ok((mut x, mut y)) = rx.recv().await {
             let _ = cx.update(|cx| {
                 // Some panels don't say where they were clicked: the top right.
-                if x <= 0.0 && y <= 0.0 {
-                    if let Some(d) = cx.primary_display() {
-                        let b = d.bounds();
-                        x = f64::from(f32::from(b.size.width)) - 200.0;
-                        y = 30.0;
-                    }
+                if x <= 0.0
+                    && y <= 0.0
+                    && let Some(d) = cx.primary_display()
+                {
+                    let b = d.bounds();
+                    x = f64::from(f32::from(b.size.width)) - 200.0;
+                    y = 30.0;
                 }
                 crate::view::toggle_tray_popover(main.clone(), main_window, x, y, cx)
             });
