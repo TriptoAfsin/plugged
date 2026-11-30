@@ -44,7 +44,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines.
-- **Tray icon** (Windows, macOS) with a dot while there are problems, and a popover with the issues and recently connected devices.
+- **Tray icon** with a dot while there are problems, and a popover with the issues and recently connected devices.
 - **Command palette** (Ctrl+K), a **tree view** of controller › port › device, and **Settings** (Ctrl+,).
 
 <table>
@@ -95,8 +95,8 @@ Plugged **only reads**. It never installs, updates or disables drivers, never ch
 
 | | |
 |---|---|
-| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and popover (Windows, macOS), Settings, command palette, tree view |
-| **In progress** | Tray on Linux, exact USB top speeds on macOS |
+| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and popover, Settings, command palette, tree view |
+| **In progress** | Exact USB top speeds on macOS |
 | **Next** | Best free port, display link check, live throughput, device history, accent colour, translations, USB-C charging and cable details where the system exposes them |
 
 The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).

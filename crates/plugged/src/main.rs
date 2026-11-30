@@ -12,6 +12,9 @@ mod state;
 mod theme;
 #[cfg(any(windows, target_os = "macos"))]
 mod tray;
+#[cfg(target_os = "linux")]
+#[path = "tray_linux.rs"]
+mod tray;
 mod update;
 mod view;
 
@@ -163,7 +166,7 @@ fn main() {
         match opened {
             Ok(handle) => {
                 // The tray icon and its popover (Windows, macOS).
-                #[cfg(any(windows, target_os = "macos"))]
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 if let Ok(main) = handle.update(cx, |_, _, cx| cx.entity()) {
                     tray::init(main.clone(), handle.into(), cx);
                     // PLUGGED_TRAY: open the popover at start (screenshots).
@@ -178,7 +181,7 @@ fn main() {
                         view::toggle_tray_popover(main, handle.into(), x, y, cx);
                     }
                 }
-                #[cfg(not(any(windows, target_os = "macos")))]
+                #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                 let _ = handle;
             }
             Err(_) => cx.quit(),

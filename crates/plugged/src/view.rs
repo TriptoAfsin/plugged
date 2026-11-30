@@ -234,10 +234,10 @@ mod palette_view;
 #[path = "tree_view.rs"]
 mod tree_view;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[path = "tray_view.rs"]
 mod tray_view;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use tray_view::toggle_tray_popover;
 
 /// Search online: name, site, query URL and the site's own icon
@@ -664,7 +664,7 @@ impl Main {
             .collect();
         let had_snapshot = self.snap.is_some();
         // The tray icon's dot: problems or warnings exist.
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         crate::tray::set_dot(
             issues(&snap, &self.history.dropouts, today)
                 .iter()
@@ -1234,7 +1234,7 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The tray popover places itself with the main window's scale.
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         tray_view::SCALE.store(
             window.scale_factor().to_bits(),
             std::sync::atomic::Ordering::Relaxed,
