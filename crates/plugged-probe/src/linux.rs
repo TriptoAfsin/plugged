@@ -744,6 +744,8 @@ pub fn snapshot() -> Snapshot {
         plugged_core::board::is_chipset_uplink(&h).then(|| (h, pcie_link(&dir, "current")))
     });
     crate::common::finish_board(&mut snap, Some(board), &chains, uplink);
+    // Network adapters: link speed, duplex, errors, Wi-Fi (F27).
+    attach_net(&mut snap.devices);
 
     snap.devices.sort_by(|a, b| {
         a.bus
@@ -859,6 +861,135 @@ pub fn watch(callback: Box<dyn Fn() + Send + Sync>) -> Option<Watch> {
         })
         .ok()?;
     Some(Watch)
+}
+
+/// Network links (F27) from sysfs (`/sys/class/net/<if>`: speed, duplex,
+/// carrier, statistics), `/proc/net/wireless` (signal) and, when installed,
+/// `iw dev <if> link` (Wi-Fi rate and frequency). All reads.
+fn attach_net(devices: &mut [Device]) {
+    let wireless_proc = read("/proc/net/wireless").unwrap_or_default();
+    for net in dirs("/sys/class/net") {
+        let ifname = name_of(&net);
+        let target = real(&net);
+        if ifname == "lo" || target.to_string_lossy().contains("/virtual/") {
+            continue;
+        }
+        // The hardware behind it: a PCI function ("0000:05:00.0") or a USB
+        // interface ("1-2:1.0", whose device is "1-2").
+        let dev = real(&net.join("device"));
+        let comp = name_of(&dev);
+        let id = if comp.contains(':') && comp.contains('.') && comp.len() == 12 {
+            format!("pci:{comp}")
+        } else if let Some((usb, _)) = comp.split_once(':') {
+            format!("usb:{usb}")
+        } else {
+            continue;
+        };
+        let Some(d) = devices.iter_mut().find(|d| d.id == id) else {
+            continue;
+        };
+        let num = |f: &str| {
+            read(net.join(f))
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(-1)
+        };
+        let stat = |f: &str| num(&format!("statistics/{f}")).max(0) as u64;
+        let wireless = net.join("wireless").exists() || net.join("phy80211").exists();
+        let up = num("carrier") == 1 && read(net.join("operstate")).as_deref() != Some("down");
+        let speed = num("speed");
+        let mut link = plugged_core::NetLink {
+            interface: ifname.clone(),
+            wireless,
+            up,
+            mbps: (up && speed > 0).then_some(speed as u64),
+            full_duplex: match read(net.join("duplex")).as_deref() {
+                Some("full") if up => Some(true),
+                Some("half") if up => Some(false),
+                _ => None,
+            },
+            rx_packets: stat("rx_packets"),
+            tx_packets: stat("tx_packets"),
+            rx_errors: stat("rx_errors"),
+            tx_errors: stat("tx_errors"),
+            ..Default::default()
+        };
+        if wireless && up {
+            // "wlp2s0: 0000   55.  -55.  -256 ..." : quality out of 70, level dBm.
+            if let Some(line) = wireless_proc
+                .lines()
+                .find(|l| l.trim_start().starts_with(&format!("{ifname}:")))
+            {
+                let f: Vec<&str> = line.split_whitespace().collect();
+                let q = f
+                    .get(2)
+                    .and_then(|v| v.trim_end_matches('.').parse::<f64>().ok());
+                let lvl = f
+                    .get(3)
+                    .and_then(|v| v.trim_end_matches('.').parse::<f64>().ok());
+                link.signal = q.map(|q| (q / 70.0 * 100.0).clamp(0.0, 100.0) as u8);
+                link.rssi_dbm = lvl.filter(|l| *l < 0.0).map(|l| l as i32);
+            }
+            wifi_from_iw(&ifname, &mut link);
+        }
+        d.link = Some(link);
+    }
+}
+
+/// Rate, frequency and band from `iw dev <if> link`, if `iw` is installed.
+/// A read: `link` only reports the current association.
+fn wifi_from_iw(ifname: &str, link: &mut plugged_core::NetLink) {
+    let Ok(out) = std::process::Command::new("iw")
+        .args(["dev", ifname, "link"])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines().map(str::trim) {
+        let rate = |l: &str| {
+            l.split_whitespace()
+                .nth(2)
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| v as u64)
+        };
+        if let Some(rest) = line.strip_prefix("freq:") {
+            if let Ok(mhz) = rest.split_whitespace().next().unwrap_or("").parse::<f64>() {
+                let mhz = mhz as u32;
+                link.band = match mhz {
+                    2400..=2500 => Some("2.4 GHz".into()),
+                    4900..=5900 => Some("5 GHz".into()),
+                    5925..=7125 => Some("6 GHz".into()),
+                    _ => None,
+                };
+                link.channel = match mhz {
+                    2484 => Some(14),
+                    2412..=2472 => Some((mhz - 2407) / 5),
+                    5000..=5900 => Some((mhz - 5000) / 5),
+                    5955..=7115 => Some((mhz - 5950) / 5),
+                    _ => None,
+                };
+            }
+        } else if line.starts_with("rx bitrate:") {
+            link.mbps = rate(line).or(link.mbps);
+        } else if line.starts_with("tx bitrate:") {
+            link.tx_mbps = rate(line);
+            if line.contains("EHT-MCS") {
+                link.standard = Some("Wi-Fi 7 (802.11be)".into());
+            } else if line.contains("HE-MCS") {
+                link.standard = Some("Wi-Fi 6 (802.11ax)".into());
+            } else if line.contains("VHT-MCS") {
+                link.standard = Some("Wi-Fi 5 (802.11ac)".into());
+            } else if line.contains("MCS") {
+                link.standard = Some("Wi-Fi 4 (802.11n)".into());
+            }
+        } else if let Some(sig) = line.strip_prefix("signal:") {
+            link.rssi_dbm = sig
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse().ok())
+                .or(link.rssi_dbm);
+        }
+    }
 }
 
 /// Whether a kernel uevent can change what Plugged shows: hardware coming

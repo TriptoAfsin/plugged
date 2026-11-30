@@ -192,6 +192,124 @@ fn drain(it: Obj) -> Vec<Obj> {
     v
 }
 
+/// Counters, speed and state of every interface, by BSD name ("en0"), from
+/// `getifaddrs` (the AF_LINK entries carry `if_data`). A read.
+#[allow(unsafe_code)]
+fn if_stats() -> std::collections::HashMap<String, (bool, u64, u64, u64, u64, u64)> {
+    let mut out = std::collections::HashMap::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs allocates the list into our local; freed below.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        return out;
+    }
+    let mut cur = list;
+    while !cur.is_null() {
+        // SAFETY: `cur` walks the list getifaddrs returned.
+        let ifa = unsafe { &*cur };
+        cur = ifa.ifa_next;
+        if ifa.ifa_addr.is_null() || ifa.ifa_data.is_null() {
+            continue;
+        }
+        // SAFETY: ifa_addr is a valid sockaddr for this entry.
+        if i32::from(unsafe { (*ifa.ifa_addr).sa_family }) != libc::AF_LINK {
+            continue;
+        }
+        // SAFETY: ifa_name is a NUL-terminated C string owned by the list.
+        let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: for AF_LINK entries ifa_data points at an if_data.
+        let d = unsafe { &*(ifa.ifa_data as *const libc::if_data) };
+        let flags = ifa.ifa_flags as i32;
+        let up = flags & libc::IFF_UP != 0 && flags & libc::IFF_RUNNING != 0;
+        out.insert(
+            name,
+            (
+                up,
+                u64::from(d.ifi_baudrate),
+                u64::from(d.ifi_ipackets),
+                u64::from(d.ifi_opackets),
+                u64::from(d.ifi_ierrors),
+                u64::from(d.ifi_oerrors),
+            ),
+        );
+    }
+    // SAFETY: the list getifaddrs gave us, freed once.
+    unsafe { libc::freeifaddrs(list) };
+    out
+}
+
+/// Network links (F27): each Ethernet and Wi-Fi interface in the IOKit
+/// registry, matched to its PCI or USB device by ancestry, with speed and
+/// counters from `if_stats`. Duplex and Wi-Fi channel and signal aren't read
+/// on macOS yet. Registry and getifaddrs reads only.
+fn attach_net(devices: &mut Vec<Device>) {
+    let stats = if_stats();
+    let mut seen = std::collections::HashSet::new();
+    // Apple silicon's Wi-Fi and newer Ethernet drivers are Skywalk classes
+    // that don't all descend from IOEthernetInterface.
+    let all = [
+        c"IOEthernetInterface",
+        c"IOSkywalkEthernetInterface",
+        c"IO80211SkywalkInterface",
+    ]
+    .into_iter()
+    .flat_map(services);
+    for o in all {
+        let Some(bsd) = o.string("BSD Name") else {
+            continue;
+        };
+        if !seen.insert(bsd.clone()) {
+            continue;
+        }
+        let Some(&(up, baud, rxp, txp, rxe, txe)) = stats.get(&bsd) else {
+            continue;
+        };
+        let wireless = o.is(c"IO80211Interface") || o.is(c"IO80211SkywalkInterface");
+        let link = plugged_core::NetLink {
+            interface: bsd.clone(),
+            wireless,
+            up,
+            mbps: (up && baud > 0).then_some(baud / 1_000_000),
+            rx_packets: rxp,
+            tx_packets: txp,
+            rx_errors: rxe,
+            tx_errors: txe,
+            ..Default::default()
+        };
+        let id = if let Some(u) = o.ancestor(c"IOUSBHostDevice") {
+            u.num("locationID")
+                .map(|loc| format!("usb:{:08x}", loc as u32))
+        } else {
+            o.ancestor(c"IOPCIDevice")
+                .map(|p| format!("pci:{}", p.id()))
+        };
+        if let Some(d) = id
+            .as_ref()
+            .and_then(|id| devices.iter_mut().find(|d| &d.id == id))
+        {
+            d.link = Some(link);
+        } else {
+            // The built-in adapter on some Macs isn't a listed PCI device:
+            // show it on its own.
+            let name = if wireless { "Wi-Fi" } else { "Ethernet" };
+            let mut d = Device::new(
+                format!("net:{bsd}"),
+                format!("{name} ({bsd})"),
+                Kind::Network,
+                Bus::Network,
+            );
+            d.bus_label = if wireless {
+                "Wi-Fi".into()
+            } else {
+                "Ethernet".into()
+            };
+            d.link = Some(link);
+            devices.push(d);
+        }
+    }
+}
+
 /// The whole disk's BSD name ("disk4") under a block storage device: its
 /// IOMedia, a level or two down. A registry read.
 fn bsd_name(o: &Obj) -> Option<String> {
@@ -570,6 +688,9 @@ pub fn snapshot() -> Snapshot {
     add_memory(&mut snap, &memory());
     snap.notes
         .push("Bluetooth devices: listed on Windows today; macOS support is coming.".into());
+
+    // Network adapters: link speed, errors (F27).
+    attach_net(&mut snap.devices);
 
     // Macs have no separate chipset; placement guesses still apply.
     crate::common::finish_board(&mut snap, None, &crate::common::Chains::new(), None);
