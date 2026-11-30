@@ -2048,11 +2048,10 @@ impl Main {
             hay.push_str(i.kind.label());
         }
         let hay = hay.to_lowercase();
-        let words = self
-            .find
-            .to_lowercase()
-            .split_whitespace()
-            .all(|w| hay.contains(w));
+        // Words match the text; bus:, kind:, is: and speed: narrow by field
+        // (F53).
+        let q = plugged_core::query::Query::parse(&self.find);
+        let words = q.words.iter().all(|w| hay.contains(w.as_str())) && q.keys_match(d);
         let connection: Vec<Filter> = self
             .filters
             .iter()
@@ -2098,6 +2097,10 @@ impl Main {
         let field = div()
             .id("find")
             .key_context("Find")
+            .tooltip(tip(
+                t,
+                "Type words, or narrow by field: bus:usb, kind:storage, is:slow, is:problem, is:removable, speed:<5g. A - in front leaves them out: -bus:bluetooth",
+            ))
             .track_focus(&self.find_focus)
             .on_action(cx.listener(|this, _: &ClearFind, window, cx| {
                 if this.find.is_empty() {

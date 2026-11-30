@@ -18,6 +18,7 @@ All notable changes to Plugged. Dates are UTC.
 ### Changed
 - Plugged remembers dark or light, and the search engine. Switching to whatever the system shows goes back to following the system.
 - Issue rows show what to try beside the title.
+- The find box understands fields (F53): `bus:usb`, `kind:storage`, `is:slow`, `is:problem`, `is:removable`, `is:off`, `speed:<5g` or `speed:>=10g`, and `-` in front to leave them out (`-bus:bluetooth`). Its tooltip lists them.
 - The find box takes a paste (Ctrl+V, ⌘V), deletes a word with Ctrl+Backspace (⌥⌫), and Ctrl+A (⌘A) clears it.
 - Up and Down move between devices.
 - The table's column headings stay put while its rows scroll.

@@ -10,6 +10,7 @@ pub mod events;
 pub mod issues;
 pub mod leftovers;
 pub mod model;
+pub mod query;
 pub mod report;
 pub mod speed;
 
