@@ -113,18 +113,19 @@ if [ "$SOURCE" = 1 ]; then
 fi
 
 # Check a downloaded file against the release's SHA256SUMS.txt.
+# (POSIX sh has no local variables: these names are verify's own.)
 verify() {
-    file="$1"
-    name=$(basename "$file")
+    v_file="$1"
+    v_name=$(basename "$v_file")
     curl -fsSL "$BASE/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt" || die "couldn't download the checksums"
-    want=$(awk -v f="$name" '$2 == f || $2 == "*" f { print $1 }' "$TMP/SHA256SUMS.txt")
-    [ -n "$want" ] || die "$name isn't in the release's checksums"
+    want=$(awk -v f="$v_name" '$2 == f || $2 == "*" f { print $1 }' "$TMP/SHA256SUMS.txt")
+    [ -n "$want" ] || die "$v_name isn't in the release's checksums"
     if command -v sha256sum >/dev/null 2>&1; then
-        got=$(sha256sum "$file" | awk '{print $1}')
+        got=$(sha256sum "$v_file" | awk '{print $1}')
     else
-        got=$(shasum -a 256 "$file" | awk '{print $1}')
+        got=$(shasum -a 256 "$v_file" | awk '{print $1}')
     fi
-    [ "$got" = "$want" ] || die "$name doesn't match its checksum; nothing was installed"
+    [ "$got" = "$want" ] || die "$v_name doesn't match its checksum; nothing was installed"
 }
 
 case "$OS" in
