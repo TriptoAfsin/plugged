@@ -279,8 +279,29 @@ def rpm(v: str, root: pathlib.Path) -> None:
 
 APPRUN = """#!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
+export LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$here/usr/bin/plugged" "$@"
 """
+
+# Libraries the AppImage carries: keyboard handling and Wayland, which not
+# every system has (the AppImage catalog's test system lacks
+# libxkbcommon-x11). glibc, X11/xcb, fontconfig, freetype, GL and Vulkan
+# stay the system's, as AppImage's excludelist says they must.
+BUNDLE = ("libxkbcommon.so", "libxkbcommon-x11.so", "libxcb-xkb.so", "libwayland-")
+
+
+def bundle_libs(binary: pathlib.Path, dest: pathlib.Path) -> None:
+    """Copy the libraries in BUNDLE that `binary` loads (directly or through
+    another library) into `dest`, under their soname."""
+    out = subprocess.run(["ldd", str(binary)], capture_output=True, text=True).stdout
+    dest.mkdir(parents=True, exist_ok=True)
+    for line in out.splitlines():
+        name, _, rest = line.strip().partition(" => ")
+        path = rest.split(" (")[0].strip()
+        if not path.startswith("/") or not name.startswith(BUNDLE):
+            continue
+        shutil.copy2(pathlib.Path(path).resolve(), dest / name)
+        print("bundled", name)
 
 
 def appimage(v: str, root: pathlib.Path) -> None:
@@ -291,6 +312,7 @@ def appimage(v: str, root: pathlib.Path) -> None:
     arch = linux_arch()
     app = fresh(DIST / "Plugged.AppDir")
     shutil.copytree(root / "usr", app / "usr")
+    bundle_libs(app / "usr" / "bin" / "plugged", app / "usr" / "lib")
     (app / "AppRun").write_text(APPRUN, encoding="utf8")
     (app / "AppRun").chmod(0o755)
     shutil.copy2(PKG / "linux" / f"{APP_ID}.desktop", app / f"{APP_ID}.desktop")
