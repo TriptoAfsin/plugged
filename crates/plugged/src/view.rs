@@ -36,6 +36,13 @@ actions!(
         SelectNext,
         SelectPrev,
         OpenSettings,
+        OpenPalette,
+        PaletteUp,
+        PaletteDown,
+        PaletteRun,
+        PaletteClose,
+        PaletteBackspace,
+        ShowTree,
         RenameDone,
         RenameCancel,
         RenameBackspace,
@@ -168,11 +175,13 @@ const MONO: &str = if cfg!(target_os = "macos") {
 };
 const PANEL_W: f32 = 290.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewMode {
     Cards,
     Table,
     Board,
+    /// Controller › port › device (F56).
+    Tree,
 }
 
 /// The Board view's three ways of looking at the board.
@@ -218,6 +227,12 @@ mod fleet_view;
 
 #[path = "settings_view.rs"]
 mod settings_view;
+
+#[path = "palette_view.rs"]
+mod palette_view;
+
+#[path = "tree_view.rs"]
+mod tree_view;
 
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
@@ -338,6 +353,13 @@ pub struct Main {
     settings_section: settings_view::Section,
     /// Virtual and software devices shown too (Settings, F54).
     show_hidden: bool,
+    /// The command palette (F52): open, what's typed, the highlighted row.
+    palette_open: bool,
+    palette_query: String,
+    palette_sel: usize,
+    palette_focus: FocusHandle,
+    /// Tree view: the controllers folded shut.
+    tree_folded: std::collections::HashSet<String>,
     /// Bumped on every move or resize; the save waits until it settles.
     place_gen: u64,
     /// The update check (About card, title bar pill).
@@ -505,6 +527,7 @@ impl Main {
             view: match std::env::var("PLUGGED_VIEW").as_deref() {
                 Ok("table") => ViewMode::Table,
                 Ok("board") => ViewMode::Board,
+                Ok("tree") => ViewMode::Tree,
                 _ => ViewMode::Cards,
             },
             selected: None,
@@ -571,6 +594,12 @@ impl Main {
             settings_open: std::env::var("PLUGGED_SETTINGS").is_ok(),
             settings_section: settings_view::Section::Appearance,
             show_hidden: saved.show_hidden,
+            // PLUGGED_PALETTE=text: start with the palette open (screenshots).
+            palette_open: std::env::var("PLUGGED_PALETTE").is_ok(),
+            palette_query: std::env::var("PLUGGED_PALETTE").unwrap_or_default(),
+            palette_sel: 0,
+            palette_focus: cx.focus_handle(),
+            tree_folded: Default::default(),
             place_gen: 0,
             update: match saved.latest {
                 Some(r) if crate::update::is_newer(&r) => UpdateState::Available(r),
@@ -1324,6 +1353,13 @@ impl Render for Main {
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.set_panel_hidden(!this.panel_hidden, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &OpenPalette, window, cx| this.open_palette(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowTree, _, cx| {
+                this.view = ViewMode::Tree;
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.settings_open = true;
                 this.about_open = false;
@@ -1357,6 +1393,7 @@ impl Render for Main {
             .child(main)
             .when(self.about_open, |e| e.child(self.about(&t, cx)))
             .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
+            .when(self.palette_open, |e| e.child(self.palette(&t, cx)))
     }
 }
 
@@ -1396,9 +1433,9 @@ impl Main {
                 + text_w(&count(tab).to_string(), 10.5, true)
         };
         let right = if cfg!(target_os = "macos") {
-            235.0
+            295.0
         } else {
-            370.0
+            430.0
         } + if self.update_pill().is_some() {
             75.0
         } else {
@@ -1725,7 +1762,15 @@ impl Main {
                             ViewMode::Board,
                             cx,
                         ))
-                    }),
+                    })
+                    .child(seg(
+                        "tree",
+                        "tree",
+                        self.view == ViewMode::Tree,
+                        keys("Tree: controller, port, device  Ctrl+4"),
+                        ViewMode::Tree,
+                        cx,
+                    )),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
                 bar.child(
@@ -2057,6 +2102,8 @@ impl Main {
             self.fleet_list(t, cx)
         } else if self.view == ViewMode::Table {
             self.table(t, snap, cx)
+        } else if self.view == ViewMode::Tree {
+            self.tree(t, snap, cx)
         } else {
             let width = f32::from(window.viewport_size().width) - self.panel_w() - 28.0;
             let cols = if width >= 900.0 {
@@ -2115,7 +2162,7 @@ impl Main {
         } else {
             inner
         };
-        let table_view = self.view == ViewMode::Table
+        let table_view = matches!(self.view, ViewMode::Table | ViewMode::Tree)
             && matches!(self.tab, Tab::All | Tab::Bus(_))
             && self.snap.is_some();
         div()
