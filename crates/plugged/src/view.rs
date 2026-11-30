@@ -32,7 +32,8 @@ actions!(
         ClearFind,
         FindBackspace,
         Quit,
-        ShowAbout
+        ShowAbout,
+        TogglePanel
     ]
 );
 
@@ -264,6 +265,8 @@ pub struct Main {
     id_copied: bool,
     /// The detail panel's Raw properties section is open (F55).
     raw_open: bool,
+    /// The detail panel is hidden (Ctrl+D); remembered.
+    panel_hidden: bool,
     /// The Leftovers tab's list, read when it first shows (Windows).
     leftovers: Option<plugged_core::Leftovers>,
     leftovers_loading: bool,
@@ -473,6 +476,7 @@ impl Main {
                 .unwrap_or(0),
             id_copied: false,
             raw_open: false,
+            panel_hidden: saved.panel_hidden,
             leftovers: None,
             leftovers_loading: false,
             copied_cmd: None,
@@ -643,6 +647,8 @@ impl Main {
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
         self.selected = Some(id);
         self.engines_open = false;
+        // Picking a device shows its details.
+        self.set_panel_hidden(false, cx);
         cx.notify();
     }
 
@@ -992,7 +998,7 @@ impl Render for Main {
         }
         let t = self.theme(window);
         TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
-        self.list_w = f32::from(window.viewport_size().width) - PANEL_W;
+        self.list_w = f32::from(window.viewport_size().width) - self.panel_w();
         let body: AnyElement = match &self.snap {
             None => div()
                 .flex_1()
@@ -1048,7 +1054,7 @@ impl Render for Main {
                             e.child(self.board_view(&t, cx))
                         }),
                 )
-                .child(self.panel(&t, cx))
+                .when(!self.panel_hidden, |e| e.child(self.panel(&t, cx)))
                 .into_any_element(),
         };
         // The title bar sits outside the focus-tracking part: GPUI's focus
@@ -1097,6 +1103,9 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
+                this.set_panel_hidden(!this.panel_hidden, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowAbout, _, cx| {
                 this.about_open = true;
                 cx.notify();
@@ -1378,7 +1387,12 @@ impl Main {
                             } else {
                                 t.faint
                             })
-                            .child(n.to_string()),
+                            // Leftovers counts once its list has been read.
+                            .child(if tab == Tab::Leftovers && self.leftovers.is_none() {
+                                String::new()
+                            } else {
+                                n.to_string()
+                            }),
                     ),
             );
         }
@@ -1788,7 +1802,7 @@ impl Main {
         } else if self.view == ViewMode::Table {
             self.table(t, snap, cx)
         } else {
-            let width = f32::from(window.viewport_size().width) - PANEL_W - 28.0;
+            let width = f32::from(window.viewport_size().width) - self.panel_w() - 28.0;
             let cols = if width >= 900.0 {
                 3
             } else if width >= 560.0 {
@@ -1845,6 +1859,9 @@ impl Main {
         } else {
             inner
         };
+        let table_view = self.view == ViewMode::Table
+            && matches!(self.tab, Tab::All | Tab::Bus(_))
+            && self.snap.is_some();
         div()
             .flex_1()
             .min_h_0()
@@ -1856,7 +1873,10 @@ impl Main {
                     .id("content")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    // The table scrolls its own rows under a fixed header.
+                    .when(!table_view, |e| e.overflow_y_scroll())
                     .child(inner),
             )
             .into_any_element()
@@ -2049,7 +2069,52 @@ impl Main {
                         keys("Ctrl+F")
                     }),
             )
+            .child(
+                div()
+                    .id("panel-toggle")
+                    .flex_none()
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .ml(px(6.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .text_color(t.muted)
+                    .hover(|e| e.bg(t.hover))
+                    .tooltip(tip(
+                        t,
+                        keys(if self.panel_hidden {
+                            "Show the details panel  Ctrl+D"
+                        } else {
+                            "Hide the details panel  Ctrl+D"
+                        }),
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.set_panel_hidden(!this.panel_hidden, cx)
+                    }))
+                    .child(ico("info", 13.0, t.muted))
+                    .child("Details"),
+            )
             .into_any_element()
+    }
+
+    /// The detail panel's width, 0 while hidden.
+    fn panel_w(&self) -> f32 {
+        if self.panel_hidden { 0.0 } else { PANEL_W }
+    }
+
+    /// Hide or show the detail panel; remembered.
+    fn set_panel_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.panel_hidden == hidden {
+            return;
+        }
+        self.panel_hidden = hidden;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.panel_hidden = hidden) })
+            .detach();
+        cx.notify();
     }
 
     /// The filter chips: connection, then state, then Clear when any is on.
@@ -2554,11 +2619,21 @@ impl Main {
                     .child(line_w(status, 86.0).flex_none().text_color(status_fg)),
             );
         }
+        // The header stays put; only the rows scroll.
         div()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .child(head)
-            .child(body)
+            .child(
+                div()
+                    .id("table-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
             .into_any_element()
     }
 

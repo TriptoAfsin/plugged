@@ -17,6 +17,8 @@ All notable changes to Plugged. Dates are UTC.
 ### Changed
 - Plugged remembers dark or light, and the search engine. Switching to whatever the system shows goes back to following the system.
 - Issue rows show what to try beside the title.
+- The table's column headings stay put while its rows scroll.
+- **Details** (Ctrl+D, ⌘D on macOS) hides or shows the detail panel, so the list can use the whole window; picking a device shows it again. Remembered.
 - Copy ID says **Copied**, and its tooltip says what it copies (hardware ID, a memory module's part number, or the device ID).
 - The search engine menu floats over the panel and closes when you click elsewhere.
 - The Cards / Table / Board switch hides on the Issues and Log tabs, where it did nothing.

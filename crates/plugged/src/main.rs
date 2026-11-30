@@ -48,6 +48,7 @@ fn main() {
                 KeyBinding::new("secondary-shift-g", view::SearchOnline, None),
                 KeyBinding::new("secondary-f", view::FocusFind, None),
                 KeyBinding::new("secondary-q", view::Quit, None),
+                KeyBinding::new("secondary-d", view::TogglePanel, None),
                 // In the find box: Esc clears it (then leaves it), Backspace
                 // deletes a character.
                 KeyBinding::new("escape", view::ClearFind, Some("Find")),
@@ -74,6 +75,7 @@ fn main() {
                         MenuItem::separator(),
                         MenuItem::action("Scan for Hardware Changes", view::Scan),
                         MenuItem::action("Find", view::FocusFind),
+                        MenuItem::action("Details Panel", view::TogglePanel),
                         MenuItem::action("Dark or Light", view::ToggleTheme),
                     ],
                 },

@@ -47,6 +47,9 @@ pub struct Settings {
     /// The Search online engine, by name.
     #[serde(default)]
     pub engine: Option<String>,
+    /// The detail panel is hidden.
+    #[serde(default)]
+    pub panel_hidden: bool,
 }
 
 impl Default for Settings {
@@ -61,6 +64,7 @@ impl Default for Settings {
             skipped_update: None,
             theme: None,
             engine: None,
+            panel_hidden: false,
         }
     }
 }
