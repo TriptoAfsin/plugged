@@ -59,6 +59,18 @@ async function main() {
   const latest = { version: data.version, published: data.date, url: data.page, notes };
   await writeFile(LATEST, JSON.stringify(latest, null, 2) + "\n");
   console.log(`latest.json: v${data.version} (${notes.length} characters of notes)`);
+
+  // The one-line installers (curl -fsSL https://plugged.t21.dev/install.sh | sh,
+  // irm https://plugged.t21.dev/install.ps1 | iex), from main, so a fix to
+  // them reaches people without waiting for a release.
+  for (const name of ["install.sh", "install.ps1"]) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/tools/${name}?ref=main`, {
+      headers: { ...headers, Accept: "application/vnd.github.raw" },
+    });
+    if (!r.ok) throw new Error(`GitHub answered ${r.status} for tools/${name}`);
+    await writeFile(new URL(`../public/${name}`, import.meta.url), await r.text());
+    console.log(`${name}: from main`);
+  }
 }
 
 /** The text under `## [version] - date`, up to the next section or the link list. */
