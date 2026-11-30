@@ -112,9 +112,93 @@ impl DriverPackage {
     }
 }
 
+/// A paired Bluetooth device that isn't connected now. Windows keeps a
+/// pairing until it's removed, so its device counts as present and never
+/// shows among the hidden devices, however long it's been dead.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Paired {
+    pub instance_id: String,
+    pub name: String,
+    /// "98:b6:ea:b1:b5:99": tells two devices with the same name apart.
+    pub address: String,
+    /// "Headphones", "Game controller", "Keyboard"… from its class of device.
+    pub kind: Option<String>,
+    /// "2026-03-14": when it last connected, if Windows knows.
+    pub last_connected: Option<String>,
+    pub care: Care,
+}
+
+impl Paired {
+    /// Its address from an instance ID like `BTHENUM\DEV_98B6EAB1B599\…`
+    /// or `BTHLE\DEV_98B6EAB1B599\…`, as `98:b6:ea:b1:b5:99`.
+    pub fn address_from_id(instance_id: &str) -> Option<String> {
+        let part = instance_id.split('\\').nth(1)?;
+        let hex = part.get(..4).filter(|p| p.eq_ignore_ascii_case("DEV_"))?;
+        let hex = &part[hex.len()..];
+        if hex.len() != 12 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        Some(
+            hex.to_ascii_lowercase()
+                .as_bytes()
+                .chunks(2)
+                .map(|c| String::from_utf8_lossy(c).into_owned())
+                .collect::<Vec<_>>()
+                .join(":"),
+        )
+    }
+}
+
+/// What a Bluetooth class of device (major and minor class) says it is.
+pub fn bt_kind(class_of_device: u32) -> Option<&'static str> {
+    let major = (class_of_device >> 8) & 0x1f;
+    let minor = (class_of_device >> 2) & 0x3f;
+    Some(match major {
+        0x01 => "Computer",
+        0x02 => "Phone",
+        0x03 => "Network access point",
+        0x04 => match minor {
+            0x01 | 0x02 => "Headset",
+            0x05 => "Speaker",
+            0x06 => "Headphones",
+            0x08 => "Car audio",
+            0x07 => "Portable audio",
+            0x0b..=0x10 => "Video device",
+            _ => "Audio device",
+        },
+        0x05 => match (minor >> 4, minor & 0x0f) {
+            (1, _) => "Keyboard",
+            (2, _) => "Mouse",
+            (3, _) => "Keyboard and mouse",
+            (_, 0x01 | 0x02) => "Game controller",
+            (_, 0x05) => "Drawing tablet",
+            (_, 0x03) => "Remote control",
+            _ => "Input device",
+        },
+        0x06 => "Printer or camera",
+        0x07 => "Wearable",
+        0x08 => "Toy",
+        0x09 => "Health device",
+        _ => return None,
+    })
+}
+
+/// How careful to be unpairing a device of this kind: a keyboard or mouse
+/// that's only asleep may be the one in use, and pairing it again needs
+/// another way to type or click.
+pub fn care_for_paired(kind: Option<&str>) -> Care {
+    match kind {
+        Some("Keyboard" | "Mouse" | "Keyboard and mouse") => Care::Careful,
+        _ => Care::Safe,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Leftovers {
     pub ghosts: Vec<Ghost>,
+    /// Paired Bluetooth devices that aren't connected, oldest first.
+    #[serde(default)]
+    pub paired: Vec<Paired>,
     pub packages: Vec<DriverPackage>,
     /// Why something couldn't be read.
     pub notes: Vec<String>,
@@ -252,6 +336,39 @@ mod tests {
             p("USB", 0, 3).usage(),
             "Only 3 devices that aren't connected"
         );
+    }
+
+    #[test]
+    fn bluetooth_pairings() {
+        // Read off this computer: an Xbox controller and a pair of earbuds.
+        assert_eq!(bt_kind(1288), Some("Game controller"));
+        assert_eq!(bt_kind(2_360_324), Some("Headset"));
+        assert_eq!(bt_kind(0x0540), Some("Keyboard"));
+        assert_eq!(bt_kind(0x0580), Some("Mouse"));
+        assert_eq!(bt_kind(0x0418), Some("Headphones"));
+        assert_eq!(bt_kind(0), None);
+        assert_eq!(care_for_paired(Some("Mouse")), Care::Careful);
+        assert_eq!(care_for_paired(Some("Headset")), Care::Safe);
+        assert_eq!(care_for_paired(None), Care::Safe);
+        assert_eq!(
+            Paired::address_from_id(
+                r"BTHENUM\DEV_98B6EAB1B599\A&222E5DBA&0&BLUETOOTHDEVICE_98B6EAB1B599"
+            )
+            .as_deref(),
+            Some("98:b6:ea:b1:b5:99")
+        );
+        assert_eq!(
+            Paired::address_from_id(r"BTHLE\Dev_f8ba989e1360\8&1").as_deref(),
+            Some("f8:ba:98:9e:13:60")
+        );
+        assert_eq!(Paired::address_from_id(r"BTH\MS_BTHBRB\9&1"), None);
+    }
+
+    #[test]
+    fn older_reports_without_pairings_still_read() {
+        let l: Leftovers =
+            serde_json::from_str(r#"{"ghosts":[],"packages":[],"notes":[]}"#).unwrap();
+        assert!(l.paired.is_empty());
     }
 
     #[test]

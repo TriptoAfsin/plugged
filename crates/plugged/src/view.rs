@@ -1423,7 +1423,10 @@ impl Main {
             match tab {
                 Tab::Issues => self.issues.len(),
                 Tab::Log => self.history.events.len(),
-                Tab::Leftovers => self.leftovers.as_ref().map_or(0, |l| l.ghosts.len()),
+                Tab::Leftovers => self
+                    .leftovers
+                    .as_ref()
+                    .map_or(0, |l| l.ghosts.len() + l.paired.len()),
                 Tab::Fleet => self.fleet.as_ref().map_or(0, Vec::len),
                 _ => snap
                     .map(|s| s.connected().filter(|d| tab.shows(d)).count())
@@ -1718,32 +1721,10 @@ impl Main {
         bar = bar
             .child(
                 div()
-                    .id("scan")
-                    .occlude()
-                    .h(px(28.0))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .text_color(if self.scanning { t.faint } else { t.muted })
-                    .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, "Scan for hardware changes  F5"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
-                    .child(ico(
-                        "refresh",
-                        14.0,
-                        if self.scanning { t.faint } else { t.muted },
-                    ))
-                    .child(if self.scanning { "Scanning" } else { "Scan" }),
-            )
-            .child(
-                div()
                     .flex()
                     .gap(px(2.0))
                     .p(px(2.0))
-                    .ml(px(2.0))
+                    .mr(px(2.0))
                     .rounded(px(8.0))
                     .bg(t.well)
                     // Cards, Table and Board lay out devices; the Issues and
@@ -1790,6 +1771,28 @@ impl Main {
                         ViewMode::Tree,
                         cx,
                     )),
+            )
+            .child(
+                div()
+                    .id("scan")
+                    .occlude()
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .text_color(if self.scanning { t.faint } else { t.muted })
+                    .hover(|d| d.bg(t.hover))
+                    .tooltip(tip(t, "Scan for hardware changes  F5"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
+                    .child(ico(
+                        "refresh",
+                        14.0,
+                        if self.scanning { t.faint } else { t.muted },
+                    ))
+                    .child(if self.scanning { "Scanning" } else { "Scan" }),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
                 bar.child(
@@ -2168,7 +2171,13 @@ impl Main {
             }
             grid.into_any_element()
         };
-        let inner: AnyElement = if shown == 0 && self.narrowed() {
+        // Issues, Log, Leftovers and Fleet list other things and filter
+        // them themselves; the device count says nothing about them.
+        let lists_devices = !matches!(
+            self.tab,
+            Tab::Issues | Tab::Log | Tab::Leftovers | Tab::Fleet
+        );
+        let inner: AnyElement = if lists_devices && shown == 0 && self.narrowed() {
             div()
                 .p(px(24.0))
                 .text_color(t.faint)

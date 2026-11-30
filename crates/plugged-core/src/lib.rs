@@ -21,7 +21,7 @@ pub use board::{Board, LaneSource, Placement};
 pub use dropout::{DropoutLog, DropoutTracker};
 pub use events::{Event, EventKind, History};
 pub use issues::{Issue, IssueKind, Severity, issues};
-pub use leftovers::{Care, DriverPackage, Ghost, Leftovers};
+pub use leftovers::{Care, DriverPackage, Ghost, Leftovers, Paired};
 pub use model::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot};
 pub use netlink::NetLink;
 pub use speed::Speed;

@@ -40,7 +40,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Network links**: each wired and Wi-Fi adapter's negotiated speed, duplex and error counters, and Wi-Fi channel, band, standard and signal. A gigabit adapter stuck at 100 Mbps, a half-duplex link or errors piling up become issues with what to check (the cable, the switch port).
 - **Drive health**: what each drive says about itself (Healthy, Warning, Failing), with temperature, wear and hours of use where the system shows them.
 - **Log**: every connect, disconnect, dropout, speed change and scan for the last 30 days.
-- **Leftovers** (Windows): devices Windows remembers that aren't connected, and old driver packages, each marked safe, careful or leave alone, with the command to remove it yourself.
+- **Leftovers** (Windows): devices Windows remembers that aren't connected, paired Bluetooth devices that aren't connected, and old driver packages, each marked safe, careful or leave alone, with the command to remove it yourself.
 - **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines.

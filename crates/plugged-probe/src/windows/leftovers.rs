@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Leftovers on Windows: devices that aren't connected (Device Manager's
-//! hidden devices) and the third-party driver packages in the driver store.
+//! hidden devices), paired Bluetooth devices that aren't connected, and the
+//! third-party driver packages in the driver store.
 //! Only queries: `CM_Get_Device_ID_ListW`, `CM_Locate_DevNodeW` (including
 //! phantom nodes) and `CM_Get_DevNode_PropertyW`, plus reading the
 //! published `oem*.inf` files in `%SystemRoot%\INF`. Nothing is removed or
 //! changed; the app shows the commands for the user to run.
 
 use super::cm;
-use plugged_core::leftovers::{DriverPackage, Ghost, Leftovers, care_for, is_hardware};
+use plugged_core::leftovers::{
+    DriverPackage, Ghost, Leftovers, Paired, bt_kind, care_for, care_for_paired, is_hardware,
+};
 use std::collections::{HashMap, HashSet};
 
 pub fn leftovers() -> Leftovers {
@@ -66,6 +69,8 @@ pub fn leftovers() -> Leftovers {
             .then_with(|| a.name.cmp(&b.name))
     });
 
+    let paired = paired(&present);
+
     let mut notes = Vec::new();
     let mut packages = Vec::new();
     let dir = std::env::var_os("SystemRoot")
@@ -103,12 +108,62 @@ pub fn leftovers() -> Leftovers {
     });
     Leftovers {
         ghosts,
+        paired,
         packages,
         notes,
     }
 }
 
 use cm::Val;
+
+/// Paired Bluetooth devices that aren't connected now. A pairing's node
+/// (`BTHENUM\DEV_<address>` for Bluetooth, `BTHLE\DEV_<address>` for
+/// Bluetooth LE) stays present until it's unpaired, however long the device
+/// has been gone. Only `CM_Get_DevNode_PropertyW` reads; Plugged doesn't
+/// unpair anything, the user does it in Settings.
+fn paired(present: &HashSet<String>) -> Vec<Paired> {
+    let mut out = Vec::new();
+    for id in present {
+        let Some(address) = (id.starts_with(r"BTHENUM\DEV_") || id.starts_with(r"BTHLE\DEV_"))
+            .then(|| Paired::address_from_id(id))
+            .flatten()
+        else {
+            continue;
+        };
+        let Some(node) = cm::locate(id) else {
+            continue;
+        };
+        if matches!(cm::prop(node, &cm::IS_CONNECTED), Some(Val::Bool(true))) {
+            continue;
+        }
+        let name = cm::prop(node, &cm::FRIENDLY_NAME)
+            .or_else(|| cm::prop(node, &cm::DEVICE_DESC))
+            .and_then(Val::str)
+            .unwrap_or_else(|| address.clone());
+        let kind = cm::prop(node, &cm::BT_CLASS_OF_DEVICE)
+            .and_then(Val::num)
+            .and_then(|c| bt_kind(c as u32));
+        // present_ids are upper-cased for matching; show Windows' own ID.
+        let instance_id = cm::prop(node, &cm::INSTANCE_ID)
+            .and_then(Val::str)
+            .unwrap_or_else(|| id.clone());
+        out.push(Paired {
+            instance_id,
+            name: crate::common::tidy(&name),
+            address,
+            kind: kind.map(str::to_string),
+            last_connected: cm::prop(node, &cm::BT_LAST_CONNECTED).and_then(Val::str),
+            care: care_for_paired(kind),
+        });
+    }
+    // Longest gone first; never connected (no date) before them all.
+    out.sort_by(|a, b| {
+        a.last_connected
+            .cmp(&b.last_connected)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
 
 fn oem_number(inf: &str) -> u32 {
     inf.trim_start_matches("oem")
@@ -218,11 +273,18 @@ mod tests {
         let t = std::time::Instant::now();
         let l = leftovers();
         println!(
-            "{} ghosts, {} packages in {:?}",
+            "{} ghosts, {} paired, {} packages in {:?}",
             l.ghosts.len(),
+            l.paired.len(),
             l.packages.len(),
             t.elapsed()
         );
+        for p in &l.paired {
+            println!(
+                "  paired {} [{:?}] {} last {:?} {:?}",
+                p.name, p.kind, p.address, p.last_connected, p.care
+            );
+        }
         for c in [
             plugged_core::Care::Safe,
             plugged_core::Care::Careful,

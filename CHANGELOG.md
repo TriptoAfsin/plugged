@@ -4,6 +4,13 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Windows: the **Leftovers** tab lists paired Bluetooth devices that aren't connected (dead controllers, old earbuds, a phone you no longer have), oldest first, with what each is and when it last connected. Windows counts a pairing as present until it's removed, so these never showed among the hidden devices. **Bluetooth settings** opens the page where you remove them; Plugged doesn't unpair anything itself.
+
+### Fixed
+- Searching on the Issues, Log, Leftovers and Fleet tabs no longer shows "Nothing matches" when no connected device matches the search.
+- The Scan button stays beside the buttons on the right on every tab, instead of floating in the middle of the title bar on Issues, Log, Leftovers and Fleet.
+
 ## [0.7.1] - 2026-11-30
 
 ### Added

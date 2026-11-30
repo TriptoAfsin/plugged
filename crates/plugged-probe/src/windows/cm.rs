@@ -57,6 +57,11 @@ pub const LAST_ARRIVAL: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29,
 pub const LAST_REMOVAL: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29, 103);
 // Whether a paired device is connected right now (Bluetooth).
 pub const IS_CONNECTED: DEVPROPKEY = key(0x83da6326_97a6_4088_9453_a1923f573b29, 15);
+// A paired Bluetooth device's class of device and when it last connected
+// (DEVPKEY_Bluetooth_ClassOfDevice, DEVPKEY_Bluetooth_LastConnectedTime).
+const BT: u128 = 0x2bd67d8b_8beb_48d5_87e0_6cda3428040a;
+pub const BT_CLASS_OF_DEVICE: DEVPROPKEY = key(BT, 10);
+pub const BT_LAST_CONNECTED: DEVPROPKEY = key(BT, 11);
 // Bluetooth battery level, 0–100 (Windows 10 2004 and later).
 pub const BT_BATTERY: DEVPROPKEY = key(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5, 2);
 

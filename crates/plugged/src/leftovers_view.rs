@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Leftovers tab (Windows): devices Windows remembers that aren't
-//! connected, and driver packages in its driver store, each marked safe,
-//! careful or leave alone. Plugged never removes anything (AGENTS.md §1):
-//! each row offers the pnputil command to copy, and Device Manager opens
-//! for doing it by hand.
+//! connected, paired Bluetooth devices that aren't connected, and driver
+//! packages in its driver store, each marked safe, careful or leave alone.
+//! Plugged never removes anything (AGENTS.md §1): each row offers the
+//! pnputil command to copy, Device Manager opens for doing it by hand, and
+//! Bluetooth pairings are removed in Windows' Bluetooth settings.
 
 use super::*;
 use plugged_core::leftovers::{Care, delete_command, remove_command};
@@ -108,6 +109,128 @@ impl Main {
             .child(div().text_size(px(11.5)).text_color(t.faint).child(help))
     }
 
+    /// Paired Bluetooth devices that aren't connected. Windows keeps a
+    /// pairing until it's removed, and Device Manager shows it as present,
+    /// so these never appear among the hidden devices. Removing one means
+    /// unpairing it in Settings, which Plugged opens and doesn't do itself.
+    fn paired_section(
+        &self,
+        t: &Theme,
+        paired: &[plugged_core::Paired],
+        hit: &dyn Fn(&str) -> bool,
+        w: f32,
+        mut list: gpui::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        list = list.child(
+            div()
+                .pt(px(18.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!(
+                            "Paired Bluetooth devices that aren't connected ({})",
+                            paired.len()
+                        )),
+                )
+                .child(
+                    div()
+                        .id("left-bt-settings")
+                        .flex_none()
+                        .h(px(24.0))
+                        .px(px(9.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .hover(|e| e.bg(t.hover))
+                        .text_size(px(11.5))
+                        .child("Bluetooth settings")
+                        // Opens the Settings page. Nothing is changed.
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.open_url("ms-settings:bluetooth")
+                        })),
+                ),
+        );
+        if paired.is_empty() {
+            return list.child(
+                div()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .text_size(px(11.5))
+                    .text_color(t.faint)
+                    .child("None. Every paired device is connected, or nothing is paired."),
+            );
+        }
+        for (care, help) in [
+            (
+                Care::Safe,
+                "Windows keeps a pairing until you remove it. In Settings › Bluetooth & devices › Devices, open the device's ⋯ menu › Remove device. To use it again, pair it again.",
+            ),
+            (
+                Care::Careful,
+                "Keyboards and mice. One that's only asleep may be the one you use, and pairing it again needs another way to type or click.",
+            ),
+        ] {
+            let rows: Vec<_> = paired
+                .iter()
+                .filter(|p| {
+                    p.care == care
+                        && (hit(&p.name) || hit(p.kind.as_deref().unwrap_or("")) || hit(&p.address))
+                })
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            list = list.child(self.care_head(t, care, rows.len(), help));
+            for p in rows {
+                let last = p.last_connected.as_ref().map_or_else(
+                    || "never connected".into(),
+                    |d| format!("last connected {d}"),
+                );
+                list = list.child(
+                    div()
+                        .h(px(32.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .child(line_w(p.name.clone(), w * 0.36))
+                        .child(
+                            line_w(
+                                p.kind.clone().unwrap_or_else(|| "Bluetooth".into()),
+                                w * 0.18,
+                            )
+                            .text_color(t.muted),
+                        )
+                        .child(
+                            line_w(last, w * 0.22)
+                                .text_size(px(11.5))
+                                .text_color(t.faint),
+                        )
+                        .child(
+                            line_w(p.address.clone(), w * 0.2)
+                                .font_family(MONO)
+                                .text_size(px(10.5))
+                                .text_color(t.faint),
+                        ),
+                );
+            }
+        }
+        list
+    }
+
     pub(super) fn leftovers_list(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mut list = div()
             .flex()
@@ -144,7 +267,7 @@ impl Main {
                         .min_w_0()
                         .text_size(px(11.5))
                         .text_color(t.muted)
-                        .child("What Windows remembers but doesn't use now. Plugged never removes anything: copy a command and run it in Terminal (Admin), or in Device Manager choose View › Show hidden devices, then right-click › Uninstall device."),
+                        .child("What Windows remembers but doesn't use now. Plugged never removes anything: copy a command and run it in Terminal (Admin), or in Device Manager choose View › Show hidden devices, then right-click › Uninstall device. Bluetooth pairings are removed in Settings."),
                 )
                 .child(
                     button("left-devmgr", "Device Manager").on_click(|_, _, _| {
@@ -259,6 +382,8 @@ impl Main {
                 list = list.child(row);
             }
         }
+
+        list = self.paired_section(t, &l.paired, &hit, w, list, cx);
 
         list = list.child(
             div()
