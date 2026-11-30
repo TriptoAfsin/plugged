@@ -51,6 +51,12 @@ jobs:
 
           Plugged reads devices on Windows, macOS and Linux. Bluetooth devices are listed on Windows only for now.
 
+          ### Why the AppImage is bigger (about 50 MB, the others 4–8 MB)
+
+          Plugged draws its window with Vulkan. Most Linux systems have a Vulkan driver for their graphics card, but virtual machines, older GPUs and minimal installs often don't, and without one the window would stay black. So the AppImage carries its own fallback: Mesa's software Vulkan renderer (lavapipe) and the LLVM library it needs, which is most of the extra size. It's only used when the system has no Vulkan driver of its own; otherwise your GPU's driver draws the window as usual. An AppImage also brings the few libraries it can't count on finding.
+
+          If your system has a working Vulkan driver, the \`.deb\`, \`.rpm\`, \`.flatpak\` or \`.tar.gz\` (6–8 MB) is the smaller download, with the same app.
+
           ## Unsigned builds
           These downloads aren't code-signed yet. Check any download against the SHA-256 checksums at the end of these notes.
 
