@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-11-30
+
 ### Added
 - Windows: the **Leftovers** tab lists paired Bluetooth devices that aren't connected (dead controllers, old earbuds, a phone you no longer have), oldest first, with what each is and when it last connected. Windows counts a pairing as present until it's removed, so these never showed among the hidden devices. **Bluetooth settings** opens the page where you remove them; Plugged doesn't unpair anything itself.
 
