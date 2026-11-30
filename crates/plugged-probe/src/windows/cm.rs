@@ -266,6 +266,39 @@ pub fn locate(id: &str) -> Option<u32> {
     (cr == CR_SUCCESS).then_some(inst)
 }
 
+/// Safe eject (SPECIFICATION.md F33), the one state-changing call Plugged
+/// makes (AGENTS.md §1): `CM_Request_Device_EjectW`, the request the
+/// taskbar's "Safely remove hardware" sends. Windows asks the drivers and
+/// apps using the device first and refuses (a veto) if any is busy, so
+/// nothing is cut off mid-write.
+#[allow(unsafe_code)]
+pub fn eject(id: &str) -> Result<(), String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Request_Device_EjectW, PNP_VETO_TYPE,
+    };
+    let inst = locate(id).ok_or("The device isn't connected any more")?;
+    let mut veto = PNP_VETO_TYPE(0);
+    let mut name = vec![0u16; 512];
+    // SAFETY: `veto` and `name` are locals that outlive the call; the
+    // length passed is the buffer's.
+    let cr = unsafe { CM_Request_Device_EjectW(inst, Some(&mut veto), Some(&mut name), 0) };
+    if cr == CR_SUCCESS && veto.0 == 0 {
+        return Ok(());
+    }
+    let who = utf16_until_nul(&name);
+    Err(if veto.0 != 0 {
+        if who.is_empty() {
+            "Windows couldn't eject it: something is still using it. Close any files or windows on it and try again.".into()
+        } else {
+            format!(
+                "Windows couldn't eject it: it's in use ({who}). Close any files or windows on it and try again."
+            )
+        }
+    } else {
+        format!("Windows couldn't eject it (error {})", cr.0)
+    })
+}
+
 /// Symbolic links of every present interface of a class. A query.
 #[allow(unsafe_code)]
 pub fn interfaces(class: &GUID) -> Vec<String> {

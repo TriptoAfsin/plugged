@@ -269,6 +269,10 @@ pub struct Main {
     leftovers_loading: bool,
     /// Which Copy command button says Copied.
     copied_cmd: Option<String>,
+    /// Safe eject: the device being ejected, or the last result for it
+    /// (device ID, message, worked).
+    ejecting: Option<String>,
+    eject_note: Option<(String, String, bool)>,
     /// The status bar's Export menu is open.
     export_open: bool,
     /// "Saved …" or why a save failed, shown in the status bar for a moment.
@@ -472,6 +476,8 @@ impl Main {
             leftovers: None,
             leftovers_loading: false,
             copied_cmd: None,
+            ejecting: None,
+            eject_note: None,
             export_open: false,
             export_note: None,
             engines_open: false,
@@ -691,6 +697,39 @@ impl Main {
             return Some(("part number", v.clone()));
         }
         d.instance_ids.first().map(|v| ("device ID", v.clone()))
+    }
+
+    /// Safe eject (F33) through the system's own eject. Its absence
+    /// afterwards isn't a dropout.
+    fn eject(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.selected_device() else {
+            return;
+        };
+        let (Some(target), id, name) = (d.eject.clone(), d.id.clone(), d.name.clone()) else {
+            return;
+        };
+        if self.ejecting.is_some() {
+            return;
+        }
+        self.tracker.ejected(&id);
+        self.ejecting = Some(id.clone());
+        self.eject_note = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { plugged_probe::eject(&target) })
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                m.ejecting = None;
+                m.eject_note = Some(match r {
+                    Ok(()) => (id, format!("{name} can be unplugged now."), true),
+                    Err(e) => (id, e, false),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn copy_id(&mut self, cx: &mut Context<Self>) {
@@ -2900,6 +2939,41 @@ impl Main {
                 .child(ico(glyph, 13.0, t.muted))
                 .child(label)
         };
+        if d.removable && d.connected && d.eject.is_some() {
+            let busy = self.ejecting.as_deref() == Some(d.id.as_str());
+            p = p.child(
+                div()
+                    .id("eject")
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.0))
+                    .rounded(px(8.0))
+                    .bg(t.accent)
+                    .text_color(t.bg)
+                    .cursor_pointer()
+                    .when(busy, |e| e.opacity(0.6))
+                    .hover(|e| e.opacity(0.9))
+                    .tooltip(tip(
+                        t,
+                        "Asks the system to finish writing and let go of the drive, as Safely Remove Hardware does",
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
+                    .child(ico("eject", 14.0, t.bg))
+                    .child(if busy { "Ejecting…" } else { "Safe eject" }),
+            );
+        }
+        if let Some((id, msg, ok)) = &self.eject_note
+            && *id == d.id
+        {
+            p = p.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(if *ok { t.ok } else { t.warn })
+                    .child(msg.clone()),
+            );
+        }
         let mut actions = div().flex().gap(px(6.0)).child(
             button(
                 "copy",

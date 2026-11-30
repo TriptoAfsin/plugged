@@ -192,6 +192,25 @@ fn drain(it: Obj) -> Vec<Obj> {
     v
 }
 
+/// The whole disk's BSD name ("disk4") under a block storage device: its
+/// IOMedia, a level or two down. A registry read.
+fn bsd_name(o: &Obj) -> Option<String> {
+    let mut level = o.children();
+    for _ in 0..3 {
+        let mut next = Vec::new();
+        for c in level {
+            if c.is(c"IOMedia")
+                && let Some(n) = c.string("BSD Name")
+            {
+                return Some(n);
+            }
+            next.extend(c.children());
+        }
+        level = next;
+    }
+    None
+}
+
 #[allow(unsafe_code)]
 fn services(class: &CStr) -> Vec<Obj> {
     let mut it = 0;
@@ -461,6 +480,7 @@ pub fn snapshot() -> Snapshot {
             let d = &mut devices[u];
             d.kind = Kind::Storage;
             d.removable = true;
+            d.eject = bsd_name(&o);
             d.name = name.clone();
             d.bus_label = format!(
                 "{} · USB storage",
@@ -478,6 +498,9 @@ pub fn snapshot() -> Snapshot {
             Bus::Storage,
         );
         d.removable = external;
+        if external {
+            d.eject = bsd_name(&o);
+        }
         if let Some(pci) = o.ancestor(c"IOPCIDevice")
             && let Some((running, max, port)) = pci_link.get(&pci.id())
         {

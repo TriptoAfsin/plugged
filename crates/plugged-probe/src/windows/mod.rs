@@ -14,6 +14,11 @@ use plugged_core::model::Driver;
 use plugged_core::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot, Speed};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// Safe eject: see `cm::eject`.
+pub fn eject(id: &str) -> Result<(), String> {
+    cm::eject(id)
+}
+
 /// The container every built-in device shares ("this computer").
 const LOCAL_CONTAINER: &str = "00000000-0000-0000-ffff-ffffffffffff";
 
@@ -567,6 +572,9 @@ pub fn snapshot() -> Snapshot {
         let (vid, pid) = vid_pid(&primary.hardware_ids);
         let mut d = Device::new(key.clone(), name.clone(), kind, bus);
         d.instance_ids = group.iter().map(|n| n.id.clone()).collect();
+        // Safe eject goes to the node Windows marks removable (the USB
+        // device a drive sits in), as the taskbar's eject does.
+        d.eject = group.iter().find(|n| n.removable).map(|n| n.id.clone());
         d.vendor_id = vid;
         d.product_id = pid;
         d.manufacturer = primary.manufacturer.clone().filter(|m| !m.starts_with('('));
@@ -797,6 +805,12 @@ pub fn snapshot() -> Snapshot {
             .cmp(&b.bus)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
+    // Only drives are ejected; other removable nodes (mice, headsets) aren't.
+    for d in &mut snap.devices {
+        if !d.removable {
+            d.eject = None;
+        }
+    }
     snap
 }
 

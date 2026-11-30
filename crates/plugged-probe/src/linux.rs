@@ -133,6 +133,48 @@ fn interfaces(dev: &Path) -> Vec<Iface> {
         .unwrap_or_default()
 }
 
+/// Safe eject through udisks, as the file manager does: unmount each
+/// mounted partition of `dev` ("/dev/sdb"), then power the drive off.
+/// `udisksctl` asks polkit, which allows it for the person at the computer;
+/// Plugged never elevates.
+pub fn eject(dev: &str) -> Result<(), String> {
+    let name = dev.strip_prefix("/dev/").unwrap_or("");
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Not a drive Plugged can eject".into());
+    }
+    let run = |args: &[&str]| -> Result<(), String> {
+        let out = std::process::Command::new("udisksctl")
+            .args(args)
+            .output()
+            .map_err(|_| {
+                "Safe eject needs udisks (udisksctl), which isn't installed".to_string()
+            })?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Couldn't eject it: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    };
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mut parts: Vec<&str> = mounts
+        .lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|d| {
+            d.strip_prefix(dev)
+                .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == 'p'))
+        })
+        .collect();
+    parts.sort_unstable();
+    parts.dedup();
+    for p in parts {
+        run(&["unmount", "--no-user-interaction", "-b", p])?;
+    }
+    run(&["power-off", "--no-user-interaction", "-b", dev])
+}
+
 pub fn snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
     let pci_ids = Ids::load(&[
@@ -443,6 +485,7 @@ pub fn snapshot() -> Snapshot {
             let d = &mut usb_devices[*u];
             d.kind = Kind::Storage;
             d.removable = true;
+            d.eject = Some(format!("/dev/{bname}"));
             d.name = name.clone();
             let uas = d.driver.as_ref().and_then(|x| x.service.as_deref()) == Some("uas");
             d.bus_label = format!(
@@ -462,6 +505,9 @@ pub fn snapshot() -> Snapshot {
             Bus::Storage,
         );
         d.removable = removable;
+        if removable {
+            d.eject = Some(format!("/dev/{bname}"));
+        }
         if let Some(i) = path.find("/nvme/") {
             // The controller's PCI address is the path component before /nvme/.
             let pci = path[..i].rsplit('/').next().unwrap_or_default().to_string();

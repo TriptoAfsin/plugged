@@ -63,6 +63,50 @@ pub fn leftovers() -> plugged_core::Leftovers {
     }
 }
 
+/// Safe eject (F33), the only state-changing call in Plugged (AGENTS.md §1),
+/// always through the system's own eject: `CM_Request_Device_EjectW` on
+/// Windows (as the taskbar does), `diskutil eject` on macOS (as Finder
+/// does), and `udisksctl unmount` then `power-off` on Linux (as the file
+/// manager does). `target` is a device's `eject`. Blocks while the system
+/// flushes and asks apps: call it off the UI thread. Never elevates: a
+/// system that wants a password says so in the error.
+pub fn eject(target: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::eject(target)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let ok = target
+            .strip_prefix("disk")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if !ok {
+            return Err("Not a disk Plugged can eject".into());
+        }
+        let out = std::process::Command::new("/usr/sbin/diskutil")
+            .args(["eject", target])
+            .output()
+            .map_err(|_| "diskutil isn't available".to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "macOS couldn't eject it: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::eject(target)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = target;
+        Err("Safe eject isn't available on this system".into())
+    }
+}
+
 /// Calls `on_change` (from an OS thread) whenever a device arrives or leaves.
 /// Keep the returned watcher alive; dropping it stops the notifications.
 pub fn watch(on_change: impl Fn() + Send + Sync + 'static) -> Option<Watcher> {
