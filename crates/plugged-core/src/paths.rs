@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Where Plugged keeps its settings, shared by the app and the `plugged`
+//! command (which reads Settings › AI agents before serving MCP). Only
+//! environment variables: no OS calls.
+
+use std::path::PathBuf;
+
+/// The app's ID, as macOS names its folder.
+pub const APP_ID: &str = "io.github.TriptoAfsin.Plugged";
+
+/// The folder: %APPDATA%\Plugged, ~/Library/Application Support/<id>, or
+/// $XDG_CONFIG_HOME/plugged (~/.config/plugged).
+pub fn settings_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Plugged"))
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join("Library/Application Support")
+                .join(APP_ID)
+        })
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .map(|d| d.join("plugged"))
+    }
+}
+
+/// Whether the user turned on the MCP server (Settings › AI agents). Off
+/// unless settings.json says `"mcp": true`. `PLUGGED_MCP=on` turns it on for
+/// one run (tests, or a client set up by someone who manages the machine).
+pub fn mcp_enabled() -> bool {
+    if std::env::var("PLUGGED_MCP").is_ok_and(|v| matches!(v.as_str(), "on" | "1" | "true")) {
+        return true;
+    }
+    settings_dir()
+        .map(|d| d.join("settings.json"))
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("mcp").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
+}

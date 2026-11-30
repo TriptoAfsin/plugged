@@ -44,6 +44,13 @@ pub struct Settings {
     /// "dark" or "light"; none follows the system.
     #[serde(default)]
     pub theme: Option<String>,
+    /// The accent colour's key ("blue", "violet"…); none is blue.
+    #[serde(default)]
+    pub accent: Option<String>,
+    /// Settings › AI agents: `plugged mcp` serves AI apps. Off by default;
+    /// the command reads this key itself (plugged_core::paths).
+    #[serde(default)]
+    pub mcp: bool,
     /// The Search online engine, by name.
     #[serde(default)]
     pub engine: Option<String>,
@@ -77,6 +84,8 @@ impl Default for Settings {
             latest: None,
             skipped_update: None,
             theme: None,
+            accent: None,
+            mcp: false,
             engine: None,
             panel_hidden: false,
             names: Default::default(),
@@ -95,20 +104,8 @@ fn yes() -> bool {
 /// The per-user folder: %APPDATA%\Plugged, ~/Library/Application
 /// Support/<id>, or $XDG_CONFIG_HOME/plugged.
 pub fn dir() -> Option<PathBuf> {
-    if cfg!(windows) {
-        std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Plugged"))
-    } else if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| {
-            PathBuf::from(h)
-                .join("Library/Application Support")
-                .join(crate::APP_ID)
-        })
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|d| d.join("plugged"))
-    }
+    // Shared with the `plugged` command, which reads the MCP switch.
+    plugged_core::paths::settings_dir()
 }
 
 fn file() -> Option<PathBuf> {
@@ -200,7 +197,9 @@ pub fn restore(p: WindowPlace, cx: &App) -> Option<(WindowBounds, Option<Display
     if !(p.x.is_finite() && p.y.is_finite() && p.w >= 400.0 && p.h >= 300.0) {
         return None;
     }
-    let b = Bounds::new(gpui::point(px(p.x), px(p.y)), size(px(p.w), px(p.h)));
+    // A window saved smaller than today's minimum opens at the minimum.
+    let (w, h) = (p.w.max(crate::MIN_W), p.h.max(crate::MIN_H));
+    let b = Bounds::new(gpui::point(px(p.x), px(p.y)), size(px(w), px(h)));
     let title = Bounds::new(b.origin, size(b.size.width, px(40.0)));
     let displays = cx.displays();
     let display = displays

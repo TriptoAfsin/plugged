@@ -4,6 +4,7 @@
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
 mod cm;
+mod display;
 mod health;
 pub mod leftovers;
 mod net;
@@ -323,6 +324,8 @@ pub fn snapshot() -> Snapshot {
         .filter_map(Node::read)
         .collect();
     let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    // Each monitor's refresh rate, by instance ID (read-only, display.rs).
+    let display_modes = display::modes();
     let by_driver: HashMap<String, &str> = nodes
         .iter()
         .filter_map(|n| {
@@ -710,7 +713,7 @@ pub fn snapshot() -> Snapshot {
         if let Some(pn) = pcie_node {
             d.running = pn.pcie_running();
             d.capable = pn.pcie_max();
-            d.idles_down = kind == Kind::Graphics;
+            d.idles_down = matches!(kind, Kind::Graphics | Kind::Network);
             d.port = pcie_port(&mut snap, pn);
             if d.is_slow() {
                 d.limit = Some(Limit::Unknown);
@@ -761,6 +764,14 @@ pub fn snapshot() -> Snapshot {
                     d.port = Some(id);
                 }
                 d.bus_label = "Display".into();
+                if let Some(m) = display_modes.get(&primary.id.to_uppercase()) {
+                    d.running = Some(Speed::Refresh { hz: m.hz });
+                    d.capable = Some(Speed::Refresh { hz: m.best_hz });
+                    d.extra.push((
+                        "Mode".into(),
+                        format!("{} × {} · {} Hz", m.width, m.height, m.hz),
+                    ));
+                }
             }
             _ => {}
         }

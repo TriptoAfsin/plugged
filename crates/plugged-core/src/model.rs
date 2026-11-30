@@ -214,7 +214,8 @@ pub struct Device {
     pub capable: Option<Speed>,
     /// Set when `running` is below `capable`.
     pub limit: Option<Limit>,
-    /// The link drops its speed when idle (GPUs): don't call it slow.
+    /// The link drops its PCIe generation when idle (GPUs, network
+    /// adapters): only fewer lanes count as slow.
     pub idles_down: bool,
     pub vendor_id: Option<u16>,
     pub product_id: Option<u16>,

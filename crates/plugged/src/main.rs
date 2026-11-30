@@ -26,6 +26,11 @@ use gpui::{
 /// The app's ID: Wayland app_id, Flatpak, Windows AppUserModelID, macOS bundle.
 pub const APP_ID: &str = "io.github.TriptoAfsin.Plugged";
 
+// The smallest window: the brand, four tabs and the buttons in the title
+// bar, and five KPI tiles that still read, beside the detail panel.
+pub(crate) const MIN_W: f32 = 980.0;
+pub(crate) const MIN_H: f32 = 620.0;
+
 fn main() {
     // `plugged list` and friends from a terminal (macOS, Linux): run the
     // command and stop, before any window code.
@@ -79,6 +84,13 @@ fn main() {
             KeyBinding::new("secondary-,", view::OpenSettings, None),
             KeyBinding::new("secondary-k", view::OpenPalette, None),
             KeyBinding::new("secondary-4", view::ShowTree, None),
+            // Back and Forward through the tabs and views visited.
+            KeyBinding::new("alt-left", view::GoBack, None),
+            KeyBinding::new("alt-right", view::GoForward, None),
+            #[cfg(target_os = "macos")]
+            KeyBinding::new("cmd-[", view::GoBack, None),
+            #[cfg(target_os = "macos")]
+            KeyBinding::new("cmd-]", view::GoForward, None),
             KeyBinding::new("up", view::PaletteUp, Some("Palette")),
             KeyBinding::new("down", view::PaletteDown, Some("Palette")),
             KeyBinding::new("enter", view::PaletteRun, Some("Palette")),
@@ -137,12 +149,19 @@ fn main() {
         })
         .detach();
         // Where the window was when Plugged last closed, if that place is
-        // still on a screen; otherwise the default size, centred.
+        // still on a screen; otherwise a size that shows every tab and the
+        // detail panel (most of the screen, up to 1480 × 940), centred.
         let (bounds, display_id) = settings::load()
             .window
             .and_then(|p| settings::restore(p, cx))
             .unwrap_or_else(|| {
-                let b = Bounds::centered(None, size(px(1080.0), px(680.0)), cx);
+                let screen = cx
+                    .primary_display()
+                    .map(|d| d.bounds().size)
+                    .unwrap_or(size(px(1440.0), px(900.0)));
+                let w = (f32::from(screen.width) * 0.85).clamp(MIN_W, 1480.0);
+                let h = (f32::from(screen.height) * 0.85).clamp(MIN_H, 940.0);
+                let b = Bounds::centered(None, size(px(w), px(h)), cx);
                 (WindowBounds::Windowed(b), None)
             });
         let options = WindowOptions {
@@ -155,7 +174,7 @@ fn main() {
             }),
             window_background: WindowBackgroundAppearance::Opaque,
             app_id: Some(APP_ID.into()),
-            window_min_size: Some(size(px(760.0), px(480.0))),
+            window_min_size: Some(size(px(MIN_W), px(MIN_H))),
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
@@ -165,21 +184,10 @@ fn main() {
         });
         match opened {
             Ok(handle) => {
-                // The tray icon and its popover (Windows, macOS).
+                // The tray icon and its menu.
                 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 if let Ok(main) = handle.update(cx, |_, _, cx| cx.entity()) {
-                    tray::init(main.clone(), handle.into(), cx);
-                    // PLUGGED_TRAY: open the popover at start (screenshots).
-                    if std::env::var("PLUGGED_TRAY").is_ok()
-                        && let Some(d) = cx.primary_display()
-                    {
-                        let b = d.bounds();
-                        let (x, y) = (
-                            f64::from(f32::from(b.size.width)) - 200.0,
-                            f64::from(f32::from(b.size.height)) - 20.0,
-                        );
-                        view::toggle_tray_popover(main, handle.into(), x, y, cx);
-                    }
+                    tray::init(main, handle.into(), cx);
                 }
                 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                 let _ = handle;

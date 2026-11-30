@@ -2,17 +2,20 @@
 
 //! The tray icon on Linux (F06): a StatusNotifierItem over D-Bus (ksni,
 //! pure Rust, no GTK). KDE Plasma, Xfce, Cinnamon, MATE, LXQt, Budgie and
-//! GNOME with the AppIndicator extension show it. A click opens the same
-//! popover as on Windows and macOS. Without a StatusNotifier host there's
-//! no icon, and nothing else changes.
+//! GNOME with the AppIndicator extension show it. Right click opens the
+//! same menu as on Windows and macOS (`view::tray_view`); a click opens the
+//! window. Without a StatusNotifier host there's no icon, and nothing else
+//! changes.
 
+use crate::view::{Line, TrayCmd, TraySummary};
 use gpui::{AnyWindowHandle, App, Entity};
 use ksni::blocking::TrayMethods;
 use std::cell::RefCell;
 
 struct PluggedTray {
     dot: bool,
-    clicks: smol::channel::Sender<(f64, f64)>,
+    summary: TraySummary,
+    cmds: smol::channel::Sender<TrayCmd>,
 }
 
 thread_local! {
@@ -69,46 +72,61 @@ impl ksni::Tray for PluggedTray {
             ..Default::default()
         }
     }
-    fn activate(&mut self, x: i32, y: i32) {
-        let _ = self.clicks.try_send((f64::from(x), f64::from(y)));
+    fn activate(&mut self, _x: i32, _y: i32) {
+        let _ = self.cmds.try_send(TrayCmd::Open);
+    }
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        self.summary
+            .lines()
+            .into_iter()
+            .map(|line| match line {
+                Line::Separator => ksni::MenuItem::Separator,
+                Line::Item(label, cmd) => ksni::menu::StandardItem {
+                    label,
+                    enabled: cmd.is_some(),
+                    activate: Box::new(move |this: &mut Self| {
+                        if let Some(c) = cmd.clone() {
+                            let _ = this.cmds.try_send(c);
+                        }
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            })
+            .collect()
     }
 }
 
-/// Make the tray icon and route its clicks to the popover.
+/// Make the tray icon and route its clicks and menu to the main window.
 pub fn init(main: Entity<crate::view::Main>, main_window: AnyWindowHandle, cx: &mut App) {
-    let (tx, rx) = smol::channel::unbounded::<(f64, f64)>();
+    let (tx, rx) = smol::channel::unbounded::<TrayCmd>();
     let Ok(handle) = PluggedTray {
         dot: false,
-        clicks: tx,
+        summary: TraySummary::default(),
+        cmds: tx,
     }
     .spawn() else {
         return; // no StatusNotifier host, or no session bus
     };
     HANDLE.with(|h| *h.borrow_mut() = Some(handle));
     cx.spawn(async move |cx| {
-        while let Ok((mut x, mut y)) = rx.recv().await {
-            let _ = cx.update(|cx| {
-                // Some panels don't say where they were clicked: the top right.
-                if x <= 0.0
-                    && y <= 0.0
-                    && let Some(d) = cx.primary_display()
-                {
-                    let b = d.bounds();
-                    x = f64::from(f32::from(b.size.width)) - 200.0;
-                    y = 30.0;
-                }
-                crate::view::toggle_tray_popover(main.clone(), main_window, x, y, cx)
-            });
+        while let Ok(cmd) = rx.recv().await {
+            let _ = cx.update(|cx| crate::view::tray_run(cmd, &main, main_window, cx));
         }
     })
     .detach();
 }
 
-/// Show or clear the red dot (issues exist).
-pub fn set_dot(dot: bool) {
+/// Show what's current: the red dot (issues exist) and the menu's contents.
+pub fn update(dot: bool, summary: TraySummary) {
     HANDLE.with(|h| {
         if let Some(handle) = h.borrow().as_ref() {
-            handle.update(|t| t.dot = dot);
+            handle.update(|t| {
+                if t.dot != dot || t.summary != summary {
+                    t.dot = dot;
+                    t.summary = summary;
+                }
+            });
         }
     });
 }

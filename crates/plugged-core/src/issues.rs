@@ -129,6 +129,7 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
         {
             let what = format!("{} runs at {}", d.name, ratio(r, c));
             let advice = match d.limit {
+                _ if matches!(r, Speed::Refresh { .. }) => format!("The display can refresh {} times a second at this resolution but is set to {}. Choose {} in the display settings (Windows: Settings › System › Display › Advanced display; macOS: System Settings › Displays). Laptops may lower it on battery to save power. If the higher rate isn't offered, the cable or port is the limit.", c.short().trim_end_matches(" Hz"), r.short(), c.short()),
                 _ if matches!(r, Speed::Ram { .. }) => "The memory runs below its rated speed. Some boards lower it with more modules installed; otherwise check the memory settings in the BIOS (XMP or EXPO).".to_string(),
                 _ if matches!(r, Speed::Pcie { .. }) && d.lanes_from == Some(crate::LaneSource::Chipset) => "The slot gives it fewer lanes than the device can use, and it sits behind the chipset, so it also shares the chipset's one link to the CPU with every other device there. A slot wired to the CPU would give it all its lanes: check the motherboard manual for which ones are.".to_string(),
                 _ if matches!(r, Speed::Pcie { .. }) => "The slot gives it fewer lanes than the device can use. Many boards wire some M.2 and PCIe slots for x1 or x2, or share lanes between slots: check the motherboard manual for a full-speed slot.".to_string(),
@@ -159,6 +160,33 @@ mod tests {
     use super::*;
     use crate::dropout::Dropout;
     use crate::model::{Bus, Device, Kind};
+
+    #[test]
+    fn monitor_below_its_best_refresh_rate() {
+        let mut m = Device::new("mon", "Mi Monitor", Kind::Monitor, Bus::Display);
+        m.running = Some(Speed::Refresh { hz: 60 });
+        m.capable = Some(Speed::Refresh { hz: 144 });
+        let snap = Snapshot {
+            devices: vec![m.clone()],
+            ..Default::default()
+        };
+        let list = issues(&snap, &DropoutLog::default(), 0);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].severity, Severity::Warn);
+        assert_eq!(list[0].title, "Mi Monitor runs at 60 Hz of 144 Hz");
+        assert!(
+            list[0].advice.contains("Choose 144 Hz"),
+            "{}",
+            list[0].advice
+        );
+        // At its best: nothing.
+        m.running = Some(Speed::Refresh { hz: 144 });
+        let snap = Snapshot {
+            devices: vec![m],
+            ..Default::default()
+        };
+        assert!(issues(&snap, &DropoutLog::default(), 0).is_empty());
+    }
 
     #[test]
     fn slow_usb_drive_and_missing_driver() {

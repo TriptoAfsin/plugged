@@ -1,323 +1,203 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The tray popover (F06, DESIGN.md › Tray popover): 360 px, issues (up to
-//! three), recently connected devices, counts per connection, Open window
-//! and Settings. It closes when it loses focus.
+//! The tray icon's menu (F06, DESIGN.md › Tray): a native menu on right
+//! click, so it sits above the taskbar's overflow flyout like every other
+//! tray menu. It lists the devices count, up to five issues, the devices
+//! connected last, and Open, Scan, Settings and Quit. A left click opens
+//! the window. `tray.rs` (Windows, macOS) and `tray_linux.rs` both build
+//! it from here.
 
 use super::*;
-use gpui::{AnyWindowHandle, Entity, WindowBounds, WindowKind, WindowOptions};
+use gpui::{AnyWindowHandle, Entity};
 
-thread_local! {
-    static POPOVER: std::cell::RefCell<Option<AnyWindowHandle>> = const { std::cell::RefCell::new(None) };
+/// What the menu shows, read from the main window's state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TraySummary {
+    pub devices: usize,
+    /// (device ID, title) of the issues worth a look (not Info), worst first.
+    pub issues: Vec<(String, String)>,
+    /// How many issues there are in all.
+    pub issue_count: usize,
+    /// (device ID, name, "19:55") of the devices connected last.
+    pub recent: Vec<(String, String, String)>,
 }
 
-/// The main window's scale factor, kept for placing the popover (the tray
-/// reports physical pixels).
-pub(crate) static SCALE: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0x3f80_0000);
-
-pub(crate) struct TrayPopover {
-    main: Entity<Main>,
-    main_window: AnyWindowHandle,
-    _activation: Subscription,
+/// What a menu item does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrayCmd {
+    Open,
+    Scan,
+    Settings,
+    Issues,
+    Select(String),
+    Quit,
 }
 
-/// Open the popover near (x, y) (physical pixels), or close it if open.
-pub fn toggle_tray_popover(
-    main: Entity<Main>,
-    main_window: AnyWindowHandle,
-    x: f64,
-    y: f64,
-    cx: &mut App,
-) {
-    if let Some(h) = POPOVER.with(|p| p.borrow_mut().take()) {
-        let _ = h.update(cx, |_, window, _| window.remove_window());
-        return;
-    }
-    let scale = f32::from_bits(SCALE.load(std::sync::atomic::Ordering::Relaxed)).max(1.0);
-    let (w, h) = (360.0, 470.0);
-    let (lx, ly) = (x as f32 / scale, y as f32 / scale);
-    let display = cx.primary_display().map(|d| d.bounds());
-    let (dw, dh) = display
-        .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
-        .unwrap_or((1920.0, 1080.0));
-    let left = (lx - w / 2.0).clamp(8.0, (dw - w - 8.0).max(8.0));
-    // Taskbar at the bottom: above the click; menu bar at the top: below it.
-    let top = if ly > dh / 2.0 {
-        ly - h - 12.0
+/// One line of the menu: a label that does `cmd` (none: greyed out), or a
+/// separator.
+pub enum Line {
+    Item(String, Option<TrayCmd>),
+    Separator,
+}
+
+/// Native menus don't truncate: keep each line short.
+fn short(s: &str) -> String {
+    const MAX: usize = 56;
+    if s.chars().count() <= MAX {
+        s.to_string()
     } else {
-        ly + 12.0
-    }
-    .max(8.0);
-    let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(gpui::Bounds::new(
-            gpui::point(px(left), px(top)),
-            gpui::size(px(w), px(h)),
-        ))),
-        titlebar: None,
-        focus: true,
-        show: true,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        ..Default::default()
-    };
-    let opened = cx.open_window(opts, |window, cx| {
-        cx.new(|cx| TrayPopover {
-            main,
-            main_window,
-            _activation: cx.observe_window_activation(window, |_, window, _| {
-                if !window.is_window_active() {
-                    POPOVER.with(|p| p.borrow_mut().take());
-                    window.remove_window();
-                }
-            }),
-        })
-    });
-    if let Ok(h) = opened {
-        POPOVER.with(|p| *p.borrow_mut() = Some(h.into()));
+        format!(
+            "{}…",
+            s.chars().take(MAX - 1).collect::<String>().trim_end()
+        )
     }
 }
 
-impl TrayPopover {
-    fn open_main(&self, then: impl FnOnce(&mut Main, &mut Context<Main>) + 'static, cx: &mut App) {
-        let main = self.main.clone();
-        let _ = self.main_window.update(cx, |_, window, cx| {
-            window.activate_window();
-            main.update(cx, |m, cx| {
-                then(m, cx);
-                cx.notify();
-            });
-        });
-        if let Some(h) = POPOVER.with(|p| p.borrow_mut().take()) {
-            let _ = h.update(cx, |_, window, _| window.remove_window());
-        }
-    }
-}
-
-impl Render for TrayPopover {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let m = self.main.read(cx);
-        // The same choice as the main window: the user's, else the system's.
-        let dark = match m.theme_pref {
-            Some(mode) => mode == Mode::Dark,
-            None => matches!(
-                window.appearance(),
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
+impl TraySummary {
+    pub fn lines(&self) -> Vec<Line> {
+        let mut l = vec![
+            Line::Item(
+                format!(
+                    "Plugged · {} device{}",
+                    self.devices,
+                    if self.devices == 1 { "" } else { "s" }
+                ),
+                None,
             ),
-        };
-        let t = if dark { Theme::dark() } else { Theme::light() };
-        let devices = m.snap.as_ref().map(|s| s.connected().count()).unwrap_or(0);
-        let issues: Vec<Issue> = m
+            Line::Separator,
+        ];
+        if self.issues.is_empty() {
+            l.push(Line::Item("No issues".into(), None));
+        } else {
+            l.push(Line::Item(format!("Issues · {}", self.issue_count), None));
+            for (id, title) in &self.issues {
+                l.push(Line::Item(
+                    format!("    {}", short(title)),
+                    Some(TrayCmd::Select(id.clone())),
+                ));
+            }
+            if self.issue_count > self.issues.len() {
+                l.push(Line::Item(
+                    format!("    All {} issues…", self.issue_count),
+                    Some(TrayCmd::Issues),
+                ));
+            }
+        }
+        if !self.recent.is_empty() {
+            l.push(Line::Separator);
+            l.push(Line::Item("Recently connected".into(), None));
+            for (id, name, at) in &self.recent {
+                l.push(Line::Item(
+                    format!("    {}  ·  {at}", short(name)),
+                    Some(TrayCmd::Select(id.clone())),
+                ));
+            }
+        }
+        l.extend([
+            Line::Separator,
+            Line::Item("Open Plugged".into(), Some(TrayCmd::Open)),
+            Line::Item("Scan for hardware changes".into(), Some(TrayCmd::Scan)),
+            Line::Item("Settings…".into(), Some(TrayCmd::Settings)),
+            Line::Separator,
+            Line::Item("Quit Plugged".into(), Some(TrayCmd::Quit)),
+        ]);
+        l
+    }
+}
+
+impl Main {
+    /// The tray menu's contents, now.
+    pub(crate) fn tray_summary(&self) -> TraySummary {
+        let worth: Vec<&Issue> = self
             .issues
             .iter()
             .filter(|i| i.severity != plugged_core::Severity::Info)
-            .cloned()
             .collect();
-        let recent: Vec<Event> = m
-            .history
-            .events
-            .iter()
-            .rev()
-            .filter(|e| e.kind == EventKind::Connected)
-            .take(5)
-            .cloned()
-            .collect();
-        let mut buses: Vec<(Bus, usize)> = Vec::new();
-        if let Some(s) = &m.snap {
-            for b in Bus::ALL {
-                let n = s.connected().filter(|d| d.bus == b).count();
-                if n > 0 {
-                    buses.push((b, n));
-                }
+        TraySummary {
+            devices: self
+                .snap
+                .as_ref()
+                .map(|s| s.connected().count())
+                .unwrap_or(0),
+            issue_count: worth.len(),
+            issues: worth
+                .iter()
+                .take(5)
+                .map(|i| (i.device.clone(), i.title.clone()))
+                .collect(),
+            recent: self
+                .history
+                .events
+                .iter()
+                .rev()
+                .filter(|e| e.kind == EventKind::Connected)
+                .take(3)
+                .map(|e| {
+                    let (_, _, _, h, mi) = plugged_core::events::civil(e.at, self.utc_offset);
+                    (e.device.clone(), e.name.clone(), format!("{h:02}:{mi:02}"))
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Do what a menu item (or a left click: Open) asks.
+pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: &mut App) {
+    if cmd == TrayCmd::Quit {
+        cx.quit();
+        return;
+    }
+    let main = main.clone();
+    let _ = main_window.update(cx, |_, window, cx| {
+        // Scan runs without bringing the window forward.
+        if cmd != TrayCmd::Scan {
+            window.activate_window();
+        }
+        main.update(cx, |m, cx| {
+            match cmd {
+                TrayCmd::Scan => m.scan(cx),
+                TrayCmd::Settings => m.open_settings(None, cx),
+                TrayCmd::Issues => m.tab = Tab::Issues,
+                TrayCmd::Select(id) => m.select(id, cx),
+                TrayCmd::Open | TrayCmd::Quit => {}
             }
-        }
-        let offset = m.utc_offset;
-        let label = |text: String| {
-            div()
-                .px(px(12.0))
-                .pt(px(9.0))
-                .pb(px(3.0))
-                .text_size(px(10.5))
-                .text_color(t.faint)
-                .child(text)
+            cx.notify();
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_lines() {
+        let s = TraySummary {
+            devices: 37,
+            issues: vec![(
+                "usb:1".into(),
+                "Sound Blaster G3 reports a problem (code 10), a long title that runs on".into(),
+            )],
+            issue_count: 6,
+            recent: vec![(
+                "bt:1".into(),
+                "realme Buds Wireless 5 ANC".into(),
+                "19:55".into(),
+            )],
         };
-        let mut col = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(t.raised)
-            .text_color(t.text)
-            .text_size(px(12.5))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(12.0))
-                    .py(px(11.0))
-                    .border_b_1()
-                    .border_color(t.line)
-                    .child(
-                        svg()
-                            .path("brand/glyph.svg")
-                            .size(px(15.0))
-                            .text_color(t.accent),
-                    )
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Plugged"))
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_size(px(10.5))
-                            .text_color(t.faint)
-                            .child(format!("{devices} devices")),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("tray-open")
-                            .cursor_pointer()
-                            .text_color(t.accent)
-                            .hover(|e| e.underline())
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.open_main(|_, _| {}, cx)
-                            }))
-                            .child("Open window"),
-                    ),
-            );
-        col = col.child(label(format!("ISSUES · {}", issues.len())));
-        if issues.is_empty() {
-            col = col.child(
-                div()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .text_color(t.faint)
-                    .child("No issues."),
-            );
-        }
-        for (i, issue) in issues.iter().take(3).enumerate() {
-            let fg = if issue.severity == plugged_core::Severity::Bad {
-                t.bad
-            } else {
-                t.warn
-            };
-            let id = issue.device.clone();
-            col = col.child(
-                div()
-                    .id(("tray-issue", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.0))
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .cursor_pointer()
-                    .hover(|e| e.bg(t.hover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let id = id.clone();
-                        this.open_main(move |m, cx| m.select(id, cx), cx)
-                    }))
-                    .child(ico(issue.kind.icon(), 14.0, fg))
-                    .child(line_w(issue.title.clone(), 300.0)),
-            );
-        }
-        if issues.len() > 3 {
-            col = col.child(
-                div()
-                    .id("tray-more")
-                    .px(px(12.0))
-                    .py(px(4.0))
-                    .cursor_pointer()
-                    .text_color(t.accent)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.open_main(|m, _| m.tab = Tab::Issues, cx)
-                    }))
-                    .child(format!("{} more", issues.len() - 3)),
-            );
-        }
-        col = col.child(div().h(px(1.0)).mt(px(6.0)).bg(t.line));
-        col = col.child(label("RECENTLY CONNECTED".into()));
-        if recent.is_empty() {
-            col = col.child(
-                div()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .text_color(t.faint)
-                    .child("Nothing yet."),
-            );
-        }
-        for (i, e) in recent.iter().enumerate() {
-            let (_, _, _, h, mi) = plugged_core::events::civil(e.at, offset);
-            let id = e.device.clone();
-            col = col.child(
-                div()
-                    .id(("tray-recent", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .cursor_pointer()
-                    .hover(|e| e.bg(t.hover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let id = id.clone();
-                        this.open_main(move |m, cx| m.select(id, cx), cx)
-                    }))
-                    .child(
-                        div()
-                            .size(px(28.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.0))
-                            .bg(t.well)
-                            .child(ico("plug", 15.0, t.muted)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(line_w(e.name.clone(), 230.0))
-                            .child(
-                                line_w(e.detail.clone(), 230.0)
-                                    .text_size(px(11.0))
-                                    .text_color(t.faint),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(t.faint)
-                            .child(format!("{h:02}:{mi:02}")),
-                    ),
-            );
-        }
-        col = col.child(div().flex_1());
-        let mut footer = div()
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .px(px(12.0))
-            .py(px(9.0))
-            .border_t_1()
-            .border_color(t.line)
-            .text_size(px(11.5))
-            .text_color(t.faint);
-        for (b, n) in buses.into_iter().take(4) {
-            footer = footer.child(div().child(format!("{} {n}", b.label())));
-        }
-        footer = footer.child(div().flex_1()).child(
-            div()
-                .id("tray-settings")
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.open_main(|m, _| m.settings_open = true, cx)
-                }))
-                .child(ico("settings", 14.0, t.muted)),
-        );
-        col.child(footer)
+        let labels: Vec<String> = s
+            .lines()
+            .into_iter()
+            .filter_map(|l| match l {
+                Line::Item(t, _) => Some(t),
+                Line::Separator => None,
+            })
+            .collect();
+        assert_eq!(labels[0], "Plugged · 37 devices");
+        assert_eq!(labels[1], "Issues · 6");
+        assert!(labels[2].ends_with('…') && labels[2].chars().count() <= 60);
+        assert_eq!(labels[3], "    All 6 issues…");
+        assert_eq!(labels[5], "    realme Buds Wireless 5 ANC  ·  19:55");
+        assert_eq!(labels.last().map(String::as_str), Some("Quit Plugged"));
     }
 }

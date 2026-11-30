@@ -4,6 +4,41 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Displays show their refresh rate, and the highest rate they offer at the current resolution. One set below its best (a 144 Hz monitor left at 60 Hz, which Windows often does) is flagged, with where to change it. Windows and macOS read it directly; Linux reads it from `xrandr` when X or XWayland is running. Variable-rate displays (ProMotion) have no fixed rate to compare.
+- Speed notes: things that look slow but are normal, or that Plugged can't judge, show as an info icon by the speed, in the row's tooltip and in the details panel. They aren't issues, so they never light the tray or send a notification.
+  - Wi-Fi and network adapters that drop to an older PCIe generation when idle (as graphics cards do) are no longer called slow; a note explains they speed up under load. Fewer lanes than the device can use still counts.
+  - DDR3, DDR4 or DDR5 memory running at its base speed (1333, 2133 or 4800 MT/s) gets a note to check whether the kit is rated faster and turn on XMP or EXPO. When the part number gives the rated speed (Corsair, G.Skill, Team), the note says it.
+- **MCP server**: `plugged mcp` serves Plugged to AI apps (Claude Desktop, Claude Code, Cursor, VS Code and others) over the Model Context Protocol. It's off until you turn it on in Settings › AI agents, which also shows how to set it up. Tools: summary, list_devices (with the filter syntax), device, issues, ports and, on Windows, leftovers. All read-only, none uses the network, and OS device IDs (which can hold serial numbers) stay out unless asked for. Set up with `claude mcp add plugged -- plugged mcp`.
+- **The `plugged` command for scripts and agents**:
+  - `--json` on every command, with stable fields;
+  - `plugged device <ID|NAME>` shows everything about one device;
+  - `plugged list` takes filters (`plugged list bus:usb is:slow`) and shows each device's handle;
+  - `plugged leftovers` covers Windows' remembered devices, pairings and drivers.
+  - Help: `plugged help <command>`, `plugged <command> --help`, and topics on filters, the JSON fields and privacy. `plugged agents` prints a guide for AI agents, also in [docs/agents.md](docs/agents.md).
+  - Unknown options and devices now exit with code 2 and say what to try.
+- **Back and Forward** through the tabs and views you've visited: Alt+← and Alt+→ (⌘[ and ⌘] on macOS), and the mouse's side buttons.
+- **Tray menu**: right-click the tray icon for a native menu with the devices count, up to five issues, recently connected devices, Open, Scan, Settings and Quit. It opens above the taskbar's overflow area. A left click opens the window. It replaces the popover.
+- **Accent colours** in Settings › Appearance: Blue, Violet, Emerald, Orange, Pink and Graphite. Each has a dark and a light version that stay readable. Status colours keep their meaning.
+- **Settings**: About and Updates moved into Settings, at the bottom of its rail. The sheet fades and lifts in, its highlight slides between sections, and Esc fades it out.
+
+### Changed
+- **Title bar**: holds the connection tabs only (All, Memory, USB…).
+- **Find row**: Issues, Log, Leftovers and Fleet are now buttons after Filter. They show in the same area and close with ×, Esc or the connection tab, which stays lit. On a narrow window they fold into a ⋯ menu.
+- **Window size**: a first start fills most of the screen (up to 1480 × 940), and the window can't get narrower than 980 × 620.
+- **KPI tiles** wrap to three or two per row instead of cutting their text.
+- **Motion**:
+  - The details panel slides in and out (Ctrl+D or Details), and the Details button looks pressed while it shows.
+  - Choosing a device, a tab or a view settles its content in.
+- **Problems** filter: shows only real problems; Info items (like a 5 GbE card on a 1 Gbps router) get an info icon instead.
+
+### Fixed
+- **Device Manager** buttons now open it: starting `mmc` directly failed for administrators.
+- **Leftovers**:
+  - no count on its button, because the number only existed after opening it, and its appearing pushed the tabs sideways;
+  - the details panel hides there.
+- **Battery** text ("last known") no longer cuts off in the details panel.
+
 ## [0.7.2] - 2026-11-30
 
 ### Added

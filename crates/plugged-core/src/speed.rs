@@ -17,6 +17,8 @@ pub enum Speed {
     Sata { generation: u8 },
     /// Memory transfer rate in MT/s (DDR: twice the memory clock).
     Ram { mts: u32 },
+    /// A display's refresh rate in hertz, at its current resolution.
+    Refresh { hz: u32 },
 }
 
 impl Speed {
@@ -53,6 +55,8 @@ impl Speed {
             },
             // One 64-bit channel.
             Speed::Ram { mts } => u64::from(mts) * 64,
+            // Not a bandwidth: only ever compared with another refresh rate.
+            Speed::Refresh { hz } => u64::from(hz),
         }
     }
 
@@ -71,6 +75,7 @@ impl Speed {
                 _ => "6 Gb/s".into(),
             },
             Speed::Ram { mts } => format!("{mts} MT/s"),
+            Speed::Refresh { hz } => format!("{hz} Hz"),
         }
     }
 
@@ -98,6 +103,7 @@ impl Speed {
                 format!("{gts} GT/s per lane")
             }
             Speed::Ram { mts } => format!("{} MHz memory clock", mts / 2),
+            Speed::Refresh { hz } => format!("{hz} refreshes a second"),
             Speed::Sata { generation } => format!(
                 "SATA {}",
                 ["I", "II", "III"][usize::from(generation.clamp(1, 3) - 1)]

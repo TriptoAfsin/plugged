@@ -34,7 +34,7 @@ impl Main {
     }
 
     /// Copy a command; its button says Copied for a moment.
-    fn copy_command(&mut self, key: String, text: String, cx: &mut Context<Self>) {
+    pub(super) fn copy_command(&mut self, key: String, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied_cmd = Some(key.clone());
         cx.notify();
@@ -270,9 +270,8 @@ impl Main {
                         .child("What Windows remembers but doesn't use now. Plugged never removes anything: copy a command and run it in Terminal (Admin), or in Device Manager choose View › Show hidden devices, then right-click › Uninstall device. Bluetooth pairings are removed in Settings."),
                 )
                 .child(
-                    button("left-devmgr", "Device Manager").on_click(|_, _, _| {
-                        let _ = std::process::Command::new("mmc").arg("devmgmt.msc").spawn();
-                    }),
+                    button("left-devmgr", "Device Manager")
+                        .on_click(|_, _, cx| super::open_device_manager(cx)),
                 )
                 .child(
                     button(

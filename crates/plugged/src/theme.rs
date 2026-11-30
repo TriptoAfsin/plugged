@@ -11,6 +11,85 @@ pub enum Mode {
     Light,
 }
 
+/// The accent colour (Settings › Appearance). It tints selection, focus,
+/// links and toggled controls; status colours (ok, warn, bad) and the
+/// Board view's CPU lanes keep their meaning and don't change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    #[default]
+    Blue,
+    Violet,
+    Emerald,
+    Orange,
+    Pink,
+    Graphite,
+}
+
+impl Accent {
+    pub const ALL: [Accent; 6] = [
+        Accent::Blue,
+        Accent::Violet,
+        Accent::Emerald,
+        Accent::Orange,
+        Accent::Pink,
+        Accent::Graphite,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Accent::Blue => "Blue",
+            Accent::Violet => "Violet",
+            Accent::Emerald => "Emerald",
+            Accent::Orange => "Orange",
+            Accent::Pink => "Pink",
+            Accent::Graphite => "Graphite",
+        }
+    }
+
+    /// How settings.json stores it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Accent::Blue => "blue",
+            Accent::Violet => "violet",
+            Accent::Emerald => "emerald",
+            Accent::Orange => "orange",
+            Accent::Pink => "pink",
+            Accent::Graphite => "graphite",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Accent {
+        Accent::ALL
+            .into_iter()
+            .find(|a| a.key() == s)
+            .unwrap_or_default()
+    }
+
+    /// The colour in each mode: light enough on dark, dark enough on light
+    /// for text (4.5:1 on `bg`, DESIGN.md › Colour).
+    fn rgb(self, mode: Mode) -> u32 {
+        match (self, mode) {
+            (Accent::Blue, Mode::Dark) => 0x7aa2f7,
+            (Accent::Blue, Mode::Light) => 0x2456c9,
+            (Accent::Violet, Mode::Dark) => 0xa78bfa,
+            (Accent::Violet, Mode::Light) => 0x6d3fd6,
+            (Accent::Emerald, Mode::Dark) => 0x34d399,
+            (Accent::Emerald, Mode::Light) => 0x0b7a55,
+            (Accent::Orange, Mode::Dark) => 0xfb923c,
+            (Accent::Orange, Mode::Light) => 0xb8420c,
+            (Accent::Pink, Mode::Dark) => 0xf472b6,
+            (Accent::Pink, Mode::Light) => 0xbe185d,
+            (Accent::Graphite, Mode::Dark) => 0xc0c4cc,
+            (Accent::Graphite, Mode::Light) => 0x3f444d,
+        }
+    }
+
+    /// A swatch for the Appearance picker.
+    pub fn swatch(self, mode: Mode) -> Hsla {
+        rgb(self.rgb(mode)).into()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub mode: Mode,
@@ -117,6 +196,21 @@ impl Theme {
             row_hover: rgb(0xe9ecf3).into(),
             none: rgba(0x00000000).into(),
         }
+    }
+
+    /// This theme with another accent: the accent and the selection, ring
+    /// and hover tints made from it, at the same strengths as Blue's.
+    pub fn with_accent(mut self, a: Accent) -> Self {
+        let c = a.rgb(self.mode) << 8;
+        let (sel, ring, hover) = match self.mode {
+            Mode::Dark => (0x24, 0x73, 0x73),
+            Mode::Light => (0x14, 0x59, 0x66),
+        };
+        self.accent = rgb(c >> 8).into();
+        self.sel_bg = rgba(c | sel).into();
+        self.sel_ring = rgba(c | ring).into();
+        self.hover_ring = rgba(c | hover).into();
+        self
     }
 
     fn shadow(&self, layers: &[(u32, f32, f32, f32)]) -> Vec<BoxShadow> {

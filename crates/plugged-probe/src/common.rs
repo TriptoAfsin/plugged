@@ -273,3 +273,27 @@ pub fn finish_board(
         snap.board = Some(board);
     }
 }
+
+/// A display's best refresh rate at its current resolution, from the rates
+/// it offers there. A rate one hertz above the current one is the same
+/// rate (59 and 60 are both 59.94 Hz).
+#[cfg_attr(
+    not(any(windows, target_os = "macos", target_os = "linux")),
+    allow(dead_code)
+)]
+pub fn best_rate(hz: u32, rates: &[u32]) -> u32 {
+    let best = rates.iter().copied().max().unwrap_or(hz).max(hz);
+    if best <= hz + 1 { hz } else { best }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    #[test]
+    fn best_rate_at_the_resolution() {
+        use super::best_rate;
+        assert_eq!(best_rate(60, &[60, 59, 120, 144]), 144);
+        assert_eq!(best_rate(59, &[59, 60]), 59);
+        assert_eq!(best_rate(144, &[60, 144]), 144);
+        assert_eq!(best_rate(60, &[]), 60);
+    }
+}

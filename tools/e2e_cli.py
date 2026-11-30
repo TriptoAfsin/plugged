@@ -11,6 +11,7 @@ this computer only; nothing is changed or sent anywhere.
 import csv
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -82,6 +83,49 @@ with tempfile.TemporaryDirectory() as d:
 
 p = subprocess.run([BIN, "no-such-command"], capture_output=True, text=True)
 check(p.returncode == 2 and "Usage" in p.stderr, "an unknown command exits 2 with the usage")
+
+# --json everywhere, for scripts and agents (plugged help json).
+s = json.loads(run("summary", "--json"))
+check(s.get("schema") == 1 and isinstance(s.get("devices"), int), "summary --json has schema 1 and a device count")
+devs = json.loads(run("list", "--json"))
+check(devs.get("count") == len(devs.get("devices", [])), "list --json counts its devices")
+check(all(d["id"].startswith("d-") for d in devs["devices"]), "every device has a d- handle")
+json.loads(run("ports", "--json"))
+json.loads(run("issues", "--json", ok=(0, 1)))
+json.loads(run("leftovers", "--json"))
+if devs["devices"]:
+    one = json.loads(run("device", devs["devices"][0]["id"], "--json"))
+    check(one.get("id") == devs["devices"][0]["id"], "device <handle> --json finds that device")
+    check("os_ids" not in one, "device --json leaves OS IDs out unless --ids")
+p = subprocess.run([BIN, "device", "no such device at all"], capture_output=True, text=True)
+check(p.returncode == 2, "device with no match exits 2")
+p = subprocess.run([BIN, "list", "--bogus"], capture_output=True, text=True)
+check(p.returncode == 2, "an unknown option exits 2")
+
+# Help: every command has a page, by both spellings.
+for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "agents", "mcp", "filter", "json", "privacy"]:
+    check(len(run("help", c)) > 80, f"plugged help {c} has a page")
+check(run("list", "--help") == run("help", "list"), "plugged list --help is the list page")
+
+# MCP: handshake, tools, one call (newline-delimited JSON-RPC on stdio).
+msgs = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "summary", "arguments": {}}},
+]
+off = subprocess.run([BIN, "mcp"], input=json.dumps(msgs[0]) + "\n", capture_output=True, text=True,
+                     encoding="utf-8", timeout=120, env={k: v for k, v in os.environ.items() if k != "PLUGGED_MCP"})
+check(off.returncode == 1 and "off" in off.stdout, "mcp is off until Settings turns it on")
+p = subprocess.run([BIN, "mcp"], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                   capture_output=True, text=True, encoding="utf-8", timeout=120,
+                   env={**os.environ, "PLUGGED_MCP": "on"})
+answers = {a["id"]: a for a in map(json.loads, p.stdout.splitlines())}
+check(answers.get(1, {}).get("result", {}).get("serverInfo", {}).get("name") == "plugged", "mcp answers initialize")
+names = [t["name"] for t in answers.get(2, {}).get("result", {}).get("tools", [])]
+check({"summary", "list_devices", "device", "issues", "ports"} <= set(names), f"mcp lists its tools ({names})")
+check(answers.get(3, {}).get("result", {}).get("isError") is False, "mcp runs the summary tool")
+check(len(answers) == 3, "mcp doesn't answer notifications")
 
 if failures:
     print(f"\n{len(failures)} failed:")

@@ -443,7 +443,7 @@ pub fn snapshot() -> Snapshot {
         d.manufacturer = pci_ids.vendor(vid).map(crate::ids::short_vendor);
         d.running = running;
         d.capable = max;
-        d.idles_down = kind == Kind::Graphics;
+        d.idles_down = matches!(kind, Kind::Graphics | Kind::Network);
         d.port = port_id;
         d.bus_label = if running.is_some() {
             "PCI Express".into()
@@ -606,6 +606,11 @@ pub fn snapshot() -> Snapshot {
     snap.devices.extend(usb_devices);
 
     // ---- Displays -------------------------------------------------------
+    let rates = xrandr_rates();
+    let connected_outputs = dirs("/sys/class/drm")
+        .iter()
+        .filter(|c| read(c.join("status")).as_deref() == Some("connected"))
+        .count();
     for c in dirs("/sys/class/drm") {
         let cname = name_of(&c);
         let Some((card, conn)) = cname.split_once('-') else {
@@ -643,6 +648,17 @@ pub fn snapshot() -> Snapshot {
         .to_string();
         if let Some(m) = &mode {
             d.extra.push(("Mode".into(), m.clone()));
+        }
+        // X names outputs as the kernel does on most drivers ("DP-1");
+        // with one display and one X output, they're the same one.
+        let rate = rates.get(conn).or_else(|| {
+            (connected_outputs == 1 && rates.len() == 1)
+                .then(|| rates.values().next())
+                .flatten()
+        });
+        if let Some(&(hz, best)) = rate {
+            d.running = Some(Speed::Refresh { hz });
+            d.capable = Some(Speed::Refresh { hz: best });
         }
         if let Some(a) = gpu_addr {
             let id = format!("gpu:{a}");
@@ -810,6 +826,61 @@ fn pci_chain(path: &Path) -> Vec<plugged_core::board::Hop> {
         .collect();
     v.reverse();
     v
+}
+
+/// Each X output's refresh rate now and the best at its resolution, from
+/// `xrandr --current` when X (or XWayland) and xrandr are there. A read:
+/// `--current` reports the server's state without probing the outputs
+/// again, and no option that sets a mode is ever passed.
+fn xrandr_rates() -> HashMap<String, (u32, u32)> {
+    if std::env::var_os("DISPLAY").is_none() {
+        return HashMap::new();
+    }
+    std::process::Command::new("xrandr")
+        .arg("--current")
+        .output()
+        .map(|o| parse_xrandr(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+/// Output name to (current Hz, best Hz at that resolution). The current
+/// mode's line marks its rate with `*`:
+/// `   2560x1440     59.95 +  143.97*`.
+fn parse_xrandr(text: &str) -> HashMap<String, (u32, u32)> {
+    let mut out = HashMap::new();
+    let mut output: Option<String> = None;
+    for line in text.lines() {
+        if !line.starts_with(' ') {
+            output = line
+                .split_whitespace()
+                .next()
+                .filter(|_| line.contains(" connected"))
+                .map(str::to_string);
+            continue;
+        }
+        let Some(name) = &output else { continue };
+        if !line.contains('*') {
+            continue;
+        }
+        let mut now = None;
+        let mut rates = Vec::new();
+        for tok in line.split_whitespace().skip(1) {
+            let num: String = tok
+                .chars()
+                .filter(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            let Ok(hz) = num.parse::<f64>() else { continue };
+            let hz = hz.round() as u32;
+            rates.push(hz);
+            if tok.contains('*') {
+                now = Some(hz);
+            }
+        }
+        if let Some(hz) = now.filter(|h| *h > 0) {
+            out.insert(name.clone(), (hz, crate::common::best_rate(hz, &rates)));
+        }
+    }
+    out
 }
 
 /// The monitor's name from its EDID (descriptor tag 0xFC).
@@ -1181,6 +1252,26 @@ fn interesting(msg: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xrandr_refresh_rates() {
+        let text = "Screen 0: minimum 320 x 200, current 4480 x 1440, maximum 16384 x 16384
+DP-1 connected primary 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 336mm
+   2560x1440     59.95 +  143.97*
+   1920x1080     60.00    50.00
+HDMI-1 connected 1920x1080+2560+0 (normal left inverted right x axis y axis) 527mm x 296mm
+   1920x1080     60.00*+  50.00    59.94
+   1280x720      60.00
+DP-2 disconnected (normal left inverted right x axis y axis)
+eDP-1 connected 1920x1200+0+0 344mm x 215mm
+   1920x1200     60.00*+ 120.00
+";
+        let r = parse_xrandr(text);
+        assert_eq!(r.get("DP-1"), Some(&(144, 144)));
+        assert_eq!(r.get("HDMI-1"), Some(&(60, 60)));
+        assert_eq!(r.get("eDP-1"), Some(&(60, 120)));
+        assert_eq!(r.get("DP-2"), None);
+    }
 
     #[test]
     fn bos_speeds() {

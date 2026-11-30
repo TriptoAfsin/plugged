@@ -125,6 +125,7 @@ impl Main {
             ),
             ("Settings: Log and data", settings_view::Section::Data),
             ("Settings: Fleet", settings_view::Section::Fleet),
+            ("Settings: AI agents (MCP)", settings_view::Section::Agents),
         ] {
             rows.push(Row {
                 group: "Settings",
@@ -209,13 +210,10 @@ impl Main {
             Cmd::Export(f) => self.export(f, cx),
             Cmd::Updates => {
                 self.check_for_updates(true, cx);
-                self.about_open = true;
+                self.open_settings(Some(settings_view::Section::Updates), cx);
             }
-            Cmd::About => self.about_open = true,
-            Cmd::Settings(s) => {
-                self.settings_section = s;
-                self.settings_open = true;
-            }
+            Cmd::About => self.open_settings(Some(settings_view::Section::About), cx),
+            Cmd::Settings(s) => self.open_settings(Some(s), cx),
         }
         cx.notify();
     }

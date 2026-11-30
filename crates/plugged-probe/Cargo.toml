@@ -29,6 +29,7 @@ windows = { workspace = true, features = [
     "Win32_System_Ole",
     "Win32_System_Variant",
     "Win32_System_Wmi",
+    "Win32_Graphics_Gdi",
 ] }
 
 [target.'cfg(unix)'.dependencies]

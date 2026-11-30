@@ -39,6 +39,8 @@ All colours are tokens in `plugged-theme`. Components never contain a literal co
 | `scrim` | `rgba(0,0,0,.55)` | `rgba(20,20,40,.25)` | Behind the About card |
 | `brand` | `#8B7CF6` | `#8B7CF6` | App icon only; never in the UI chrome |
 
+**Accent** (Settings › Appearance): Blue (above, the default), Violet `#A78BFA` / `#6D3FD6`, Emerald `#34D399` / `#0B7A55`, Orange `#FB923C` / `#B8420C`, Pink `#F472B6` / `#BE185D`, Graphite `#C0C4CC` / `#3F444D` (dark / light). It sets `accent`, `sel_bg`, `sel_ring` and the hover ring at Blue's strengths. Status colours and `lane_cpu` never change with it.
+
 Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `panel`; status colours ≥ 4.5:1 as text on their `_bg`. Status is never colour alone: every status also has an icon or a word.
 
 ### Depth
@@ -96,12 +98,13 @@ Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `pan
 
 ```
 ┌ title bar 42 ──────────────────────────────────────────────────────────────┐
-│ [glyph] Plugged  All 12 · USB 5 · PCIe 2 · Storage 2 · Bluetooth 2 · Display 1 · Issues 4 │
-│                                   [find…]  ⟳ Scan  [▦|☰]  ☾  – □ × │
+│ [glyph] Plugged  All 37 · Memory 2 · USB 17 · PCIe 2 · Storage 8 · More ▾ │
+│                              [▦|☰|▤|⊢]  ⟳ Scan  (Update)  ⚙  ☀  – □ × │
 ├────────────────────────────────────────────────────┬───────────────────────┤
 │ KPI strip: Devices · Full speed · Slow links ·     │ Detail panel 286      │
 │            Dropouts · No driver                    │  icon, name, bus      │
-├────────────────────────────────────────────────────┤  notes (warn / bad)   │
+├────────────────────────────────────────────────────┤  issues (warn / bad)  │
+│ [find…] [Filter ▾] │ Issues 6 · Log 5 · Leftovers · Fleet 0 ⋯  ⓘ Details │  notes (info)   │
 │ Cards (masonry, 3 columns at 1080)                 │  facts grid           │
 │   or Table                                         │  Search online ▾      │
 │   or Board: Lane map (default) · Placement · Drawing (optional)
@@ -112,8 +115,12 @@ Contrast: `text` ≥ 7:1 on `bg`; `muted` and `faint` ≥ 4.5:1 on `bg` and `pan
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Tabs are quiet text with a mono count; the active tab is `raised` + `elev`. **Issues** is always the last tab.
-- The detail panel can be hidden (Ctrl+I). Below 900 px wide it becomes an overlay.
+- **Title bar:** connection tabs only (All, then each bus with devices), quiet text with a mono count; the active tab is `raised` + `elev`. Tabs that don't fit go in **More ▾**. While a view is open, the connection tab it opened from stays lit.
+- **Find row:** find box, Filter, a hairline, then the **views**: Issues, Log, Leftovers (Windows), Fleet. A view replaces the device list in place; the open one is `raised` + `elev` with a ×. Back to the devices: ×, Esc, the lit connection tab, or Back. Leftovers shows no count (it isn't known until read). As the row narrows: the Ctrl+F hint goes, then the Details label, then views move into a **⋯** menu (`raised` while the open view is in it). Filter never shrinks.
+- **Details** toggle (Ctrl+D): `raised` + `elev` while the panel shows. The panel hides on Leftovers and Fleet.
+- **Back / Forward** (Alt+← / Alt+→, ⌘[ / ⌘] on macOS, mouse side buttons) step through the tabs and views visited.
+- **KPI strip:** five across while each tile gets 175 px, else three per row, then two.
+- **Window:** a first start takes 85 % of the screen up to 1480 × 940; never smaller than 980 × 620.
 - Card columns: 3 at ≥ 980 px of list width, 2 at ≥ 640, else 1.
 
 ## Components
@@ -125,11 +132,11 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **Status pill:** mono 10.5 px, 999 px radius, `*_bg` fill with the status colour as text. Neutral pills use `line`-tinted fill and `muted` text.
 - **Table:** sticky header, 30 px rows with a hairline between, columns Device (icon + name, flexible), Bus (short label: "USB 2.0", "PCIe", "NVMe", "BT LE Audio", "DP 1.4"), Running at, Capable of, Port, Status. Every cell is one line with an ellipsis and a tooltip with the full value. Sort by clicking a column head. Selected row `sel_bg`.
 - **Issues list:** one row per issue: 14 px status icon, the sentence, kind on the right (Dropout, Speed, Driver, Health). Clicking selects the device. No cards, no colour fills.
-- **Detail panel:** `panel` background. Icon tile, name, full bus label; notes as small tinted boxes (`warn_bg`/`bad_bg` with icon); a two-column facts grid (labels `faint`, values mono where they're numbers or IDs, `overflow-wrap: anywhere` only here); actions.
+- **Detail panel:** `panel` background. Icon tile, name, full bus label; issues as small tinted boxes (`warn_bg`/`bad_bg` with icon), then speed notes (something that looks slow but is normal, or that Plugged can't judge) in the same box on `well` with an `info` icon and `muted` text; a device row with a note shows a `faint` `info` icon before its speed; a two-column facts grid (labels `faint`, values mono where they're numbers or IDs, `overflow-wrap: anywhere` only here); actions.
 - **Filter dropdown** (beside the find box): a "Filter" button with a count badge when filters are on. It opens a menu with checkboxes in two groups: Connection (USB, USB-C, PCIe, NVMe, SATA, Bluetooth, Display, Memory; any of them) and State (Slow, Problems; narrowing), each with a short description, then "Clear filters". Filters that are on also show as small removable pills next to the button. Esc or a click outside closes the menu.
 - **Search online:** split button. The main part opens the chosen engine; the chevron opens a small menu (Google, DuckDuckGo, Bing, Hardware ID) and remembers the pick. Under it, in `faint`: "Searches for "<query>". Ctrl+Shift+G". Also in every device's right-click menu.
 - **Scan button:** ghost button with the refresh icon and the word "Scan". While scanning the icon turns once (respecting reduced motion) and the button is disabled; the status bar then says "Scanned · N changes".
-- **Tray popover:** 360 px wide, `float`, 14 px radius. Header (glyph, Plugged, device count, Open window), Issues (up to 3, then "N more"), Recently connected (5 rows with a 28 px icon tile, name, meta line, speed and time), footer with counts per bus and Settings. The tray icon gets a small `bad` dot when there are issues.
+- **Tray menu:** a native menu (it draws above the system's tray overflow), on right click (macOS: click). Lines: "Plugged · 37 devices" (greyed), Issues · N with up to five issue titles (each opens that device) and "All N issues…", Recently connected (three, with times), then Open Plugged, Scan for hardware changes, Settings…, and Quit Plugged. Lines stay under 56 characters. A left click opens the window. The icon gets a small `bad` dot while there are problems or warnings.
 - **Menus and right-click:** `raised` + `float`, 12 px radius; rows with 16 px icon, label, shortcut in `faint`. Device menu: Search online ›, Copy name, Copy hardware ID, Rename…, Eject (drives), Open in Device Manager, Raw properties.
 - **Board view** (Ctrl+3, the third view button): a header (board icon, board name, CPU / RAM / chipset line) and a switch, Lane map · Placement · Drawing, remembered in settings.
   - *Lane map:* a CPU lanes card and a Chipset link card (segments in `lane_cpu` / `lane_chip`, `lane_off` when free; "x19 asked of an x4 link" in `warn` when the chipset's devices could use more than its link). Below, the CPU block and the chipset block, each with its icon, and one row per device: connector, lanes in mono ("x16 · 5.0", "x2 of 4"), then a row with slot, device icon (18 px), name and speed. Quieter outlined rows add memory and the USB and SATA devices behind each side.
@@ -137,7 +144,7 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
   - *Drawing:* a typical ATX layout: back-panel tiles with 20 px device icons, the CPU socket, DIMMs (filled ones `muted`), the firmware's PCIe and M.2 slots with the device in each, SATA, the chipset with its devices, and the firmware's connectors. A note says positions are typical, not the user's exact board.
   - Issues everywhere in the Board view: a row, slot or tile running below its best gets `warn_bg`, a `warn` ring, a warn icon and its speed in `warn`. Its tooltip says why and what to do (the issue's advice, which names the chipset's shared link when that's the reason); a click selects it.
 - **About card:** the info button in the title bar opens a 400 px card on `scrim`: glyph, name, version, one line on what Plugged does, Source / Licence / Privacy / Safety facts, a primary "GitHub repository" button and "Report an issue" / "Releases". Esc, the close button or a click outside closes it.
-- **Settings** (Ctrl+, / ⌘,; the gear in the title bar and the tray): a 560 × 400 sheet on `scrim`, `panel` background, 14 px radius, `float`. A 140 px `well` rail on the left lists the sections, Appearance, Devices, Updates, Notifications, Log and data, Fleet, the selected one `sel_bg`; the right shows that section only. Rows are a label on the left and its control on the right: segmented switches (`well` track, `raised` + `elev` for the chosen part) for Theme (System / Dark / Light), Density (Dense / Compact / Standard) and grouping; 13 px checkboxes for on/off; accent swatches as 14 px dots with a ring on the chosen one. Changes apply at once; a faint line at the bottom says so. Esc, the close button or a click outside closes it.
+- **Settings** (Ctrl+, / ⌘,; the gear in the title bar and the tray): a 640 × 460 sheet on `scrim`, `bg`, 14 px radius, `float`. A 176 px `panel` rail lists Appearance, Devices, Notifications, Log and data, Fleet; below a hairline at its foot, **Updates** (with the new version as an `accent` badge when there is one) and **About Plugged**. Each row has a 13 px icon (`accent` when chosen); the chosen row's `sel_bg` highlight slides between rows. The right shows that section only. The Update pill opens Updates; there's no separate About card. Rows are a label on the left and its control on the right: segmented switches (`well` track, `raised` + `elev` for the chosen part) for Theme (System / Dark / Light), Density (Dense / Compact / Standard) and grouping; 13 px checkboxes for on/off; accent swatches as 14 px dots with a ring on the chosen one. Changes apply at once; a faint line at the bottom says so. Esc, the close button or a click outside closes it.
 - **Command palette** (Ctrl+K / ⌘K): a 520 px box centred near the top (60 px down) on `scrim`, `panel`, 14 px radius. The input row (search icon, text, Esc hint) over results grouped as Devices, Actions, Settings, each group with an uppercase `faint` label. A device row shows its name and its status pill; an action row its label and shortcut in `faint` mono; the highlighted row `sel_bg`. Up/Down move, Enter runs, Esc closes; typing narrows every group at once (words match the start of words). At most 8 rows per group.
 - **Tree view** (the fourth view button, Ctrl+4): the table's columns (Device, Running at, Capable of, Status) with the Device column as an outline: controller (bold) › port › hub › device, 16 px indent per level, a chevron to fold, a 1 px `line` guide on the left of each level's children. Every row keeps the table's 30 px height and hairline. A row running below its best has `warn_bg` and its speed in `warn` wherever it sits in the chain; clicking a row selects the device. Folding is remembered per controller.
 - **Theme button:** sun in dark, moon in light. Long-press or right-click offers Follow system.
@@ -145,7 +152,11 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 ## Motion
 
 - Hover and press: 80 ms colour fades only.
-- Detail panel and popovers: 120 ms fade + 4 px slide.
+- Easing: ease-out quint, so things settle rather than bounce.
+- Settings: the scrim fades in (160 ms) and the sheet fades and lifts 8 px (200 ms); closing fades both out (120 ms). The rail highlight slides (220 ms); a section's content fades and lifts 4 px (160 ms).
+- Detail panel: showing it, its content slides 24 px and fades in (200 ms); hiding, the reverse (160 ms). The frame never animates its width, so the list lays out once. A new selection fades and lifts its content 6 px (160 ms).
+- A new tab, view or view mode fades and lifts the list 4 px (140 ms); a rescan of the same one doesn't.
+- Popovers and menus: 120 ms fade + 4 px slide.
 - A device that just connected flashes its row once with `sel_bg` (300 ms). A removed device fades out over 200 ms.
 - Settings › Appearance › Animations off disables all of it. `prefers-reduced-motion` turns it off by default.
 

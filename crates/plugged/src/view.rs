@@ -6,6 +6,7 @@
 use crate::assets::icon;
 use crate::state::{self, Card, Level, Tab};
 use crate::theme::{Mode, Theme};
+use gpui::{Animation, AnimationExt, ElementId};
 use gpui::{
     AnyElement, AnyView, App, AppContext, ClickEvent, ClipboardItem, Context, FocusHandle,
     Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -48,7 +49,9 @@ actions!(
         RenameBackspace,
         Quit,
         ShowAbout,
-        TogglePanel
+        TogglePanel,
+        GoBack,
+        GoForward
     ]
 );
 
@@ -157,9 +160,12 @@ impl Filter {
             Filter::Problems => {
                 !d.has_driver
                     || d.problem != 0
-                    || issues
-                        .iter()
-                        .any(|i| i.device == d.id && i.kind != plugged_core::IssueKind::Speed)
+                    || issues.iter().any(|i| {
+                        // Info items (a 5 GbE card on a 1 Gbps router) aren't problems.
+                        i.device == d.id
+                            && i.kind != plugged_core::IssueKind::Speed
+                            && i.severity != plugged_core::Severity::Info
+                    })
             }
         }
     }
@@ -238,7 +244,7 @@ mod tree_view;
 #[path = "tray_view.rs"]
 mod tray_view;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub use tray_view::toggle_tray_popover;
+pub use tray_view::{Line, TrayCmd, TraySummary, run as tray_run};
 
 /// Search online: name, site, query URL and the site's own icon
 /// (assets/search).
@@ -287,7 +293,6 @@ pub struct Main {
     view: ViewMode,
     board_mode: BoardMode,
     /// The About card is showing.
-    about_open: bool,
     /// Where the user says devices are plugged in (settings.json).
     placements: std::collections::BTreeMap<String, plugged_core::Placement>,
     /// Names the user gave devices (F42), by device ID.
@@ -297,6 +302,10 @@ pub struct Main {
     rename_focus: FocusHandle,
     selected: Option<String>,
     theme_pref: Option<Mode>,
+    /// Settings › Appearance › Accent.
+    pub(crate) accent: crate::theme::Accent,
+    /// Settings › AI agents: `plugged mcp` may serve AI apps.
+    mcp: bool,
     engine: usize,
     engines_open: bool,
     /// The filter dropdown is open.
@@ -307,6 +316,10 @@ pub struct Main {
     raw_open: bool,
     /// The detail panel is hidden (Ctrl+D); remembered.
     panel_hidden: bool,
+    /// The panel is sliding away (Ctrl+D, Details).
+    panel_closing: bool,
+    /// Bumped each time the panel is shown or hidden, to restart its motion.
+    panel_gen: u64,
     /// Bumped whenever the snapshot changes, so the filtered copy below is
     /// rebuilt only when the devices, the find box or the filters change,
     /// not on every frame.
@@ -334,6 +347,8 @@ pub struct Main {
     export_note: Option<String>,
     /// The title bar's More menu (connection tabs that don't fit) is open.
     more_open: bool,
+    /// The find row's ⋯ menu: views that don't fit beside the find box.
+    views_open: bool,
     scanning: bool,
     last_scan: Option<(u8, u8)>,
     changes: Option<usize>,
@@ -355,8 +370,22 @@ pub struct Main {
     /// System notifications on (Settings, F31).
     notifications: bool,
     /// The Settings sheet, and the section it shows.
+    /// The connection tab (All or a bus) a view like Issues returns to.
+    device_tab: Tab,
+    /// Where Back and Forward go (Alt+←/→, ⌘[/], mouse side buttons): the
+    /// tabs and views visited, as in a browser.
+    nav_back: Vec<Tab>,
+    nav_forward: Vec<Tab>,
+    /// The tab last drawn, to notice a move however it happened.
+    nav_seen: Tab,
     settings_open: bool,
+    /// The sheet is fading out (Settings › close).
+    settings_closing: bool,
+    /// Bumped each time the sheet opens, to restart its entrance.
+    settings_gen: u64,
     settings_section: settings_view::Section,
+    /// The section before this one: the rail highlight slides from it.
+    settings_prev: settings_view::Section,
     /// Virtual and software devices shown too (Settings, F54).
     show_hidden: bool,
     /// The command palette (F52): open, what's typed, the highlighted row.
@@ -506,7 +535,6 @@ impl Main {
             names: saved.names,
             renaming: None,
             rename_focus: cx.focus_handle(),
-            about_open: std::env::var("PLUGGED_ABOUT").is_ok(),
             snap: None,
             issues: Vec::new(),
             history: crate::settings::load_history(),
@@ -537,6 +565,13 @@ impl Main {
                 _ => ViewMode::Cards,
             },
             selected: None,
+            mcp: saved.mcp,
+            accent: crate::theme::Accent::from_key(
+                &std::env::var("PLUGGED_ACCENT")
+                    .ok()
+                    .or(saved.accent.clone())
+                    .unwrap_or_default(),
+            ),
             theme_pref: match std::env::var("PLUGGED_THEME")
                 .ok()
                 .or(saved.theme.clone())
@@ -554,6 +589,8 @@ impl Main {
             id_copied: false,
             raw_open: false,
             panel_hidden: saved.panel_hidden,
+            panel_closing: false,
+            panel_gen: 0,
             snap_gen: 0,
             filtered: Default::default(),
             leftovers: None,
@@ -571,6 +608,7 @@ impl Main {
             engines_open: false,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
             more_open: false,
+            views_open: false,
             scanning: true,
             last_scan: None,
             changes: None,
@@ -597,8 +635,17 @@ impl Main {
             _activation: activation,
             window_active: true,
             notifications: saved.notifications,
-            settings_open: std::env::var("PLUGGED_SETTINGS").is_ok(),
-            settings_section: settings_view::Section::Appearance,
+            // PLUGGED_SETTINGS / PLUGGED_ABOUT: start with Settings open.
+            settings_open: std::env::var("PLUGGED_SETTINGS").is_ok()
+                || std::env::var("PLUGGED_ABOUT").is_ok(),
+            settings_closing: false,
+            device_tab: Tab::All,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_seen: Tab::All,
+            settings_gen: 0,
+            settings_section: start_section(),
+            settings_prev: start_section(),
             show_hidden: saved.show_hidden,
             // PLUGGED_PALETTE=text: start with the palette open (screenshots).
             palette_open: std::env::var("PLUGGED_PALETTE").is_ok(),
@@ -663,13 +710,6 @@ impl Main {
             .map(|i| format!("{}|{:?}", i.device, i.kind))
             .collect();
         let had_snapshot = self.snap.is_some();
-        // The tray icon's dot: problems or warnings exist.
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        crate::tray::set_dot(
-            issues(&snap, &self.history.dropouts, today)
-                .iter()
-                .any(|i| i.severity != plugged_core::Severity::Info),
-        );
         self.issues = issues(&snap, &self.history.dropouts, today);
         // New problems while the window isn't in front: a notification (F31).
         if had_snapshot && self.notifications && !self.window_active {
@@ -715,6 +755,14 @@ impl Main {
         }
         self.snap = Some(snap);
         self.snap_gen += 1;
+        // The tray icon: its dot (problems or warnings exist) and its menu.
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        crate::tray::update(
+            self.issues
+                .iter()
+                .any(|i| i.severity != plugged_core::Severity::Info),
+            self.tray_summary(),
+        );
         // Fleet: this computer's report in the shared folder, when that's on.
         self.share_fleet_report(cx);
         self.scanning = false;
@@ -785,7 +833,7 @@ impl Main {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark
             ),
         };
-        if dark { Theme::dark() } else { Theme::light() }
+        if dark { Theme::dark() } else { Theme::light() }.with_accent(self.accent)
     }
 
     pub fn focus_handle_clone(&self) -> FocusHandle {
@@ -1150,6 +1198,45 @@ fn line(text: impl Into<SharedString>) -> gpui::Div {
     )
 }
 
+/// Open Device Manager. Through the shell, as the Run box does: `mmc`
+/// asks for the highest rights the user has, so starting it directly
+/// fails for administrators. Plugged itself stays unelevated.
+pub(crate) fn open_device_manager(cx: &mut App) {
+    let dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    cx.open_url(&format!(r"{dir}\System32\devmgmt.msc"));
+}
+
+/// The Settings section to start on (PLUGGED_ABOUT opens About).
+fn start_section() -> settings_view::Section {
+    if std::env::var("PLUGGED_ABOUT").is_ok() {
+        return settings_view::Section::About;
+    }
+    // PLUGGED_SETTINGS=agents (or updates, fleet…): open at that section.
+    let want = std::env::var("PLUGGED_SETTINGS")
+        .unwrap_or_default()
+        .to_lowercase();
+    settings_view::Section::every()
+        .into_iter()
+        .find(|s| !want.is_empty() && s.label().to_lowercase().starts_with(&want))
+        .unwrap_or(settings_view::Section::Appearance)
+}
+
+/// How long the detail panel takes to slide away.
+const PANEL_OUT_MS: u64 = 160;
+
+/// An element ID for a transition that restarts whenever `key` changes.
+pub(super) fn motion_id(kind: &'static str, key: &str) -> ElementId {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    ElementId::Name(format!("{kind}-{:x}", h.finish()).into())
+}
+
+/// DESIGN.md › Motion: a short ease-out, so things settle rather than slide.
+pub(super) fn settle(ms: u64) -> Animation {
+    Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint())
+}
+
 /// The tooltip of a device row: what it is, how it's connected, its issue.
 fn device_tip(d: &Device, issues: &[Issue]) -> String {
     let mut parts = vec![d.name.clone(), d.bus_label.clone()];
@@ -1165,6 +1252,15 @@ fn device_tip(d: &Device, issues: &[Issue]) -> String {
     }
     if let Some(i) = issues.iter().find(|i| i.device == d.id) {
         parts.push(i.title.clone());
+    } else if let Some(n) = plugged_core::notes(d).into_iter().next() {
+        // A note's first sentence: the panel has the rest.
+        parts.push(
+            n.split(". ")
+                .next()
+                .unwrap_or(&n)
+                .trim_end_matches('.')
+                .to_string(),
+        );
     }
     parts.push("click for details".into());
     parts.join(" · ")
@@ -1233,12 +1329,22 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The tray popover places itself with the main window's scale.
-        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-        tray_view::SCALE.store(
-            window.scale_factor().to_bits(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        // A move to another tab or view (a click, the palette, a KPI tile,
+        // the tray) goes on the Back list and clears Forward, as in a
+        // browser. Back and Forward themselves set nav_seen first.
+        if self.tab != self.nav_seen {
+            self.nav_back.push(self.nav_seen);
+            if self.nav_back.len() > 50 {
+                self.nav_back.remove(0);
+            }
+            self.nav_forward.clear();
+            self.nav_seen = self.tab;
+        }
+        // Remember the connection tab, so Issues, Log, Leftovers and Fleet
+        // can return to it.
+        if matches!(self.tab, Tab::All | Tab::Bus(_)) {
+            self.device_tab = self.tab;
+        }
         // The Leftovers tab reads its list when it shows, and lets it go when
         // another tab does (it reads again in about 0.2 s).
         if self.tab == Tab::Leftovers {
@@ -1310,7 +1416,7 @@ impl Render for Main {
                             e.child(self.board_view(&t, cx))
                         }),
                 )
-                .when(!self.panel_hidden, |e| e.child(self.panel(&t, cx)))
+                .when(self.shows_panel(), |e| e.child(self.panel(&t, cx)))
                 .into_any_element(),
         };
         // The title bar sits outside the focus-tracking part: GPUI's focus
@@ -1342,14 +1448,14 @@ impl Render for Main {
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
-                if this.more_open {
+                if this.more_open || this.views_open {
                     this.more_open = false;
+                    this.views_open = false;
                     cx.notify();
                     return;
                 }
                 if this.settings_open {
-                    this.settings_open = false;
-                    cx.notify();
+                    this.close_settings(cx);
                     return;
                 }
                 if this.filter_open {
@@ -1357,8 +1463,9 @@ impl Render for Main {
                     cx.notify();
                     return;
                 }
-                if this.about_open {
-                    this.about_open = false;
+                // From Issues, Log, Leftovers or Fleet back to the devices.
+                if this.in_view() {
+                    this.tab = this.device_tab;
                     cx.notify();
                     return;
                 }
@@ -1375,18 +1482,24 @@ impl Render for Main {
             .on_action(
                 cx.listener(|this, _: &OpenPalette, window, cx| this.open_palette(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &GoBack, _, cx| this.go(false, cx)))
+            .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
+            // The mouse's side buttons.
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.go(false, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.go(true, cx)),
+            )
             .on_action(cx.listener(|this, _: &ShowTree, _, cx| {
                 this.view = ViewMode::Tree;
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-                this.settings_open = true;
-                this.about_open = false;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings(None, cx)))
             .on_action(cx.listener(|this, _: &ShowAbout, _, cx| {
-                this.about_open = true;
-                cx.notify();
+                this.open_settings(Some(settings_view::Section::About), cx)
             }))
             .on_action(cx.listener(|this, _: &FocusFind, window, cx| {
                 window.focus(&this.find_focus);
@@ -1410,7 +1523,6 @@ impl Render for Main {
             .relative()
             .child(title)
             .child(main)
-            .when(self.about_open, |e| e.child(self.about(&t, cx)))
             .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
             .when(self.palette_open, |e| e.child(self.palette(&t, cx)))
     }
@@ -1423,10 +1535,9 @@ impl Main {
             match tab {
                 Tab::Issues => self.issues.len(),
                 Tab::Log => self.history.events.len(),
-                Tab::Leftovers => self
-                    .leftovers
-                    .as_ref()
-                    .map_or(0, |l| l.ghosts.len() + l.paired.len()),
+                // Not known until the tab reads its list; a number that
+                // appeared later would shift the tabs beside it.
+                Tab::Leftovers => 0,
                 Tab::Fleet => self.fleet.as_ref().map_or(0, Vec::len),
                 _ => snap
                     .map(|s| s.connected().filter(|d| tab.shows(d)).count())
@@ -1439,25 +1550,24 @@ impl Main {
                 tabs.push(Tab::Bus(b));
             }
         }
-        tabs.push(Tab::Issues);
-        tabs.push(Tab::Log);
-        // Windows keeps devices and drivers after they're unplugged.
-        if cfg!(windows) {
-            tabs.push(Tab::Leftovers);
-        }
-        tabs.push(Tab::Fleet);
+        // Issues, Log, Leftovers and Fleet are views in the find row, not
+        // tabs: the title bar holds connections only.
         // What fits beside the brand and the buttons; connection tabs that
         // don't go into a More menu (All, Issues and Log always show).
         let tab_w = |tab: Tab| {
             18.0 + 6.0
                 + 2.0
                 + text_w(tab.label(), 12.5, false)
-                + text_w(&count(tab).to_string(), 10.5, true)
+                + if tab == Tab::Leftovers {
+                    0.0
+                } else {
+                    text_w(&count(tab).to_string(), 10.5, true)
+                }
         };
         let right = if cfg!(target_os = "macos") {
-            295.0
+            265.0
         } else {
-            430.0
+            400.0
         } + if self.update_pill().is_some() {
             75.0
         } else {
@@ -1639,13 +1749,9 @@ impl Main {
             )
         };
         for tab in tabs {
-            // The More menu sits after the connection tabs.
-            if tab == Tab::Issues
-                && let Some(m) = more_el.take()
-            {
-                row = row.child(m);
-            }
-            let on = tab == self.tab;
+            // A view (Issues, Log…) opens inside the connection tab, which
+            // stays lit: clicking it goes back.
+            let on = tab == self.tab || (self.in_view() && tab == self.device_tab);
             let n = count(tab);
             row = row.child(
                 div()
@@ -1680,14 +1786,17 @@ impl Main {
                             } else {
                                 t.faint
                             })
-                            // Leftovers counts once its list has been read.
-                            .child(if tab == Tab::Leftovers && self.leftovers.is_none() {
+                            .child(if tab == Tab::Leftovers {
                                 String::new()
                             } else {
                                 n.to_string()
                             }),
                     ),
             );
+        }
+        // The More menu sits after the connection tabs.
+        if let Some(m) = more_el.take() {
+            row = row.child(m);
         }
         // Empty bar between the tabs and the buttons (part of the drag area).
         bar = bar
@@ -1814,8 +1923,7 @@ impl Main {
                         .hover(|d| d.opacity(0.85))
                         .tooltip(tip(t, format!("Plugged {v} is out: see what's new")))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.about_open = true;
-                            cx.notify();
+                            this.open_settings(Some(settings_view::Section::Updates), cx)
                         }))
                         .child(ico("refresh", 12.0, t.accent))
                         .child("Update"),
@@ -1834,31 +1942,10 @@ impl Main {
                     .cursor_pointer()
                     .hover(|d| d.bg(t.hover))
                     .tooltip(tip(t, keys("Settings  Ctrl+,")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.settings_open = true;
-                        this.about_open = false;
-                        cx.notify();
-                    }))
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)),
+                    )
                     .child(ico("settings", 15.0, t.muted)),
-            )
-            .child(
-                div()
-                    .id("about-open")
-                    .occlude()
-                    .size(px(28.0))
-                    .ml(px(2.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(t.hover))
-                    .tooltip(tip(t, "About Plugged"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.about_open = true;
-                        cx.notify();
-                    }))
-                    .child(ico("info", 15.0, t.muted)),
             )
             .child(
                 div()
@@ -2014,9 +2101,21 @@ impl Main {
                 Tab::Issues,
             ),
         ];
+        // Five across while each tile gets 175 px; otherwise three per row,
+        // then two, so values and notes stay readable.
+        let inner = self.list_w - 28.0;
+        let cols: f32 = if inner >= 5.0 * 175.0 + 4.0 * 8.0 {
+            5.0
+        } else if inner >= 3.0 * 175.0 + 2.0 * 8.0 {
+            3.0
+        } else {
+            2.0
+        };
+        let tile_w = (inner - (cols - 1.0) * 8.0) / cols;
         let mut row = div()
             .flex_none()
             .flex()
+            .flex_wrap()
             .gap(px(8.0))
             .px(px(14.0))
             .pt(px(12.0))
@@ -2027,7 +2126,8 @@ impl Main {
             row = row.child(
                 div()
                     .id(("kpi", i))
-                    .flex_1()
+                    .when(cols == 5.0, |e| e.flex_1())
+                    .when(cols < 5.0, |e| e.flex_none().w(px(tile_w)))
                     .min_w_0()
                     .px(px(11.0))
                     .py(px(9.0))
@@ -2208,7 +2308,20 @@ impl Main {
                     .flex_col()
                     // The table scrolls its own rows under a fixed header.
                     .when(!table_view, |e| e.overflow_y_scroll())
-                    .child(inner),
+                    // A new tab or view settles in (DESIGN.md › Motion); a
+                    // rescan of the same one doesn't.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .when(table_view, |e| e.flex_1().min_h_0())
+                            .child(inner)
+                            .with_animation(
+                                motion_id("list", &format!("{:?}{:?}", self.tab, self.view)),
+                                settle(140),
+                                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
+                            ),
+                    ),
             )
             .into_any_element()
     }
@@ -2435,6 +2548,22 @@ impl Main {
                         .child(ico("close", 11.0, t.muted)),
                 )
             });
+        // On a narrow window the Ctrl+F hint goes first, then the Details
+        // label (its icon stays).
+        // What's left for the views once the find box, Filter (and its
+        // chosen filters) and Details have their room. On a narrow window
+        // the Ctrl+F hint goes first, then the Details label, then views
+        // move into the ⋯ menu.
+        let filters_w: f32 = self
+            .filters
+            .iter()
+            .map(|f| text_w(f.label(), 12.0, false) + 48.0)
+            .sum();
+        let fixed = 28.0 + 240.0 + 110.0 + filters_w + 5.0 * 12.0;
+        let all_views = self.views_w();
+        let roomy = self.list_w >= fixed + all_views + 90.0 + 60.0;
+        let details_label = self.list_w >= fixed + all_views + 90.0;
+        let views_room = self.list_w - fixed - if details_label { 90.0 } else { 34.0 };
         div()
             .flex_none()
             .flex()
@@ -2444,63 +2573,334 @@ impl Main {
             .pt(px(12.0))
             .child(field)
             .child(self.chips(t, cx))
-            .child(
+            .child(self.view_buttons(t, views_room, cx))
+            .child(div().flex_1())
+            .when(self.narrowed() || roomy, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(t.faint)
+                        .child(if self.narrowed() {
+                            format!("{shown} of {total}")
+                        } else {
+                            keys("Ctrl+F")
+                        }),
+                )
+            })
+            .when(!matches!(self.tab, Tab::Leftovers | Tab::Fleet), |row| {
+                row.child(
+                    div()
+                        .id("panel-toggle")
+                        .flex_none()
+                        .h(px(28.0))
+                        .px(px(8.0))
+                        .ml(px(6.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .rounded(px(7.0))
+                        .cursor_pointer()
+                        .text_color(t.muted)
+                        .hover(|e| e.bg(t.hover))
+                        // Pressed while the panel shows.
+                        .when(!self.panel_hidden && !self.panel_closing, |e| {
+                            e.bg(t.raised).shadow(t.elev()).text_color(t.text)
+                        })
+                        .tooltip(tip(
+                            t,
+                            keys(if self.panel_hidden {
+                                "Show the details panel  Ctrl+D"
+                            } else {
+                                "Hide the details panel  Ctrl+D"
+                            }),
+                        ))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.set_panel_hidden(!this.panel_hidden, cx)
+                        }))
+                        .child(ico("info", 13.0, t.muted))
+                        .when(details_label, |e| e.child("Details")),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Issues, Log, Leftovers (Windows) and Fleet: views of the main area,
+    /// in the find row. The one showing is raised; clicking it again goes
+    /// back to the connection tab it came from.
+    fn views(&self) -> Vec<(Tab, Option<usize>)> {
+        let mut v = vec![
+            (Tab::Issues, Some(self.issues.len())),
+            (Tab::Log, Some(self.history.events.len())),
+        ];
+        // Windows keeps devices and drivers after they're unplugged. No
+        // count: it isn't known until the list is read.
+        if cfg!(windows) {
+            v.push((Tab::Leftovers, None));
+        }
+        v.push((Tab::Fleet, Some(self.fleet.as_ref().map_or(0, Vec::len))));
+        v
+    }
+
+    /// Back (or Forward, `forward`) to the tab or view visited before.
+    fn go(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let next = if forward {
+            self.nav_forward.pop()
+        } else {
+            self.nav_back.pop()
+        };
+        let Some(tab) = next else { return };
+        if forward {
+            self.nav_back.push(self.tab);
+        } else {
+            self.nav_forward.push(self.tab);
+        }
+        self.tab = tab;
+        self.nav_seen = tab;
+        if self.view == ViewMode::Board && tab != Tab::All {
+            self.view = ViewMode::Cards;
+        }
+        cx.notify();
+    }
+
+    /// Issues, Log, Leftovers or Fleet is showing instead of the devices.
+    fn in_view(&self) -> bool {
+        matches!(
+            self.tab,
+            Tab::Issues | Tab::Log | Tab::Leftovers | Tab::Fleet
+        )
+    }
+
+    /// One view button's width.
+    fn view_w(&self, tab: Tab, n: Option<usize>) -> f32 {
+        18.0 + 2.0
+            + text_w(tab.label(), 12.5, false)
+            + n.map_or(0.0, |n| 6.0 + text_w(&n.to_string(), 10.5, true))
+            + if self.tab == tab { 16.0 } else { 0.0 }
+    }
+
+    /// Every view's width together, with the group's divider.
+    fn views_w(&self) -> f32 {
+        11.0 + self
+            .views()
+            .iter()
+            .map(|(tab, n)| self.view_w(*tab, *n))
+            .sum::<f32>()
+    }
+
+    /// Go to a view, or back to the devices if it's the one showing.
+    fn toggle_view(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = if self.tab == tab {
+            self.device_tab
+        } else {
+            tab
+        };
+        // The Board view has no lists: a view opens as cards.
+        if self.view == ViewMode::Board {
+            self.view = ViewMode::Cards;
+        }
+        self.views_open = false;
+        cx.notify();
+    }
+
+    fn view_buttons(&self, t: &Theme, room: f32, cx: &mut Context<Self>) -> AnyElement {
+        // The views that fit in `room`, in order; the rest go in ⋯ (which
+        // takes 34 px itself).
+        let views = self.views();
+        let fits_all = self.views_w() <= room;
+        let mut used = 11.0 + if fits_all { 0.0 } else { 34.0 };
+        let mut shown = Vec::new();
+        let mut hidden = Vec::new();
+        for (tab, n) in views {
+            let w = self.view_w(tab, n);
+            if hidden.is_empty() && used + w <= room {
+                used += w;
+                shown.push((tab, n));
+            } else {
+                hidden.push((tab, n));
+            }
+        }
+        let mut group = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .pl(px(10.0))
+            .border_l_1()
+            .border_color(t.line);
+        for (tab, n) in shown {
+            let on = self.tab == tab;
+            group = group.child(
                 div()
-                    .flex_none()
-                    .text_size(px(11.5))
-                    .text_color(t.faint)
-                    .child(if self.narrowed() {
-                        format!("{shown} of {total}")
-                    } else {
-                        keys("Ctrl+F")
-                    }),
-            )
-            .child(
-                div()
-                    .id("panel-toggle")
-                    .flex_none()
-                    .h(px(28.0))
-                    .px(px(8.0))
-                    .ml(px(6.0))
+                    .id(SharedString::from(format!("view-{}", tab.label())))
+                    .h(px(26.0))
+                    .px(px(9.0))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(px(6.0))
                     .rounded(px(7.0))
                     .cursor_pointer()
-                    .text_color(t.muted)
-                    .hover(|e| e.bg(t.hover))
+                    .text_color(if on { t.text } else { t.muted })
+                    .when(on, |d| d.bg(t.raised).shadow(t.elev()))
+                    .when(!on, |d| d.hover(|d| d.bg(t.hover)))
                     .tooltip(tip(
                         t,
-                        keys(if self.panel_hidden {
-                            "Show the details panel  Ctrl+D"
+                        if on {
+                            keys("Back to the devices  Esc")
                         } else {
-                            "Hide the details panel  Ctrl+D"
-                        }),
+                            format!("Show {} here", tab.label())
+                        },
                     ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.set_panel_hidden(!this.panel_hidden, cx)
-                    }))
-                    .child(ico("info", 13.0, t.muted))
-                    .child("Details"),
-            )
-            .into_any_element()
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_view(tab, cx)),
+                    )
+                    .child(tab.label())
+                    .when_some(n, |d, n| {
+                        d.child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(10.5))
+                                .text_color(if tab == Tab::Issues && n > 0 {
+                                    t.warn
+                                } else {
+                                    t.faint
+                                })
+                                .child(n.to_string()),
+                        )
+                    })
+                    .when(on, |d| d.child(ico("close", 10.0, t.muted))),
+            );
+        }
+        if !hidden.is_empty() {
+            let hidden_on = hidden.iter().any(|(tab, _)| *tab == self.tab);
+            let mut menu = div()
+                .id("views-menu")
+                .mt(px(6.0))
+                .w(px(180.0))
+                .p(px(4.0))
+                .flex()
+                .flex_col()
+                .rounded(px(10.0))
+                .bg(t.raised)
+                .shadow(t.float())
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.views_open = false;
+                    cx.notify();
+                }));
+            for (tab, n) in hidden {
+                let on = tab == self.tab;
+                menu =
+                    menu.child(
+                        div()
+                            .id(SharedString::from(format!("views-{}", tab.label())))
+                            .h(px(28.0))
+                            .px(px(8.0))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .rounded(px(6.0))
+                            .cursor_pointer()
+                            .when(on, |e| e.bg(t.sel_bg))
+                            .hover(|e| e.bg(t.hover))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_view(tab, cx)
+                            }))
+                            .child(tab.label())
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(px(10.5))
+                                    .text_color(if tab == Tab::Issues && n.unwrap_or(0) > 0 {
+                                        t.warn
+                                    } else {
+                                        t.faint
+                                    })
+                                    .child(n.map(|n| n.to_string()).unwrap_or_default()),
+                            ),
+                    );
+            }
+            group = group.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .child(
+                        div()
+                            .id("views-more")
+                            .size(px(26.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(7.0))
+                            .cursor_pointer()
+                            // Raised while the view showing is one of these.
+                            .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
+                            .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
+                            .tooltip(tip(t, "More views"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.views_open = !this.views_open;
+                                cx.notify();
+                            }))
+                            .child(ico("dots", 14.0, if hidden_on { t.text } else { t.muted })),
+                    )
+                    .when(self.views_open, |e| {
+                        e.child(gpui::deferred(
+                            gpui::anchored().snap_to_window().child(menu),
+                        ))
+                    }),
+            );
+        }
+        group.into_any_element()
     }
 
     /// The detail panel's width, 0 while hidden.
     fn panel_w(&self) -> f32 {
-        if self.panel_hidden { 0.0 } else { PANEL_W }
+        if self.shows_panel() { PANEL_W } else { 0.0 }
+    }
+
+    /// The detail panel shows on tabs about devices. Leftovers and Fleet
+    /// list other things, so a device's details there would be stale.
+    fn shows_panel(&self) -> bool {
+        !self.panel_hidden && !matches!(self.tab, Tab::Leftovers | Tab::Fleet)
     }
 
     /// Hide or show the detail panel; remembered.
     fn set_panel_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        if self.panel_hidden == hidden {
-            return;
-        }
-        self.panel_hidden = hidden;
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.panel_hidden = hidden) })
             .detach();
+        if !hidden {
+            // Showing (also mid-slide away): slide in.
+            if self.panel_hidden || self.panel_closing {
+                self.panel_hidden = false;
+                self.panel_closing = false;
+                self.panel_gen += 1;
+                cx.notify();
+            }
+            return;
+        }
+        if self.panel_hidden || self.panel_closing {
+            return;
+        }
+        // Slide away, then hide.
+        self.panel_closing = true;
+        self.panel_gen += 1;
+        let generation = self.panel_gen;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(PANEL_OUT_MS))
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                if m.panel_closing && m.panel_gen == generation {
+                    m.panel_closing = false;
+                    m.panel_hidden = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// The filter chips: connection, then state, then Clear when any is on.
@@ -2690,9 +3090,11 @@ impl Main {
                     ),
             );
         }
+        // Only as wide as the button and the chosen filters, so the views
+        // (Issues, Log…) sit right after it. It never shrinks: the views
+        // give way instead.
         div()
-            .flex_1()
-            .min_w_0()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -2827,6 +3229,13 @@ impl Main {
                 Level::Bad => t.bad,
                 _ => t.muted,
             };
+            // Something to read about it: a note, or an Info item.
+            let noted = d.connected
+                && (!plugged_core::notes(d).is_empty()
+                    || self
+                        .issues
+                        .iter()
+                        .any(|i| i.device == d.id && i.severity == plugged_core::Severity::Info));
             let id = d.id.clone();
             rows = rows.child(
                 div()
@@ -2861,7 +3270,10 @@ impl Main {
                                     + text_w("100 %", 11.0, true)
                                     + if d.connected { 0.0 } else { 34.0 }
                             }
-                            None => text_w(&state::speed_text(d), 11.0, true),
+                            None => {
+                                text_w(&state::speed_text(d), 11.0, true)
+                                    + if noted { 16.0 } else { 0.0 }
+                            }
                         };
                         line_w(d.name.clone(), inner - 31.0 - right - 8.0)
                             .flex_1()
@@ -2879,9 +3291,14 @@ impl Main {
                             }),
                         None => div()
                             .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
                             .font_family(MONO)
                             .text_size(px(11.0))
                             .text_color(if d.connected { speed_fg } else { t.faint })
+                            // A note on the speed (DESIGN.md: info, not an issue).
+                            .when(noted, |e| e.child(ico("info", 11.0, t.faint)))
                             .child(state::speed_text(d)),
                     }),
             );
@@ -3099,14 +3516,52 @@ impl Main {
         list.into_any_element()
     }
 
+    /// The detail panel: a fixed frame whose content settles in when the
+    /// selection changes (DESIGN.md › Motion).
     fn panel(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let mut p = div()
-            .id("panel")
+        let key = self.selected.clone().unwrap_or_default();
+        let closing = self.panel_closing;
+        div()
             .w(px(PANEL_W))
             .flex_none()
+            .h_full()
+            .overflow_hidden()
             .border_l_1()
             .border_color(t.line)
             .bg(t.panel)
+            // The frame takes its full width at once, so the device list
+            // lays out once, not on every frame. Only the panel's own
+            // content moves: it slides 24 px and fades in (out when closing).
+            .child(
+                div()
+                    .w(px(PANEL_W))
+                    .h_full()
+                    .flex_none()
+                    .child(
+                        div()
+                            .w(px(PANEL_W))
+                            .h_full()
+                            .child(self.panel_content(t, cx))
+                            .with_animation(motion_id("panel", &key), settle(160), |e, d| {
+                                e.opacity(d).mt(px(6.0 * (1.0 - d)))
+                            }),
+                    )
+                    .with_animation(
+                        motion_id("panel-slide", &format!("{}{closing}", self.panel_gen)),
+                        settle(if closing { PANEL_OUT_MS } else { 200 }),
+                        move |e, d| {
+                            let shown = if closing { 1.0 - d } else { d };
+                            e.ml(px(24.0 * (1.0 - shown))).opacity(shown)
+                        },
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn panel_content(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let mut p = div()
+            .id("panel")
+            .size_full()
             .p(px(14.0))
             .flex()
             .flex_col()
@@ -3215,7 +3670,9 @@ impl Main {
         for issue in self.issues.iter().filter(|i| i.device == d.id) {
             let (bg, fg) = match issue.severity {
                 plugged_core::Severity::Bad => (t.bad_bg, t.bad),
-                _ => (t.warn_bg, t.warn),
+                plugged_core::Severity::Warn => (t.warn_bg, t.warn),
+                // Information, styled like a speed note.
+                plugged_core::Severity::Info => (t.well, t.muted),
             };
             p = p.child(
                 div()
@@ -3227,6 +3684,20 @@ impl Main {
                     .bg(bg)
                     .child(ico(issue.kind.icon(), 14.0, fg))
                     .child(div().flex_1().min_w_0().child(issue.advice.clone())),
+            );
+        }
+        for note in plugged_core::notes(d) {
+            p = p.child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .py(px(9.0))
+                    .rounded(px(9.0))
+                    .bg(t.well)
+                    .text_color(t.muted)
+                    .child(ico("info", 14.0, t.muted))
+                    .child(div().flex_1().min_w_0().child(note)),
             );
         }
         if !d.connected {
@@ -3284,7 +3755,11 @@ impl Main {
                 ));
             }
         }
-        if let Some(r) = d.running {
+        // A refresh rate has no standard beyond itself.
+        if let Some(r) = d
+            .running
+            .filter(|r| !matches!(r, plugged_core::Speed::Refresh { .. }))
+        {
             facts.push(("Standard", r.standard(), false));
         }
         if let Some(c) = d.capable {
@@ -3361,9 +3836,20 @@ impl Main {
                             .text_color(t.faint)
                             .child("Battery"),
                     )
-                    .child(battery(t, b, !d.connected, 110.0))
+                    .child(battery(
+                        t,
+                        b,
+                        !d.connected,
+                        if d.connected { 110.0 } else { 56.0 },
+                    ))
                     .when(!d.connected, |e| {
-                        e.child(div().text_color(t.faint).child("last known"))
+                        e.child(
+                            div()
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .text_color(t.faint)
+                                .child("last known"),
+                        )
                     }),
             );
         }
@@ -3562,16 +4048,14 @@ impl Main {
                         t,
                         "Opens this device's Properties from Device Manager: drivers, events and settings",
                     ))
-                    .on_click(move |_, _, _| match &instance {
+                    .on_click(move |_, _, cx| match &instance {
                         // Device Manager's own Properties sheet for one device.
                         Some(id) => {
                             let _ = std::process::Command::new("rundll32.exe")
                                 .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
                                 .spawn();
                         }
-                        None => {
-                            let _ = std::process::Command::new("mmc").arg("devmgmt.msc").spawn();
-                        }
+                        None => open_device_manager(cx),
                     }),
             );
         } else if cfg!(target_os = "macos") {

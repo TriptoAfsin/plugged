@@ -27,6 +27,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/icons/cards.svg"),
     ),
     (
+        "icons/chat.svg",
+        include_bytes!("../../../assets/icons/chat.svg"),
+    ),
+    (
         "icons/check.svg",
         include_bytes!("../../../assets/icons/check.svg"),
     ),
@@ -53,6 +57,10 @@ pub const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/cpu.svg",
         include_bytes!("../../../assets/icons/cpu.svg"),
+    ),
+    (
+        "icons/dots.svg",
+        include_bytes!("../../../assets/icons/dots.svg"),
     ),
     (
         "icons/dropout.svg",

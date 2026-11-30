@@ -766,7 +766,7 @@ pub fn snapshot() -> Snapshot {
         d.product_id = o.u32_data("device-id").map(|v| v as u16);
         d.running = running;
         d.capable = max;
-        d.idles_down = kind == Kind::Graphics;
+        d.idles_down = matches!(kind, Kind::Graphics | Kind::Network);
         d.port = port_id;
         d.bus_label = if running.is_some() {
             "PCI Express".into()
@@ -889,6 +889,27 @@ pub fn snapshot() -> Snapshot {
             };
             if let Some(mode) = disp.display_mode() {
                 let hz = mode.refresh_rate();
+                // The best rate at this resolution, from the modes the
+                // display offers. CGDisplayCopyAllDisplayModes is a query;
+                // nothing here switches modes. ProMotion and other variable
+                // rate displays report 0: no rate to compare.
+                if hz > 0.0 {
+                    let (w, h) = (mode.pixel_width(), mode.pixel_height());
+                    let rates: Vec<u32> = core_graphics::display::CGDisplayMode::all_display_modes(
+                        id,
+                        std::ptr::null(),
+                    )
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|m| m.pixel_width() == w && m.pixel_height() == h)
+                    .map(|m| m.refresh_rate().round() as u32)
+                    .collect();
+                    let now = hz.round() as u32;
+                    d.running = Some(Speed::Refresh { hz: now });
+                    d.capable = Some(Speed::Refresh {
+                        hz: crate::common::best_rate(now, &rates),
+                    });
+                }
                 d.extra.push((
                     "Mode".into(),
                     if hz > 0.0 {

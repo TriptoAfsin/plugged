@@ -28,9 +28,9 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 
 ## What it shows
 
-- **Memory**: each RAM stick with its size, DDR type, slot and channel, part number, and the speed it runs at against what it's rated for (MT/s and memory clock), plus slots used and peak bandwidth.
+- **Memory**: each RAM stick with its size, DDR type, slot and channel, part number, and the speed it runs at against what it's rated for (MT/s and memory clock), plus slots used and peak bandwidth. Memory left at its DDR generation's base speed gets a note about XMP and EXPO.
 - **Every device, grouped by connection or by kind**: USB, PCIe, NVMe and SATA storage, Bluetooth, displays, audio. Mice, keyboards, controllers, monitors, speakers, headsets, webcams and printers included. Virtual and software devices are hidden unless you ask for them.
-- **Running at vs capable of** for every link: USB 1.1 to USB4, PCIe generation and lane width, SATA, display modes, Bluetooth codec and battery where the system reports them.
+- **Running at vs capable of** for every link: USB 1.1 to USB4, PCIe generation and lane width, SATA, display refresh rates (a monitor left at 60 Hz that can do 144 is flagged), Bluetooth codec and battery where the system reports them. Links that slow down on purpose when idle (graphics cards, Wi-Fi) get a note, not a warning.
 - **A KPI strip** at the top: devices, how many run at full speed, slow links, dropouts, missing drivers. Click one to see the issues behind it.
 - **Drive dropouts**: drives that disconnect and come back on their own, counted with times.
 - **Bottlenecks explained**: which part limits the speed (port, hub, slot or device) and which free port would do better.
@@ -226,7 +226,22 @@ plugged summary                 # devices, links at full speed, issues
 plugged issues                  # exit code 1 when there are any
 plugged report --json > "$(hostname).json"
 sudo plugged list               # Linux: memory module details need root
+plugged list bus:usb is:slow    # filters: plugged help filter
+plugged device "Samsung T7" --json   # one device in full
+plugged help                    # every command; plugged help <command> for one
 ```
+
+Every command takes `--json`, with stable fields (`plugged help json`).
+
+### For AI agents (MCP)
+
+`plugged mcp` is a read-only Model Context Protocol server, so an AI app can ask what's connected, what's slow and why. It's off until you turn it on in Plugged's Settings › AI agents. Then:
+
+```bash
+claude mcp add plugged -- plugged mcp
+```
+
+or in a client's config: `{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }`. Agents that use a shell can read `plugged agents` (also [docs/agents.md](docs/agents.md)) to learn the command. OS device IDs, which can hold serial numbers, stay out of agent output unless asked for with `--ids`.
 
 ### Many computers in one view (Fleet)
 

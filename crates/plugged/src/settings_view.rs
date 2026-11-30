@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The Settings sheet (DESIGN.md › Settings): a card over the window with a
-//! section rail. Every change applies at once and is remembered.
+//! section rail. Updates and About sit at the bottom of the rail. Every
+//! change applies at once and is remembered. The sheet fades and lifts in,
+//! the rail's highlight slides to the chosen section and the section
+//! settles in; closing fades it out before it goes.
 
 use super::*;
 
@@ -9,39 +12,149 @@ use super::*;
 pub(super) enum Section {
     Appearance,
     Devices,
-    Updates,
     Notifications,
     Data,
     Fleet,
+    Agents,
+    Updates,
+    About,
 }
 
+/// The sheet and rail, in pixels: the rail's items are placed exactly so
+/// its highlight can slide between them.
+const CARD_W: f32 = 640.0;
+const CARD_H: f32 = 460.0;
+const RAIL_W: f32 = 176.0;
+const PAD: f32 = 10.0;
+const HEAD: f32 = 28.0;
+const ITEM_H: f32 = 32.0;
+const STEP: f32 = 34.0;
+/// How long the sheet takes to fade out before it's gone.
+const CLOSE_MS: u64 = 120;
+
 impl Section {
-    const ALL: [Section; 6] = [
+    const TOP: [Section; 6] = [
         Section::Appearance,
         Section::Devices,
-        Section::Updates,
         Section::Notifications,
         Section::Data,
         Section::Fleet,
+        Section::Agents,
     ];
-    fn label(self) -> &'static str {
+    const BOTTOM: [Section; 2] = [Section::Updates, Section::About];
+
+    /// Every section, rail order.
+    pub(super) fn every() -> Vec<Section> {
+        Section::TOP.into_iter().chain(Section::BOTTOM).collect()
+    }
+
+    pub(super) fn label(self) -> &'static str {
         match self {
             Section::Appearance => "Appearance",
             Section::Devices => "Devices",
-            Section::Updates => "Updates",
             Section::Notifications => "Notifications",
             Section::Data => "Log and data",
             Section::Fleet => "Fleet",
+            Section::Agents => "AI agents",
+            Section::Updates => "Updates",
+            Section::About => "About Plugged",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Appearance => "sun",
+            Section::Devices => "plug",
+            Section::Notifications => "warn",
+            Section::Data => "history",
+            Section::Fleet => "globe",
+            Section::Agents => "chat",
+            Section::Updates => "refresh",
+            Section::About => "info",
+        }
+    }
+
+    /// The top of this section's row in the rail.
+    fn y(self) -> f32 {
+        if let Some(i) = Section::TOP.iter().position(|s| *s == self) {
+            PAD + HEAD + i as f32 * STEP
+        } else {
+            let i = Section::BOTTOM.iter().position(|s| *s == self).unwrap_or(0);
+            CARD_H - PAD - (Section::BOTTOM.len() - i) as f32 * STEP + (STEP - ITEM_H)
         }
     }
 }
 
 impl Main {
+    /// Open Settings at `section` (Ctrl+, opens it where it was).
+    pub(super) fn open_settings(&mut self, section: Option<Section>, cx: &mut Context<Self>) {
+        if let Some(s) = section {
+            self.settings_prev = s;
+            self.settings_section = s;
+        } else {
+            self.settings_prev = self.settings_section;
+        }
+        if !self.settings_open || self.settings_closing {
+            self.settings_gen += 1;
+        }
+        self.settings_open = true;
+        self.settings_closing = false;
+        cx.notify();
+    }
+
+    /// Fade the sheet out, then remove it.
+    pub(super) fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.settings_open || self.settings_closing {
+            return;
+        }
+        self.settings_closing = true;
+        let generation = self.settings_gen;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(CLOSE_MS))
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                if m.settings_closing && m.settings_gen == generation {
+                    m.settings_open = false;
+                    m.settings_closing = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn set_section(&mut self, s: Section, cx: &mut Context<Self>) {
+        if s != self.settings_section {
+            self.settings_prev = self.settings_section;
+            self.settings_section = s;
+            cx.notify();
+        }
+    }
+
     fn set_theme(&mut self, pref: Option<Mode>, cx: &mut Context<Self>) {
         self.theme_pref = pref;
         let saved = pref.map(|m| if m == Mode::Dark { "dark" } else { "light" }.to_string());
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.theme = saved) })
+            .detach();
+        cx.notify();
+    }
+
+    fn set_accent(&mut self, a: crate::theme::Accent, cx: &mut Context<Self>) {
+        self.accent = a;
+        let key = a.key().to_string();
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.accent = Some(key)) })
+            .detach();
+        cx.notify();
+    }
+
+    fn set_mcp(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.mcp = on;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.mcp = on) })
             .detach();
         cx.notify();
     }
@@ -62,55 +175,111 @@ impl Main {
         cx.notify();
     }
 
-    pub(super) fn settings_sheet(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn rail(&self, t: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let (from, to) = (self.settings_prev.y(), self.settings_section.y());
         let mut rail = div()
-            .w(px(140.0))
+            .id("settings-rail")
+            .relative()
+            .w(px(RAIL_W))
+            .h_full()
             .flex_none()
-            .bg(t.well)
-            .p(px(8.0))
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
+            .bg(t.panel)
             .child(
                 div()
-                    .px(px(8.0))
-                    .pt(px(4.0))
-                    .pb(px(8.0))
-                    .text_size(px(10.5))
+                    .absolute()
+                    .left(px(PAD + 8.0))
+                    .top(px(PAD + 6.0))
+                    .text_size(px(11.0))
                     .text_color(t.faint)
-                    .child("SETTINGS"),
+                    .child("Settings"),
+            )
+            // The highlight slides from the last section to this one.
+            .child(
+                div()
+                    .absolute()
+                    .left(px(PAD))
+                    .w(px(RAIL_W - 2.0 * PAD))
+                    .h(px(ITEM_H))
+                    .top(px(to))
+                    .rounded(px(8.0))
+                    .bg(t.sel_bg)
+                    .with_animation(
+                        motion_id(
+                            "settings-rail",
+                            &format!(
+                                "{:?}{:?}{}",
+                                self.settings_prev, self.settings_section, self.settings_gen
+                            ),
+                        ),
+                        settle(220),
+                        move |e, d| e.top(px(from + (to - from) * d)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(PAD))
+                    .w(px(RAIL_W - 2.0 * PAD))
+                    .top(px(Section::Updates.y() - 7.0))
+                    .h(px(1.0))
+                    .bg(t.line),
             );
-        for s in Section::ALL {
+        for s in Section::TOP.into_iter().chain(Section::BOTTOM) {
             let on = s == self.settings_section;
+            let badge = s == Section::Updates && self.update_pill().is_some();
             rail = rail.child(
                 div()
                     .id(SharedString::from(format!("set-{}", s.label())))
-                    .px(px(8.0))
-                    .py(px(5.0))
-                    .rounded(px(6.0))
+                    .absolute()
+                    .left(px(PAD))
+                    .top(px(s.y()))
+                    .w(px(RAIL_W - 2.0 * PAD))
+                    .h(px(ITEM_H))
+                    .px(px(10.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.0))
+                    .rounded(px(8.0))
                     .cursor_pointer()
+                    .text_size(px(12.5))
                     .text_color(if on { t.text } else { t.muted })
-                    .when(on, |e| e.bg(t.sel_bg))
                     .when(!on, |e| e.hover(|e| e.bg(t.hover)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.settings_section = s;
-                        cx.notify();
-                    }))
-                    .child(s.label()),
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.set_section(s, cx)),
+                    )
+                    .child(ico(s.icon(), 13.0, if on { t.accent } else { t.faint }))
+                    .child(div().flex_1().min_w_0().child(s.label()))
+                    .when(badge, |e| {
+                        e.child(
+                            div()
+                                .px(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(t.accent)
+                                .text_color(t.bg)
+                                .font_family(MONO)
+                                .text_size(px(10.0))
+                                .child(self.update_pill().unwrap_or_default().to_string()),
+                        )
+                    }),
             );
         }
+        rail
+    }
+
+    pub(super) fn settings_sheet(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let body = self.settings_body(t, cx);
+        let closing = self.settings_closing;
         let card = div()
             .id("settings-card")
-            .w(px(560.0))
-            .h(px(400.0))
+            .w(px(CARD_W))
+            .h(px(CARD_H))
             .flex()
             .rounded(px(14.0))
-            .bg(t.panel)
+            .bg(t.bg)
             .shadow(t.float())
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(rail)
+            .child(self.rail(t, cx))
             .child(
                 div()
                     .flex_1()
@@ -121,13 +290,13 @@ impl Main {
                         div()
                             .flex()
                             .items_center()
-                            .px(px(18.0))
-                            .pt(px(14.0))
-                            .pb(px(6.0))
+                            .px(px(20.0))
+                            .pt(px(16.0))
+                            .pb(px(8.0))
                             .child(
                                 div()
                                     .flex_1()
-                                    .text_size(px(15.0))
+                                    .text_size(px(16.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(self.settings_section.label()),
                             )
@@ -143,8 +312,7 @@ impl Main {
                                     .hover(|e| e.bg(t.hover))
                                     .tooltip(tip(t, "Close  Esc"))
                                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.settings_open = false;
-                                        cx.notify();
+                                        this.close_settings(cx)
                                     }))
                                     .child(ico("close", 13.0, t.muted)),
                             ),
@@ -155,19 +323,26 @@ impl Main {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .px(px(18.0))
+                            .px(px(20.0))
                             .pb(px(10.0))
-                            .child(body),
+                            // Each section settles in as it's chosen.
+                            .child(body.with_animation(
+                                motion_id("settings-body", &format!("{:?}", self.settings_section)),
+                                settle(160),
+                                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
+                            )),
                     )
                     .child(
                         div()
-                            .px(px(18.0))
+                            .px(px(20.0))
                             .pb(px(12.0))
                             .text_size(px(11.0))
                             .text_color(t.faint)
                             .child("Changes apply at once. Esc closes."),
                     ),
             );
+        // In: the scrim fades, the card fades and lifts 8 px. Out: both fade.
+        let generation = self.settings_gen;
         div()
             .id("settings")
             .absolute()
@@ -181,12 +356,32 @@ impl Main {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.settings_open = false;
-                    cx.notify();
-                }),
+                cx.listener(|this, _, _, cx| this.close_settings(cx)),
             )
-            .child(card)
+            .child(card.with_animation(
+                motion_id("settings-card", &format!("{generation}{closing}")),
+                if closing {
+                    settle(CLOSE_MS)
+                } else {
+                    settle(200)
+                },
+                move |e, d| {
+                    if closing {
+                        e.opacity(1.0 - d)
+                    } else {
+                        e.opacity(d).mt(px(8.0 * (1.0 - d)))
+                    }
+                },
+            ))
+            .with_animation(
+                motion_id("settings-scrim", &format!("{generation}{closing}")),
+                if closing {
+                    settle(CLOSE_MS)
+                } else {
+                    settle(160)
+                },
+                move |e, d| e.opacity(if closing { 1.0 - d } else { d }),
+            )
             .into_any_element()
     }
 
@@ -267,8 +462,30 @@ impl Main {
                             .child(label),
                     );
                 }
+                // Accent: a round swatch each; the chosen one has a ring.
+                let mut swatches = div().flex().items_center().gap(px(8.0));
+                for a in crate::theme::Accent::ALL {
+                    let on = self.accent == a;
+                    swatches = swatches.child(
+                        div()
+                            .id(SharedString::from(format!("accent-{}", a.key())))
+                            .size(px(22.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .border_2()
+                            .border_color(if on { t.text } else { t.none })
+                            .tooltip(tip(t, a.label()))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_accent(a, cx)))
+                            .child(div().size(px(14.0)).rounded_full().bg(a.swatch(t.mode))),
+                    );
+                }
                 col.child(row("Theme", seg.into_any_element()))
                     .child(help("System follows your computer's light or dark setting."))
+                    .child(row("Accent", swatches.into_any_element()))
+                    .child(help("Selection, links and toggled buttons. Status colours keep their meaning."))
                     .child(check("set-panel", "Show the detail panel (Ctrl+D)", !self.panel_hidden, |m, on, cx| {
                         m.set_panel_hidden(!on, cx)
                     }))
@@ -279,16 +496,10 @@ impl Main {
                 }))
                 .child(help("Software devices, virtual adapters and system plumbing. Hidden by default because they aren't plugged into anything.")),
             Section::Updates => col
-                .child(check("set-updates", "Check for updates once a day", self.update_auto, |m, on, cx| {
-                    m.set_update_auto(on, cx)
-                }))
-                .child(help("Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices. About shows what's new."))
-                .child(
-                    div().flex().pt(px(4.0)).child(
-                        button("set-check-now", "Check now")
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(true, cx))),
-                    ),
-                ),
+                .child(self.updates(t, cx))
+                .child(div().pt(px(8.0)).child(help(
+                    "Asks plugged.t21.dev and GitHub for the latest version. Sends nothing about you or your devices.",
+                ))),
             Section::Notifications => col
                 .child(check("set-notify", "Notify me about dropouts and new problems", self.notifications, |m, on, cx| {
                     m.set_notifications(on, cx)
@@ -324,7 +535,7 @@ impl Main {
                 .child(
                     div().flex().pt(px(6.0)).child(
                         button("set-fleet-open", "Open the Fleet tab").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.settings_open = false;
+                            this.close_settings(cx);
                             this.tab = Tab::Fleet;
                             if this.view == ViewMode::Board {
                                 this.view = ViewMode::Cards;
@@ -333,6 +544,50 @@ impl Main {
                         })),
                     ),
                 ),
+            Section::Agents => {
+                // A setup line with its own Copy button (Copied for 2 s).
+                let setup = |id: &'static str, text: &'static str| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .py(px(3.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(8.0))
+                                .py(px(5.0))
+                                .rounded(px(6.0))
+                                .bg(t.well)
+                                .font_family(MONO)
+                                .text_size(px(11.0))
+                                .truncate()
+                                .child(text),
+                        )
+                        .child(
+                            button(id, if self.copied_cmd.as_deref() == Some(id) { "Copied" } else { "Copy" })
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.copy_command(id.to_string(), text.to_string(), cx)
+                                })),
+                        )
+                };
+                col.child(check("set-mcp", "Let AI apps read Plugged (MCP)", self.mcp, |m, on, cx| {
+                    m.set_mcp(on, cx)
+                }))
+                .child(help("Apps like Claude Desktop, Claude Code and Cursor can ask what's connected, what's slow and why, through the plugged mcp command. Read-only: they can't change anything, and Plugged sends nothing over the network. Device IDs, which can hold serial numbers, stay out unless the app asks for them."))
+                .child(div().pt(px(8.0)).text_color(t.muted).child("Set up in Claude Code:"))
+                .child(setup("mcp-claude", "claude mcp add plugged -- plugged mcp"))
+                .child(div().pt(px(6.0)).text_color(t.muted).child("Or in an app's MCP settings:"))
+                .child(setup(
+                    "mcp-json",
+                    r#"{ "mcpServers": { "plugged": { "command": "plugged", "args": ["mcp"] } } }"#,
+                ))
+                .child(div().pt(px(8.0)).child(help(
+                    "Agents that use a terminal can run plugged agents for a guide to the command; it works whether this is on or off.",
+                )))
+            }
+            Section::About => col.child(self.about_section(t, cx)),
         }
     }
 }

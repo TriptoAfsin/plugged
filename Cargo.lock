@@ -3890,6 +3890,7 @@ version = "0.7.2"
 dependencies = [
  "plugged-core",
  "plugged-probe",
+ "serde_json",
 ]
 
 [[package]]
