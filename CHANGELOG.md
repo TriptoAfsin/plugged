@@ -7,6 +7,8 @@ All notable changes to Plugged. Dates are UTC.
 ### Added
 - Log tab (F30): every connect, disconnect, drive dropout, speed change and scan, with its time, newest first and grouped by day. Kept for 30 days in `events.json` beside the settings; **Clear history** empties it. Click an event to select its device.
 
+- **Export** in the status bar saves a Markdown, JSON or CSV report wherever you choose (F51), as `plugged report` does.
+- The detail panel shows **Raw properties** (everything the system reported, folded away, with Copy all; F55), the power a USB device asks for (F23), whether a drive is removable, and the driver's provider.
 - macOS: a menu bar (About, Quit, View), and ⌘Q quits.
 - macOS: System Information opens from the detail panel. On Windows, **Properties** opens the selected device's own Properties from Device Manager instead of Device Manager's main window.
 

@@ -259,6 +259,12 @@ pub struct Main {
     filter_open: bool,
     /// "Copied" shows on Copy ID for a moment.
     id_copied: bool,
+    /// The detail panel's Raw properties section is open (F55).
+    raw_open: bool,
+    /// The status bar's Export menu is open.
+    export_open: bool,
+    /// "Saved …" or why a save failed, shown in the status bar for a moment.
+    export_note: Option<String>,
     /// The title bar's More menu (connection tabs that don't fit) is open.
     more_open: bool,
     scanning: bool,
@@ -453,6 +459,9 @@ impl Main {
                 .and_then(|n| ENGINES.iter().position(|e| e.0 == n))
                 .unwrap_or(0),
             id_copied: false,
+            raw_open: false,
+            export_open: false,
+            export_note: None,
             engines_open: false,
             filter_open: std::env::var("PLUGGED_FILTER_OPEN").is_ok(),
             more_open: false,
@@ -991,7 +1000,7 @@ impl Render for Main {
         // tracking prevents the default on every mouse-down inside it, and on
         // Windows a prevented press on the title bar cancels the native drag.
         let title = self.title_bar(&t, window, cx);
-        let status = self.status_bar(&t);
+        let status = self.status_bar(&t, cx);
         let main = div()
             .id("main")
             .key_context("Plugged")
@@ -2663,6 +2672,13 @@ impl Main {
         if let Some(hz) = d.polling_hz {
             facts.push(("Polling", format!("{hz} Hz"), true));
         }
+        // What the device asks the port for (USB, F23).
+        if let Some(ma) = d.power_ma.filter(|ma| *ma > 0) {
+            facts.push(("Power", format!("asks for {ma} mA"), true));
+        }
+        if d.removable {
+            facts.push(("Removable", "Yes".into(), false));
+        }
         // Battery has its own gauge below the facts.
         if let (Some(v), Some(pid)) = (d.vendor_id, d.product_id) {
             facts.push(("Vendor", format!("0x{v:04X} : 0x{pid:04X}"), true));
@@ -2683,6 +2699,9 @@ impl Main {
             }
             if let Some(dt) = &drv.date {
                 facts.push(("Date", dt.clone(), true));
+            }
+            if let Some(pr) = &drv.provider {
+                facts.push(("Provider", pr.clone(), false));
             }
         } else if !d.has_driver {
             facts.push(("Driver", "None installed".into(), false));
@@ -2908,10 +2927,198 @@ impl Main {
                     }),
             );
         }
-        p.child(actions).into_any_element()
+        p = p.child(actions);
+        p.child(self.raw_section(t, d, cx)).into_any_element()
     }
 
-    fn status_bar(&self, t: &Theme) -> AnyElement {
+    /// Every property the system reported for the device (F55), folded
+    /// away until asked for.
+    fn raw_section(&self, t: &Theme, d: &Device, cx: &mut Context<Self>) -> AnyElement {
+        if d.raw.is_empty() {
+            return div().into_any_element();
+        }
+        let open = self.raw_open;
+        let mut col = div().flex().flex_col().gap(px(6.0)).child(
+            div()
+                .id("raw-toggle")
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .cursor_pointer()
+                .text_size(px(12.0))
+                .text_color(t.muted)
+                .hover(|e| e.text_color(t.text))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.raw_open = !this.raw_open;
+                    cx.notify();
+                }))
+                .child(ico(
+                    if open { "chevron-down" } else { "chevron" },
+                    12.0,
+                    t.faint,
+                ))
+                .child(format!("Raw properties ({})", d.raw.len())),
+        );
+        if open {
+            let all = d
+                .raw
+                .iter()
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for (k, v) in &d.raw {
+                col = col.child(
+                    div()
+                        .flex()
+                        .gap(px(10.0))
+                        .text_size(px(11.5))
+                        .child(line_w(k.clone(), 110.0).text_color(t.faint))
+                        .child(line_w(v.clone(), PANEL_W - 28.0 - 120.0).font_family(MONO)),
+                );
+            }
+            col = col.child(
+                div()
+                    .id("raw-copy")
+                    .h(px(26.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.0))
+                    .rounded(px(7.0))
+                    .bg(t.raised)
+                    .shadow(t.elev())
+                    .cursor_pointer()
+                    .hover(|e| e.bg(t.hover))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
+                    })
+                    .child(ico("copy", 12.0, t.muted))
+                    .child("Copy all"),
+            );
+        }
+        col.into_any_element()
+    }
+
+    /// Save a report (F51) where the user picks, in the format chosen.
+    fn export(&mut self, format: &'static str, cx: &mut Context<Self>) {
+        self.export_open = false;
+        let Some(snap) = self.snap.clone() else {
+            return;
+        };
+        let text = match format {
+            "json" => plugged_core::report::json(&snap, &self.issues),
+            "csv" => plugged_core::report::csv(&snap),
+            _ => plugged_core::report::markdown(&snap, &self.issues),
+        };
+        let dir = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .map(std::path::PathBuf::from)
+            .map(|h| {
+                let dl = h.join("Downloads");
+                if dl.is_dir() { dl } else { h }
+            })
+            .unwrap_or_default();
+        let name = format!("plugged-report.{format}");
+        let pick = cx.prompt_for_new_path(&dir, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = pick.await else {
+                return;
+            };
+            let shown = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let note = match cx
+                .background_executor()
+                .spawn(async move { std::fs::write(&path, text) })
+                .await
+            {
+                Ok(()) => format!("Saved {shown}"),
+                Err(e) => format!("Could not save {shown}: {e}"),
+            };
+            let _ = this.update(cx, |m, cx| {
+                m.export_note = Some(note);
+                cx.notify();
+            });
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |m, cx| {
+                m.export_note = None;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Export in the status bar: Markdown, JSON or CSV.
+    fn export_button(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let mut menu = div()
+            .id("export-menu")
+            .w(px(200.0))
+            .p(px(4.0))
+            .flex()
+            .flex_col()
+            .rounded(px(10.0))
+            .bg(t.raised)
+            .shadow(t.float())
+            .text_size(px(12.0))
+            .text_color(t.text)
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.export_open = false;
+                cx.notify();
+            }));
+        for (fmt, label, note) in [
+            ("md", "Markdown", "to read or paste"),
+            ("json", "JSON", "every detail"),
+            ("csv", "CSV", "for a spreadsheet"),
+        ] {
+            menu = menu.child(
+                div()
+                    .id(SharedString::from(format!("export-{fmt}")))
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .hover(|e| e.bg(t.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.export(fmt, cx)))
+                    .child(label)
+                    .child(div().text_size(px(11.0)).text_color(t.faint).child(note)),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("export")
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .cursor_pointer()
+                    .hover(|e| e.text_color(t.text))
+                    .tooltip(tip(t, "Save a report of every device and issue"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.export_open = !this.export_open;
+                        cx.notify();
+                    }))
+                    .child("Export")
+                    .child(ico("chevron-down", 10.0, t.faint)),
+            )
+            .when(self.export_open, |e| {
+                e.child(gpui::deferred(
+                    gpui::anchored()
+                        .anchor(gpui::Corner::BottomLeft)
+                        .snap_to_window()
+                        .child(menu.mb(px(20.0))),
+                ))
+            })
+            .into_any_element()
+    }
+
+    fn status_bar(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let snap = self.snap.as_ref();
         let devices = snap.map(|s| s.connected().count()).unwrap_or(0);
         let scan = match (self.scanning, self.last_scan, self.changes) {
@@ -2984,6 +3191,10 @@ impl Main {
                 },
             )
             .child(div().flex_1())
+            .when_some(self.export_note.clone(), |e, n| {
+                e.child(div().text_color(t.muted).child(n))
+            })
+            .child(self.export_button(t, cx))
             .child(format!("Plugged {}", env!("CARGO_PKG_VERSION")))
             .into_any_element()
     }
