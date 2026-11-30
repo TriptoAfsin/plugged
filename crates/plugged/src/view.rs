@@ -35,6 +35,9 @@ actions!(
         FindDeleteWord,
         SelectNext,
         SelectPrev,
+        RenameDone,
+        RenameCancel,
+        RenameBackspace,
         Quit,
         ShowAbout,
         TogglePanel
@@ -259,6 +262,11 @@ pub struct Main {
     about_open: bool,
     /// Where the user says devices are plugged in (settings.json).
     placements: std::collections::BTreeMap<String, plugged_core::Placement>,
+    /// Names the user gave devices (F42), by device ID.
+    names: std::collections::BTreeMap<String, String>,
+    /// Renaming the selected device: the text so far, and its focus.
+    renaming: Option<String>,
+    rename_focus: FocusHandle,
     selected: Option<String>,
     theme_pref: Option<Mode>,
     engine: usize,
@@ -435,6 +443,9 @@ impl Main {
                     .unwrap_or_default(),
             ),
             placements: saved.placements,
+            names: saved.names,
+            renaming: None,
+            rename_focus: cx.focus_handle(),
             about_open: std::env::var("PLUGGED_ABOUT").is_ok(),
             snap: None,
             issues: Vec::new(),
@@ -527,6 +538,11 @@ impl Main {
 
     fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
         for d in &mut snap.devices {
+            // A name the user gave; the model name stays for searches.
+            if let Some(n) = self.names.get(&d.id) {
+                d.extra.insert(0, ("Model".into(), d.name.clone()));
+                d.name = n.clone();
+            }
             if let Some(p) = self.placements.get(&placement_key(d)) {
                 d.placement = Some(*p);
             }
@@ -649,10 +665,59 @@ impl Main {
     }
 
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
+        self.renaming = None;
         self.selected = Some(id);
         self.engines_open = false;
         // Picking a device shows its details.
         self.set_panel_hidden(false, cx);
+        cx.notify();
+    }
+
+    /// Start renaming the selected device.
+    fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.selected_device() else {
+            return;
+        };
+        self.renaming = Some(d.name.clone());
+        window.focus(&self.rename_focus);
+        cx.notify();
+    }
+
+    /// Save the new name (empty: back to the model's name) and re-read, so
+    /// every view shows it.
+    fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(text), Some(id)) = (self.renaming.take(), self.selected.clone()) else {
+            return;
+        };
+        let text = text.trim().to_string();
+        let model = self.selected_device().map(|d| {
+            d.extra
+                .iter()
+                .find(|(k, _)| k == "Model")
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| d.name.clone())
+        });
+        if text.is_empty() || Some(&text) == model.as_ref() {
+            self.names.remove(&id);
+        } else {
+            self.names.insert(id, text);
+        }
+        let names = self.names.clone();
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.names = names) })
+            .detach();
+        window.focus(&self.focus);
+        if let Some(snap) = self.snap.clone() {
+            // Undo the old name first, then apply the new ones.
+            let mut snap = snap;
+            for d in &mut snap.devices {
+                if let Some(i) = d.extra.iter().position(|(k, _)| k == "Model") {
+                    d.name = d.extra.remove(i).1;
+                }
+            }
+            self.snap = None;
+            self.apply(snap, cx);
+        }
         cx.notify();
     }
 
@@ -2842,11 +2907,66 @@ impl Main {
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .child(
-                            line_w(d.name.clone(), PANEL_W - 28.0 - 46.0)
+                        .child(match &self.renaming {
+                            Some(text) => div()
+                                .id("rename")
+                                .key_context("Rename")
+                                .track_focus(&self.rename_focus)
+                                .on_action(cx.listener(|this, _: &RenameDone, window, cx| {
+                                    this.finish_rename(window, cx)
+                                }))
+                                .on_action(cx.listener(|this, _: &RenameCancel, window, cx| {
+                                    this.renaming = None;
+                                    window.focus(&this.focus);
+                                    cx.notify();
+                                }))
+                                .on_action(cx.listener(|this, _: &RenameBackspace, _, cx| {
+                                    if let Some(t) = this.renaming.as_mut() {
+                                        t.pop();
+                                    }
+                                    cx.notify();
+                                }))
+                                .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                                    let m = &e.keystroke.modifiers;
+                                    if m.control || m.alt || m.platform || m.function {
+                                        return;
+                                    }
+                                    if let (Some(ch), Some(t)) =
+                                        (e.keystroke.key_char.as_deref(), this.renaming.as_mut())
+                                        && !ch.chars().any(char::is_control)
+                                        && t.chars().count() < 60
+                                    {
+                                        t.push_str(ch);
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                }))
+                                .h(px(24.0))
+                                .px(px(6.0))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.0))
+                                .bg(t.well)
+                                .border_1()
+                                .border_color(t.accent)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(13.5)),
-                        )
+                                .child(format!("{text}▏"))
+                                .tooltip(tip(t, "Enter saves, Esc cancels. Empty goes back to the model's name."))
+                                .into_any_element(),
+                            None => div()
+                                .id("name")
+                                .cursor_pointer()
+                                .tooltip(tip(t, "Rename it (only in Plugged, on this computer)"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.start_rename(window, cx)
+                                }))
+                                .child(
+                                    line_w(d.name.clone(), PANEL_W - 28.0 - 46.0)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(px(13.5)),
+                                )
+                                .into_any_element(),
+                        })
                         .child(
                             line_w(d.bus_label.clone(), PANEL_W - 28.0 - 46.0)
                                 .text_size(px(11.5))

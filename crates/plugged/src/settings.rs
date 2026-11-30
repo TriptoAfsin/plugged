@@ -50,6 +50,9 @@ pub struct Settings {
     /// The detail panel is hidden.
     #[serde(default)]
     pub panel_hidden: bool,
+    /// Names the user gave devices, by device ID (F42). Kept here only.
+    #[serde(default)]
+    pub names: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -65,6 +68,7 @@ impl Default for Settings {
             theme: None,
             engine: None,
             panel_hidden: false,
+            names: Default::default(),
         }
     }
 }

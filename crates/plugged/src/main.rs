@@ -60,6 +60,9 @@ fn main() {
                 KeyBinding::new("alt-backspace", view::FindDeleteWord, Some("Find")),
                 // No selection yet: select-all-then-type becomes "clear".
                 KeyBinding::new("secondary-a", view::ClearFind, Some("Find")),
+                KeyBinding::new("enter", view::RenameDone, Some("Rename")),
+                KeyBinding::new("escape", view::RenameCancel, Some("Rename")),
+                KeyBinding::new("backspace", view::RenameBackspace, Some("Rename")),
             ]);
             cx.on_action(|_: &view::Quit, cx| cx.quit());
             // The menu bar (macOS shows it; elsewhere it carries the same

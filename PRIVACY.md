@@ -28,6 +28,7 @@ One small settings file on your computer, `settings.json`, holding:
 - where the window was and its size;
 - the Board view you last used;
 - where you said devices are plugged in (back panel, front panel or on the board), keyed by port;
+- names you gave devices;
 - the update check: whether it's on, when it last got an answer, the latest version and its notes, and a version you chose to skip.
 
 | Platform | Location |

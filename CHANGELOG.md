@@ -9,6 +9,7 @@ All notable changes to Plugged. Dates are UTC.
 
 - **Safe eject** (F33) for USB and other removable drives, from the detail panel. It uses the system's own eject (Windows' Safely Remove Hardware request, macOS's `diskutil eject`, udisks on Linux), so the system finishes writing first and refuses if an app is using the drive, and Plugged says which. A drive you eject isn't counted as a dropout.
 - Windows: a **Leftovers** tab lists devices Windows remembers that aren't connected (Device Manager's hidden devices) and the driver packages in its driver store, each marked **Safe to remove**, **Remove with care** (a network adapter's fixed IP, a drive letter, a COM port) or **Leave alone**, with who uses each package. Plugged never removes anything itself: each row has **Copy command** (`pnputil /remove-device …` or `pnputil /delete-driver …`) to run in Terminal (Admin), and Device Manager is a click away.
+- Rename a device (F42): click its name in the detail panel, type, Enter. The name shows everywhere in Plugged and is kept on this computer only; the model name stays in the panel and is what Search online looks up. An empty name goes back to the model's.
 - **Export** in the status bar saves a Markdown, JSON or CSV report wherever you choose (F51), as `plugged report` does.
 - The detail panel shows **Raw properties** (everything the system reported, folded away, with Copy all; F55), the power a USB device asks for (F23), whether a drive is removable, and the driver's provider.
 - macOS: a menu bar (About, Quit, View), and ⌘Q quits.
