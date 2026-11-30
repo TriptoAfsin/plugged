@@ -4,6 +4,13 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- macOS: wired duplex (from the interface's media) and Wi-Fi channel, band, standard, rate and signal (from System Information's report), as on Windows and Linux.
+- Linux: the AppImage carries Mesa's software Vulkan driver and uses it only on systems with no Vulkan driver at all (no GPU, virtual machines), so the window opens there too.
+
+### Fixed
+- Linux: with no Vulkan driver, Plugged said nothing and quit; it now says what to install and that the `plugged` command works without it.
+
 ## [0.6.0] - 2026-11-30
 
 ### Added

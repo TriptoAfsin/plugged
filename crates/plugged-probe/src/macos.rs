@@ -239,12 +239,154 @@ fn if_stats() -> std::collections::HashMap<String, (bool, u64, u64, u64, u64, u6
     out
 }
 
+/// `struct ifmediareq` from <net/if.h> (packed to 4 bytes there).
+#[repr(C, packed(4))]
+struct IfMediaReq {
+    name: [u8; 16],
+    current: i32,
+    mask: i32,
+    status: i32,
+    active: i32,
+    count: i32,
+    ulist: *mut i32,
+}
+
+/// `SIOCGIFMEDIA`: _IOWR('i', 56, struct ifmediareq), a query.
+const SIOCGIFMEDIA: libc::c_ulong = 0xc02c_6938;
+const IFM_AVALID: i32 = 0x1;
+const IFM_ACTIVE: i32 = 0x2;
+const IFM_FDX: i32 = 0x0010_0000;
+const IFM_HDX: i32 = 0x0020_0000;
+
+/// Wired duplex from the interface's active media: SIOCGIFMEDIA on a
+/// datagram socket only reads it (ifconfig's "media:" line).
+#[allow(unsafe_code)]
+fn duplex(bsd: &str) -> Option<bool> {
+    let mut req = IfMediaReq {
+        name: [0; 16],
+        current: 0,
+        mask: 0,
+        status: 0,
+        active: 0,
+        count: 0,
+        ulist: std::ptr::null_mut(),
+    };
+    let b = bsd.as_bytes();
+    if b.len() >= 16 {
+        return None;
+    }
+    req.name[..b.len()].copy_from_slice(b);
+    // SAFETY: a plain datagram socket, closed below.
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `req` is a correctly sized ifmediareq that lives for the call.
+    let r = unsafe { libc::ioctl(fd, SIOCGIFMEDIA, &mut req as *mut IfMediaReq) };
+    // SAFETY: the socket opened above.
+    unsafe { libc::close(fd) };
+    let (status, active) = (req.status, req.active);
+    if r != 0 || status & IFM_AVALID == 0 || status & IFM_ACTIVE == 0 {
+        return None;
+    }
+    if active & IFM_FDX != 0 {
+        Some(true)
+    } else if active & IFM_HDX != 0 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The connected Wi-Fi network's channel, band, standard, rate and signal,
+/// by interface, from `system_profiler SPAirPortDataType -json` (macOS has
+/// no command-line Wi-Fi tool any more). Read only.
+fn wifi_details() -> std::collections::HashMap<String, plugged_core::NetLink> {
+    let out = std::process::Command::new("/usr/sbin/system_profiler")
+        .args(["SPAirPortDataType", "-json"])
+        .output();
+    out.ok()
+        .map(|o| parse_airport(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+fn parse_airport(json: &str) -> std::collections::HashMap<String, plugged_core::NetLink> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return map;
+    };
+    let ifaces = v["SPAirPortDataType"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|e| {
+            e["spairport_airport_interfaces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+        });
+    for i in ifaces {
+        let (Some(name), Some(net)) = (
+            i["_name"].as_str(),
+            i.get("spairport_current_network_information"),
+        ) else {
+            continue;
+        };
+        let mut l = plugged_core::NetLink::default();
+        // "149 (5GHz, 80MHz)", or a number with "spairport_network_channel_band".
+        let ch = &net["spairport_network_channel"];
+        let ch_text = ch
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| ch.to_string());
+        l.channel = ch_text
+            .split(|c: char| !c.is_ascii_digit())
+            .find(|p| !p.is_empty())
+            .and_then(|n| n.parse().ok());
+        let band_text = format!(
+            "{ch_text} {}",
+            net["spairport_network_channel_band"].as_str().unwrap_or("")
+        );
+        l.band = if band_text.contains("6GHz") || band_text.contains("6 GHz") {
+            Some("6 GHz".into())
+        } else if band_text.contains("5GHz") || band_text.contains("5 GHz") {
+            Some("5 GHz".into())
+        } else if band_text.contains("2GHz") || band_text.contains("2.4") {
+            Some("2.4 GHz".into())
+        } else {
+            None
+        };
+        l.standard = net["spairport_network_phymode"].as_str().map(|m| {
+            match m {
+                m if m.contains("be") => "Wi-Fi 7 (802.11be)",
+                m if m.contains("ax") => "Wi-Fi 6 (802.11ax)",
+                m if m.contains("ac") => "Wi-Fi 5 (802.11ac)",
+                m if m.ends_with('n') => "Wi-Fi 4 (802.11n)",
+                _ => m,
+            }
+            .to_string()
+        });
+        l.mbps = net["spairport_network_rate"].as_u64();
+        // "-55 dBm / -92 dBm"
+        l.rssi_dbm = net["spairport_signal_noise"]
+            .as_str()
+            .and_then(|s| s.split_whitespace().next())
+            .and_then(|n| n.parse().ok());
+        l.signal = l
+            .rssi_dbm
+            .map(|r: i32| ((r + 100).clamp(0, 70) * 100 / 70) as u8);
+        map.insert(name.to_string(), l);
+    }
+    map
+}
+
 /// Network links (F27): each Ethernet and Wi-Fi interface in the IOKit
 /// registry, matched to its PCI or USB device by ancestry, with speed and
 /// counters from `if_stats`. Duplex and Wi-Fi channel and signal aren't read
 /// on macOS yet. Registry and getifaddrs reads only.
 fn attach_net(devices: &mut Vec<Device>) {
     let stats = if_stats();
+    let mut wifi: Option<std::collections::HashMap<String, plugged_core::NetLink>> = None;
     let mut seen = std::collections::HashSet::new();
     // Apple silicon's Wi-Fi and newer Ethernet drivers are Skywalk classes
     // that don't all descend from IOEthernetInterface.
@@ -266,7 +408,7 @@ fn attach_net(devices: &mut Vec<Device>) {
             continue;
         };
         let wireless = o.is(c"IO80211Interface") || o.is(c"IO80211SkywalkInterface");
-        let link = plugged_core::NetLink {
+        let mut link = plugged_core::NetLink {
             interface: bsd.clone(),
             wireless,
             up,
@@ -277,6 +419,21 @@ fn attach_net(devices: &mut Vec<Device>) {
             tx_errors: txe,
             ..Default::default()
         };
+        if up && !wireless {
+            link.full_duplex = duplex(&bsd);
+        }
+        if up && wireless {
+            // Only asked for when a Wi-Fi interface is up: it takes a second.
+            let w = wifi.get_or_insert_with(wifi_details);
+            if let Some(x) = w.get(&bsd) {
+                link.channel = x.channel;
+                link.band = x.band.clone();
+                link.standard = x.standard.clone();
+                link.rssi_dbm = x.rssi_dbm;
+                link.signal = x.signal;
+                link.mbps = x.mbps.or(link.mbps);
+            }
+        }
         let id = if let Some(u) = o.ancestor(c"IOUSBHostDevice") {
             u.num("locationID")
                 .map(|loc| format!("usb:{:08x}", loc as u32))
@@ -900,6 +1057,18 @@ pub fn watch(callback: Callback) -> Option<Watch> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn airport_json() {
+        let j = r#"{"SPAirPortDataType":[{"spairport_airport_interfaces":[{"_name":"en0","spairport_current_network_information":{"_name":"Home","spairport_network_channel":"149 (5GHz, 80MHz)","spairport_network_phymode":"802.11ax","spairport_network_rate":1200,"spairport_signal_noise":"-55 dBm / -92 dBm"}},{"_name":"awdl0"}]}]}"#;
+        let m = super::parse_airport(j);
+        let l = &m["en0"];
+        assert_eq!(l.channel, Some(149));
+        assert_eq!(l.band.as_deref(), Some("5 GHz"));
+        assert_eq!(l.standard.as_deref(), Some("Wi-Fi 6 (802.11ax)"));
+        assert_eq!((l.mbps, l.rssi_dbm), (Some(1200), Some(-55)));
+        assert_eq!(m.len(), 1);
+    }
+
     use super::*;
 
     #[test]
