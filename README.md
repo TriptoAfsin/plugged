@@ -20,7 +20,7 @@ A small, fast, native hardware inspector for Windows, macOS and Linux, written i
 </p>
 
 > [!NOTE]
-> **Early days.** Device reading works on Windows, macOS and Linux; Windows has the most detail so far. The screenshots are of the real app on a Windows desktop; the tray popover below is still a mockup. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
+> **Early days.** Device reading works on Windows, macOS and Linux; Windows has the most detail so far. The screenshots are of the real app on a Windows desktop. The plan is in [SPECIFICATION.md](SPECIFICATION.md) and the look in [DESIGN.md](DESIGN.md).
 
 ## Why
 
@@ -33,7 +33,8 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Running at vs capable of** for every link: USB 1.1 to USB4, PCIe generation and lane width, SATA, display refresh rates (a monitor left at 60 Hz that can do 144 is flagged), Bluetooth codec and battery where the system reports them. Links that slow down on purpose when idle (graphics cards, Wi-Fi) get a note, not a warning.
 - **A KPI strip** at the top: devices, how many run at full speed, slow links, dropouts, missing drivers. Click one to see the issues behind it.
 - **Drive dropouts**: drives that disconnect and come back on their own, counted with times.
-- **Bottlenecks explained**: which part limits the speed (port, hub, slot or device) and which free port would do better.
+- **Bottlenecks explained**: which part limits the speed (port, hub, slot or device), in one sentence.
+- **Free ports**: the USB ports, PCIe and M.2 slots and SATA ports with nothing plugged in, as a card and as a filter (Filter › Free ports).
 - **Search online** for any device, by model and hardware ID (never your drive labels or serials), on Google, DuckDuckGo, Bing or a hardware-ID site.
 - **Scan for hardware changes** (F5), plus live updates whenever something is plugged in or removed.
 - **Board view**: which devices get PCIe lanes from the CPU and which share the chipset's link, the board's PCIe and M.2 slots, and whether each device is on the back panel, the front panel or the board itself, with an optional drawing of the board.
@@ -44,8 +45,9 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines.
-- **Tray icon** with a dot while there are problems, and a popover with the issues and recently connected devices.
-- **Command palette** (Ctrl+K), a **tree view** of controller › port › device, and **Settings** (Ctrl+,).
+- **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Scan, Settings and the MCP server's status.
+- **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
+- **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,).
 
 <table>
   <tr>
@@ -80,12 +82,10 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
   </tr>
 </table>
 
-<p align="center"><i>Tray popover (design mockup):</i></p>
-
 <p align="center">
-  <img src="docs/screenshots/tray-dark.png" width="360" alt="Tray popover, dark theme">
-  <img src="docs/screenshots/tray-light.png" width="360" alt="Tray popover, light theme">
+  <img src="docs/screenshots/tray-menu.png" width="420" alt="Tray menu, opened with a right-click on Plugged's tray icon: the device count, four issues with coloured dots, recently connected earbuds, Turn on MCP server, Open Plugged, Scan for hardware changes, Settings and Quit">
 </p>
+<p align="center"><i>Tray menu (right-click the tray icon)</i></p>
 
 ## Safe by design
 
@@ -95,9 +95,9 @@ Plugged **only reads**. It never installs, updates or disables drivers, never ch
 
 | | |
 |---|---|
-| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and popover, Settings, command palette, tree view |
+| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill |
 | **In progress** | Exact USB top speeds on macOS |
-| **Next** | Best free port, display link check, live throughput, device history, accent colour, translations, USB-C charging and cable details where the system exposes them |
+| **Next** | Best free port (naming the faster port to move a device to), display resolution and bit depth over the link, live throughput, device history, translations, USB-C charging and cable details where the system exposes them |
 
 The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).
 
@@ -130,7 +130,7 @@ scoop install triptoafsin/plugged
 
 Both put the `plugged` command on your PATH and pick up new releases within the hour (`brew upgrade`, `scoop update plugged`). The Homebrew cask removes macOS's quarantine flag after installing (see below), so Plugged opens straight away.
 
-Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free-port listing. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
+Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free USB ports. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
 **One-line install.** These fetch the right download for your system from GitHub releases, check it against the release's SHA-256 checksums and install it for your account:
 
@@ -228,6 +228,8 @@ plugged report --json > "$(hostname).json"
 sudo plugged list               # Linux: memory module details need root
 plugged list bus:usb is:slow    # filters: plugged help filter
 plugged device "Samsung T7" --json   # one device in full
+plugged ports                   # ports and slots, and what's in them
+plugged leftovers               # Windows: remembered devices, pairings and drivers
 plugged help                    # every command; plugged help <command> for one
 ```
 
@@ -263,7 +265,7 @@ If something doesn't build or run on your system, [open an issue](https://github
 
 ## Privacy
 
-No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in About; it sends nothing about you or your devices) and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
+No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices) and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 
