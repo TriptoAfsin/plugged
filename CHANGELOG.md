@@ -4,6 +4,16 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-01
+
+### Added
+- **Free ports filter** (Filter › Instead of devices › Free ports) shows what has nothing plugged in instead of devices: USB ports, PCIe and M.2 slots the firmware lists as empty, and SATA ports on controller chips with a known port count (ASMedia, JMicron, Marvell). Connection filters and the USB, PCIe and Storage tabs narrow it. The Free ports card lists those too, with an icon and a tooltip per line.
+
+### Changed
+- Graphics built into the CPU (AMD Radeon Graphics, Intel UHD, Iris and Arc) no longer show as a card in a PCIe x16 slot. Their link is labelled "Built into the CPU", they don't count towards the CPU's lanes, and a note explains why.
+- Issues, Log, Leftovers and Fleet sit on the All tab only, since they cover the whole computer.
+- A Wi-Fi card on fewer PCIe lanes than it supports (x1 of x2) is no longer called slow when the link is PCIe 3.0 or newer: one lane carries about 7.9 Gbps, more than Wi-Fi delivers in practice. A note says so. Wired network cards and older links still count.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added
