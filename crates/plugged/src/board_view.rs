@@ -9,20 +9,7 @@ use super::*;
 use plugged_core::board::{SlotKind, lanes_of};
 use plugged_core::{LaneSource, Placement, PortKind, Speed};
 
-/// Built-in graphics: part of the CPU, not a card on its lanes.
-fn integrated(d: &Device) -> bool {
-    let n = d.name.to_lowercase();
-    d.kind == plugged_core::Kind::Graphics
-        && [
-            "(tm) graphics",
-            "radeon graphics",
-            "uhd graphics",
-            "iris",
-            "intel(r) graphics",
-        ]
-        .iter()
-        .any(|k| n.contains(k))
-}
+use plugged_core::board::is_integrated_graphics as integrated;
 
 /// PCIe devices with their own lanes, CPU-fed and chipset-fed, slots first,
 /// widest first.

@@ -11,6 +11,20 @@ use crate::speed::Speed;
 /// The notes for one device, most useful first.
 pub fn notes(d: &Device) -> Vec<String> {
     let mut out = Vec::new();
+    if crate::board::is_integrated_graphics(d) {
+        out.push(
+            "Built into the CPU. Its PCIe link is the CPU's own internal connection: it takes no slot and none of the lanes your graphics card and drives use."
+                .to_string(),
+        );
+    }
+    if d.wifi_lanes_enough()
+        && let (Some(Speed::Pcie { width: rw, .. }), Some(Speed::Pcie { width: cw, .. })) =
+            (d.running, d.capable)
+    {
+        out.push(format!(
+            "Runs on {rw} of the {cw} PCIe lanes it supports. M.2 Wi-Fi sockets usually have one lane, and at PCIe 3.0 or newer one lane carries about 7.9 Gbps, more than Wi-Fi delivers in practice. Nothing to fix."
+        ));
+    }
     if let Some(n) = idle_link(d) {
         out.push(n);
     }
@@ -201,5 +215,25 @@ mod tests {
         });
         assert!(wifi.is_slow());
         assert!(notes(&wifi).is_empty());
+        // At PCIe 3.0, one lane is plenty for Wi-Fi: a note, not slow.
+        let mut be = Device::new(
+            "be",
+            "Qualcomm FastConnect 7800 Wi-Fi 7",
+            Kind::Network,
+            Bus::Pcie,
+        );
+        be.running = Some(Speed::Pcie {
+            generation: 3,
+            width: 1,
+        });
+        be.capable = Some(Speed::Pcie {
+            generation: 3,
+            width: 2,
+        });
+        assert!(!be.is_slow());
+        assert!(notes(&be)[0].contains("1 of the 2 PCIe lanes"));
+        // A wired card on fewer lanes is still slow.
+        be.name = "Realtek 10GbE".into();
+        assert!(be.is_slow());
     }
 }

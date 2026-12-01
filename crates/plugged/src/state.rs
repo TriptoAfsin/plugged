@@ -268,6 +268,98 @@ pub fn free_ports(snap: &Snapshot) -> Vec<(String, usize)> {
     v
 }
 
+/// What a free port or slot takes, for the filter chips and tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FreeKind {
+    Usb,
+    UsbC,
+    Slot,
+    Sata,
+}
+
+/// One line of the Free ports card: "SATA · ASM1064 × 2".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Free {
+    pub label: String,
+    pub n: usize,
+    pub kind: FreeKind,
+    pub icon: &'static str,
+    pub tip: String,
+}
+
+/// Everything with nothing plugged in: USB ports a person can reach, the
+/// slots the firmware lists as empty, and SATA ports on a controller chip
+/// whose port count is known. The OS doesn't list an empty slot's link, so
+/// free PCIe and M.2 slots come only from the firmware's table.
+pub fn free_all(snap: &Snapshot) -> Vec<Free> {
+    let mut out: Vec<Free> = free_ports(snap)
+        .into_iter()
+        .map(|(label, n)| {
+            let c = label.starts_with("USB-C");
+            Free {
+                tip: format!("{n} free {label} port{}", if n == 1 { "" } else { "s" }),
+                label,
+                n,
+                kind: if c { FreeKind::UsbC } else { FreeKind::Usb },
+                icon: if c { "usbc" } else { "usb" },
+            }
+        })
+        .collect();
+    if let Some(b) = &snap.board {
+        for s in b.slots.iter().filter(|s| !s.in_use) {
+            let m2 = s.kind == plugged_core::board::SlotKind::M2;
+            let what = match (m2, s.width) {
+                (true, _) => "M.2".to_string(),
+                (false, 0) => "PCIe".to_string(),
+                (false, w) => format!("PCIe x{w}"),
+            };
+            out.push(Free {
+                label: format!("{what} · {}", s.name),
+                n: 1,
+                kind: FreeKind::Slot,
+                icon: if m2 { "m2" } else { "pcie" },
+                tip: format!(
+                    "The firmware lists {} as empty{}",
+                    s.name,
+                    s.lanes_from
+                        .map(|l| format!(" · lanes from the {}", l.label().to_lowercase()))
+                        .unwrap_or_default()
+                ),
+            });
+        }
+    }
+    for p in snap
+        .ports
+        .iter()
+        .filter(|p| p.kind == PortKind::StorageController)
+    {
+        let Some((ports, chip)) = plugged_core::board::pci_ids(&p.id)
+            .and_then(|(v, d)| plugged_core::board::sata_ports(v, d))
+        else {
+            continue;
+        };
+        let used = snap
+            .connected()
+            .filter(|d| d.port.as_deref() == Some(p.id.as_str()))
+            .count();
+        let n = usize::from(ports).saturating_sub(used);
+        if n > 0 {
+            out.push(Free {
+                label: format!("SATA · {}", chip.rsplit(' ').next().unwrap_or(chip)),
+                n,
+                kind: FreeKind::Sata,
+                icon: "sata",
+                tip: format!(
+                    "The {chip} has {ports} SATA ports and {used} drive{} use{} them. A board can wire fewer ports than the chip has.",
+                    if used == 1 { "" } else { "s" },
+                    if used == 1 { "s" } else { "" }
+                ),
+            });
+        }
+    }
+    out
+}
+
 pub struct Kpis {
     pub devices: usize,
     pub ports: usize,

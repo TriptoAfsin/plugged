@@ -188,6 +188,54 @@ pub fn chipset_from_model(model: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Graphics built into the CPU: AMD's "Radeon(TM) Graphics" and
+/// "Radeon 780M Graphics", Intel's UHD, Iris and Arc (no model number).
+/// They reach the CPU over an internal link, not a slot's lanes.
+pub fn is_integrated_graphics(d: &Device) -> bool {
+    if d.kind != Kind::Graphics {
+        return false;
+    }
+    let n = d.name.to_lowercase();
+    let n = n.trim();
+    [
+        "(tm) graphics",
+        "radeon graphics",
+        "uhd graphics",
+        "iris",
+        "intel(r) graphics",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+        || n == "intel(r) arc(tm) graphics"
+        || (n.contains("radeon") && (n.ends_with("m graphics") || n.contains("vega")))
+}
+
+/// "PCI\VEN_1B21&DEV_1064&SUBSYS_…" (anywhere in `id`) → (0x1B21, 0x1064).
+pub fn pci_ids(id: &str) -> Option<(u16, u16)> {
+    let up = id.to_uppercase();
+    let hex = |key: &str| {
+        let at = up.find(key)? + key.len();
+        u16::from_str_radix(up.get(at..at + 4)?, 16).ok()
+    };
+    Some((hex("VEN_")?, hex("DEV_")?))
+}
+
+/// SATA ports on a SATA controller chip with a fixed count, and the chip's
+/// name, by PCI IDs. Chipset SATA varies from board to board, so it isn't
+/// listed. A board can wire fewer ports than the chip has.
+pub fn sata_ports(vendor: u16, device: u16) -> Option<(u8, &'static str)> {
+    match (vendor, device) {
+        (0x1B21, 0x0612) => Some((2, "ASMedia ASM1062")),
+        (0x1B21, 0x1064) => Some((4, "ASMedia ASM1064")),
+        (0x1B21, 0x1164) => Some((4, "ASMedia ASM1164")),
+        (0x1B21, 0x1166) => Some((6, "ASMedia ASM1166")),
+        (0x197B, 0x0582) => Some((2, "JMicron JMB582")),
+        (0x197B, 0x0585) => Some((5, "JMicron JMB585")),
+        (0x1B4B, 0x9215) => Some((4, "Marvell 88SE9215")),
+        _ => None,
+    }
+}
+
 /// The SMBIOS slot type byte → kind. 0x14..0x17 are M.2 sockets; the PCIe
 /// family is 0xA5..0xC6 (and 0x1F..0x25 for the newer PCIe codes).
 pub fn slot_kind(code: u8) -> SlotKind {
@@ -280,6 +328,34 @@ mod tests {
             device,
             loc: Some(loc),
         }
+    }
+
+    #[test]
+    fn integrated_graphics_and_sata_chips() {
+        let gpu = |name: &str| Device::new("g", name, Kind::Graphics, Bus::Pcie);
+        for n in [
+            "AMD Radeon(TM) Graphics",
+            "AMD Radeon 780M Graphics",
+            "Intel(R) UHD Graphics 770",
+            "Intel(R) Iris(R) Xe Graphics",
+            "Intel(R) Arc(TM) Graphics",
+        ] {
+            assert!(is_integrated_graphics(&gpu(n)), "{n}");
+        }
+        for n in [
+            "NVIDIA GeForce RTX 5070",
+            "AMD Radeon RX 7900 XTX",
+            "Intel(R) Arc(TM) A770 Graphics",
+        ] {
+            assert!(!is_integrated_graphics(&gpu(n)), "{n}");
+        }
+        assert_eq!(
+            pci_ids(r"sata:PCI\VEN_1B21&DEV_1064&SUBSYS_21161B21&REV_02\6&a571220&0&00380011"),
+            Some((0x1B21, 0x1064))
+        );
+        assert_eq!(pci_ids("sata:0000:0a:00.0"), None);
+        assert_eq!(sata_ports(0x1B21, 0x1064), Some((4, "ASMedia ASM1064")));
+        assert_eq!(sata_ports(0x1022, 0x7901), None);
     }
 
     #[test]

@@ -251,6 +251,26 @@ pub fn finish_board(
         d.lanes_from = lanes;
         d.slot = slot;
     }
+    // Graphics built into the CPU hang off an internal bridge that looks
+    // like an x16 slot. It isn't one, and it takes none of the CPU's lanes.
+    let built_in: Vec<String> = snap
+        .devices
+        .iter()
+        .filter(|d| plugged_core::board::is_integrated_graphics(d))
+        .filter_map(|d| d.port.clone())
+        .collect();
+    for d in &mut snap.devices {
+        if plugged_core::board::is_integrated_graphics(d) {
+            d.lanes_from = None;
+            d.slot = None;
+        }
+    }
+    for p in &mut snap.ports {
+        if p.kind == plugged_core::PortKind::PcieSlot && built_in.contains(&p.id) {
+            p.name = "Built into the CPU".into();
+            p.spec = "Internal link · takes no slot lanes".into();
+        }
+    }
     let Some(mut board) = board else { return };
     // A slot's lanes: those of the devices under its root port.
     for s in &mut board.slots {

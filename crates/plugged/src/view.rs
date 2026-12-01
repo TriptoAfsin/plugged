@@ -78,6 +78,8 @@ enum Filter {
     Memory,
     Slow,
     Problems,
+    /// Free ports and slots instead of devices.
+    Free,
 }
 
 impl Filter {
@@ -92,6 +94,7 @@ impl Filter {
         Filter::Memory,
     ];
     const STATE: [Filter; 2] = [Filter::Slow, Filter::Problems];
+    const EMPTY: [Filter; 1] = [Filter::Free];
 
     fn label(self) -> &'static str {
         match self {
@@ -105,6 +108,7 @@ impl Filter {
             Filter::Memory => "Memory",
             Filter::Slow => "Slow",
             Filter::Problems => "Problems",
+            Filter::Free => "Free ports",
         }
     }
 
@@ -120,6 +124,7 @@ impl Filter {
             Filter::Memory => "RAM modules",
             Filter::Slow => "Only links running slower than the device can go",
             Filter::Problems => "Only devices with a missing driver, a problem code or a dropout",
+            Filter::Free => "USB ports, PCIe and M.2 slots and SATA ports with nothing plugged in",
         }
     }
 
@@ -135,6 +140,7 @@ impl Filter {
             Filter::Memory => "ram",
             Filter::Slow => "bolt",
             Filter::Problems => "warn",
+            Filter::Free => "plug",
         }
     }
 
@@ -167,6 +173,7 @@ impl Filter {
                             && i.severity != plugged_core::Severity::Info
                     })
             }
+            Filter::Free => false,
         }
     }
 }
@@ -2241,9 +2248,9 @@ impl Main {
             self.leftovers_list(t, cx)
         } else if self.tab == Tab::Fleet {
             self.fleet_list(t, cx)
-        } else if self.view == ViewMode::Table {
+        } else if self.view == ViewMode::Table && !self.filters.contains(&Filter::Free) {
             self.table(t, snap, cx)
-        } else if self.view == ViewMode::Tree {
+        } else if self.view == ViewMode::Tree && !self.filters.contains(&Filter::Free) {
             self.tree(t, snap, cx)
         } else {
             let width = f32::from(window.viewport_size().width) - self.panel_w() - 28.0;
@@ -2255,24 +2262,30 @@ impl Main {
                 1
             };
             let mut cards = state::cards(snap, self.tab);
-            if !self.narrowed() && matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)) {
-                let free = state::free_ports(snap);
-                if !free.is_empty() {
-                    cards.push(Card {
-                        id: "free".into(),
-                        name: "Free ports".into(),
-                        icon: "usb",
-                        spec: "Nothing plugged in".into(),
-                        pill: Some((
-                            format!("{}", free.iter().map(|f| f.1).sum::<usize>()),
-                            Level::Neutral,
-                        )),
-                        lanes: None,
-                        devices: Vec::new(),
-                    });
-                }
+            // Free ports: on All and USB as a card, and on PCIe and Storage
+            // too when the Free ports filter asks for them.
+            let free_only = self.filters.contains(&Filter::Free);
+            let free = if free_only
+                || (!self.narrowed() && matches!(self.tab, Tab::All | Tab::Bus(Bus::Usb)))
+            {
+                self.free_lines(full)
+            } else {
+                Vec::new()
+            };
+            if !free.is_empty() {
+                cards.push(Card {
+                    id: "free".into(),
+                    name: "Free ports".into(),
+                    icon: "plug",
+                    spec: "Nothing plugged in".into(),
+                    pill: Some((
+                        format!("{}", free.iter().map(|f| f.n).sum::<usize>()),
+                        Level::Neutral,
+                    )),
+                    lanes: None,
+                    devices: Vec::new(),
+                });
             }
-            let free = state::free_ports(snap);
             let col_w = (self.list_w - 28.0 - 10.0 * (cols as f32 - 1.0)) / cols as f32;
             let mut grid = div()
                 .flex()
@@ -2296,7 +2309,8 @@ impl Main {
             self.tab,
             Tab::Issues | Tab::Log | Tab::Leftovers | Tab::Fleet
         );
-        let inner: AnyElement = if lists_devices && shown == 0 && self.narrowed() {
+        let free_shown = self.filters.contains(&Filter::Free) && !self.free_lines(full).is_empty();
+        let inner: AnyElement = if lists_devices && shown == 0 && self.narrowed() && !free_shown {
             div()
                 .p(px(24.0))
                 .text_color(t.faint)
@@ -2429,7 +2443,44 @@ impl Main {
             .iter()
             .filter(|f| Filter::STATE.contains(f))
             .all(|f| f.test(d, snap, &self.issues));
-        words && by_connection && by_state
+        words && by_connection && by_state && !self.filters.contains(&Filter::Free)
+    }
+
+    /// The Free ports card's lines for this tab, connection filters and
+    /// find box.
+    fn free_lines(&self, snap: &Snapshot) -> Vec<state::Free> {
+        use state::FreeKind as K;
+        let by_tab = |k: K| match self.tab {
+            Tab::Bus(Bus::Usb) => matches!(k, K::Usb | K::UsbC),
+            Tab::Bus(Bus::Pcie) => k == K::Slot,
+            Tab::Bus(Bus::Storage) => matches!(k, K::Slot | K::Sata),
+            _ => true,
+        };
+        let connection: Vec<Filter> = self
+            .filters
+            .iter()
+            .copied()
+            .filter(|f| Filter::CONNECTION.contains(f))
+            .collect();
+        let by_filter = |k: K| {
+            connection.is_empty()
+                || connection.iter().any(|f| match f {
+                    Filter::Usb => matches!(k, K::Usb | K::UsbC),
+                    Filter::UsbC => k == K::UsbC,
+                    Filter::Pcie | Filter::Nvme => k == K::Slot,
+                    Filter::Sata => k == K::Sata,
+                    _ => false,
+                })
+        };
+        let q = self.find.to_lowercase();
+        state::free_all(snap)
+            .into_iter()
+            .filter(|f| by_tab(f.kind) && by_filter(f.kind))
+            .filter(|f| {
+                let hay = format!("{} {}", f.label, f.tip).to_lowercase();
+                q.split_whitespace().all(|w| hay.contains(w))
+            })
+            .collect()
     }
 
     /// The find box or a chip narrows what's shown.
@@ -2648,6 +2699,10 @@ impl Main {
     /// in the find row. The one showing is raised; clicking it again goes
     /// back to the connection tab it came from.
     fn views(&self) -> Vec<(Tab, Option<usize>)> {
+        // They cover the whole computer, so they sit on the All tab only.
+        if !self.in_view() && self.device_tab != Tab::All {
+            return Vec::new();
+        }
         let mut v = vec![
             (Tab::Issues, Some(self.issues.len())),
             (Tab::Log, Some(self.history.events.len())),
@@ -2700,8 +2755,11 @@ impl Main {
 
     /// Every view's width together, with the group's divider.
     fn views_w(&self) -> f32 {
-        11.0 + self
-            .views()
+        let views = self.views();
+        if views.is_empty() {
+            return 0.0;
+        }
+        11.0 + views
             .iter()
             .map(|(tab, n)| self.view_w(*tab, *n))
             .sum::<f32>()
@@ -2726,6 +2784,9 @@ impl Main {
         // The views that fit in `room`, in order; the rest go in ⋯ (which
         // takes 34 px itself).
         let views = self.views();
+        if views.is_empty() {
+            return div().into_any_element();
+        }
         let fits_all = self.views_w() <= room;
         let mut used = 11.0 + if fits_all { 0.0 } else { 34.0 };
         let mut shown = Vec::new();
@@ -3053,6 +3114,12 @@ impl Main {
         }
         menu = menu
             .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
+            .child(heading("Instead of devices"));
+        for f in Filter::EMPTY {
+            menu = menu.child(row(f, cx));
+        }
+        menu = menu
+            .child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line))
             .child(
                 div()
                     .id("filter-clear")
@@ -3132,7 +3199,7 @@ impl Main {
         &self,
         t: &Theme,
         card: &Card,
-        free: &[(String, usize)],
+        free: &[state::Free],
         col_w: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3226,18 +3293,22 @@ impl Main {
         }
         if card.id == "free" {
             let mut list = div().flex().flex_col().gap(px(4.0));
-            for (label, n) in free {
+            for (i, f) in free.iter().enumerate() {
                 list = list.child(
                     div()
+                        .id(SharedString::from(format!("free-{i}")))
                         .flex()
-                        .justify_between()
+                        .items_center()
+                        .gap(px(8.0))
                         .text_color(t.muted)
-                        .child(line(label.clone()))
+                        .tooltip(tip(t, f.tip.clone()))
+                        .child(ico(f.icon, 13.0, t.faint))
+                        .child(div().flex_1().min_w_0().child(line(f.label.clone())))
                         .child(
                             div()
                                 .font_family(MONO)
                                 .text_size(px(11.0))
-                                .child(format!("× {n}")),
+                                .child(format!("× {}", f.n)),
                         ),
                 );
             }

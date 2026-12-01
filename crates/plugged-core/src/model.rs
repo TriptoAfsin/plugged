@@ -313,6 +313,36 @@ impl Device {
         }
     }
 
+    /// A Wi-Fi adapter (its link says so, or its name does).
+    pub fn is_wifi(&self) -> bool {
+        if self.kind != Kind::Network {
+            return false;
+        }
+        if let Some(l) = &self.link {
+            return l.wireless;
+        }
+        let n = self.name.to_lowercase();
+        ["wi-fi", "wifi", "wireless", "wlan", "802.11"]
+            .iter()
+            .any(|k| n.contains(k))
+    }
+
+    /// A Wi-Fi card on fewer lanes than it supports, at PCIe 3.0 or newer.
+    /// One lane then carries about 7.9 Gbps, more than Wi-Fi delivers in
+    /// practice, and M.2 Wi-Fi sockets are usually wired with one lane.
+    pub fn wifi_lanes_enough(&self) -> bool {
+        match (self.running, self.capable) {
+            (
+                Some(Speed::Pcie {
+                    generation: rg,
+                    width: rw,
+                }),
+                Some(Speed::Pcie { width: cw, .. }),
+            ) => self.is_wifi() && rw >= 1 && rw < cw && rg >= 3,
+            _ => false,
+        }
+    }
+
     /// Below the device's own best, beyond normal idling.
     pub fn is_slow(&self) -> bool {
         match (self.running, self.capable) {
@@ -325,7 +355,7 @@ impl Device {
                     generation: cg,
                     width: cw,
                 }),
-            ) => rw < cw || (!self.idles_down && rg < cg),
+            ) => (rw < cw && !self.wifi_lanes_enough()) || (!self.idles_down && rg < cg),
             (Some(r), Some(c)) => r.mbps() < c.mbps(),
             _ => false,
         }
