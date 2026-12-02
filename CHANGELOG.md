@@ -4,6 +4,11 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-02
+
+### Added
+- **Updates install by themselves** (F60): when the daily check finds a newer version, Plugged downloads it from GitHub in the background, checks it against the release's SHA-256 checksums and installs it when you quit. Meanwhile the title bar's pill says Restart to update. Works for the Windows installer (Windows asks for administrator permission), the Windows portable zip, macOS and the Linux AppImage. On by default; Settings › Updates › Install updates automatically turns it off and leaves an Install button. A version you skipped waits until you press Check now. Scoop and Homebrew copies still offer their update command, and the Microsoft Store and Flatpak still bring their own updates.
+
 ## [0.8.1] - 2026-12-01
 
 ### Added
