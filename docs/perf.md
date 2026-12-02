@@ -21,4 +21,8 @@ Machine: Windows 11, AMD Radeon integrated graphics and an NVIDIA GeForce RTX 50
 - **The 40 MB budget** isn't reachable with a GPU-drawn window on Windows: an empty gpui window's floor is about 85–115 MB private, depending on the GPU.
 - App fixes in the same round: the filtered device list is rebuilt only when the devices, the find box or the filters change (it was every frame, with the find text parsed once per device); Linux reads `pci.ids` and `usb.ids` once per run instead of on every plug-in; the Leftovers tab drops its list when another tab shows.
 
+## 2 December 2026: UI scale (Zoom patch)
+
+At 100 % the Zoom patch does nothing extra: one float comparison per input event, and the scale factor and viewport are computed as before. At other scales the renderer draws the same scene with a larger scale factor (glyphs and icons are rasterised once per size, as for a high-DPI display). Nothing new runs while idle.
+
 The patches and their off switches are described in tools/patch_gpui.py.

@@ -940,7 +940,13 @@ impl PlatformInputHandler {
 
     fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
+            .update(|window, cx| {
+                // Plugged patch: zoomed units back to the system's.
+                let zoom = window.ui_zoom();
+                self.handler
+                    .bounds_for_range(range_utf16, window, cx)
+                    .map(|b| b.map(|v| v * zoom))
+            })
             .ok()
             .flatten()
     }
@@ -970,7 +976,12 @@ impl PlatformInputHandler {
     #[allow(unused)]
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
+            .update(|window, cx| {
+                // Plugged patch: the system's units into zoomed ones.
+                let unzoom = 1.0 / window.ui_zoom();
+                self.handler
+                    .character_index_for_point(point.map(|v| v * unzoom), window, cx)
+            })
             .ok()
             .flatten()
     }

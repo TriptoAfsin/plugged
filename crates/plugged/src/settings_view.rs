@@ -164,6 +164,38 @@ impl Main {
         cx.notify();
     }
 
+    /// Settings › Appearance › UI scale: zoom the window (the Zoom patch in
+    /// tools/patch_gpui.py) and remember it. Going up grows a window that
+    /// would be smaller than the minimum size in zoomed units, as far as the
+    /// screen allows.
+    fn set_ui_scale(&mut self, percent: u16, window: &mut Window, cx: &mut Context<Self>) {
+        if percent == self.ui_scale {
+            return;
+        }
+        let up = percent > self.ui_scale;
+        self.ui_scale = percent;
+        let zoom = f32::from(percent) / 100.0;
+        window.set_ui_zoom(zoom);
+        if up && matches!(window.window_bounds(), gpui::WindowBounds::Windowed(_)) {
+            let now = window.bounds().size;
+            let (w, h) = (f32::from(now.width), f32::from(now.height));
+            let (mut want_w, mut want_h) = (crate::MIN_W * zoom, crate::MIN_H * zoom);
+            if let Some(screen) = window.display(cx).map(|d| d.bounds().size) {
+                want_w = want_w.min(f32::from(screen.width));
+                want_h = want_h.min(f32::from(screen.height));
+            }
+            if w < want_w || h < want_h {
+                window.resize(gpui::size(px(w.max(want_w)), px(h.max(want_h))));
+            }
+        }
+        cx.background_executor()
+            .spawn(async move {
+                crate::settings::change(|s| s.ui_scale = (percent != 100).then_some(percent))
+            })
+            .detach();
+        cx.notify();
+    }
+
     /// The apps with a live MCP session, read at most once a second.
     fn mcp_clients(&self) -> Vec<String> {
         let mut cache = self.mcp_live.borrow_mut();
@@ -522,10 +554,29 @@ impl Main {
                             .child(div().size(px(14.0)).rounded_full().bg(a.swatch(t.mode))),
                     );
                 }
+                // UI scale: a segmented switch like Theme (DESIGN.md › UI scale).
+                let mut scale = div().flex().gap(px(2.0)).p(px(2.0)).rounded(px(7.0)).bg(t.well);
+                for n in crate::settings::UI_SCALES {
+                    let on = self.ui_scale == n;
+                    scale = scale.child(
+                        div()
+                            .id(SharedString::from(format!("scale-{n}")))
+                            .px(px(7.0))
+                            .py(px(2.0))
+                            .rounded(px(5.0))
+                            .cursor_pointer()
+                            .text_color(if on { t.text } else { t.faint })
+                            .when(on, |e| e.bg(t.raised).shadow(t.elev()))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_ui_scale(n, window, cx)))
+                            .child(format!("{n}%")),
+                    );
+                }
                 col.child(row("Theme", seg.into_any_element()))
                     .child(help("System follows your computer's light or dark setting."))
                     .child(row("Accent", swatches.into_any_element()))
                     .child(help("Selection, links and toggled buttons. Status colours keep their meaning."))
+                    .child(row("UI scale", scale.into_any_element()))
+                    .child(help("Text, rows and icons grow or shrink together."))
                     .child(check("set-panel", "Show the detail panel (Ctrl+D)", !self.panel_hidden, |m, on, cx| {
                         m.set_panel_hidden(!on, cx)
                     }))

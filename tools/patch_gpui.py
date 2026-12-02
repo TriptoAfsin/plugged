@@ -23,6 +23,12 @@ numbers are in docs/perf.md.
            other adapter is tried, then WARP (software Direct3D, part of
            Windows), instead of failing to open a window.
            PLUGGED_GPU=test-fallback goes straight to WARP, to test it.
+  Zoom     Window::set_ui_zoom scales everything a window draws on top of the
+           display's scale (Settings › Appearance › UI scale). The window lays
+           out in zoomed units: its scale factor is multiplied and its
+           viewport, mouse and scroll positions, the window menu's position
+           and IME rectangles are converted. Platform-independent (window.rs,
+           platform.rs). At 1.0, the default, nothing changes.
 
 gpui is Apache-2.0; its LICENSE file travels with the copy.
 Run from the repository root: python tools/patch_gpui.py
@@ -72,6 +78,136 @@ def edit(rel: str, pairs: list[tuple[str, str]]) -> None:
             sys.exit(f"{rel}: patch anchor not found (gpui changed?): {old[:80]!r}")
         s = s.replace(old, new, 1)
     p.write_text(s, encoding="utf8", newline="\n")
+
+
+def zoom_patch() -> None:
+    """UI scale: Window::set_ui_zoom (see the module docs)."""
+    edit("src/window.rs", [
+        ("""    scale_factor: f32,
+""",
+         """    scale_factor: f32,
+    /// Plugged patch: the UI scale on top of the display's (set_ui_zoom).
+    plugged_zoom: f32,
+"""),
+        ("""            scale_factor,
+            bounds_observers: SubscriberSet::new(),""",
+         """            scale_factor,
+            plugged_zoom: 1.0,
+            bounds_observers: SubscriberSet::new(),"""),
+        ("""        self.scale_factor = self.platform_window.scale_factor();
+        self.viewport_size = self.platform_window.content_size();""",
+         """        self.scale_factor = self.platform_window.scale_factor() * self.plugged_zoom;
+        let unzoom = 1.0 / self.plugged_zoom;
+        self.viewport_size = self.platform_window.content_size().map(|v| v * unzoom);"""),
+        ("""    /// Returns the bounds of the current window in the global coordinate space, which could span across multiple displays.
+    pub fn bounds(&self) -> Bounds<Pixels> {""",
+         """    /// Plugged patch: draw everything `zoom` times bigger on top of the
+    /// display's scale (Settings › Appearance › UI scale). The window then
+    /// lays out in zoomed units: `viewport_size`, mouse positions and hit
+    /// tests use them; `bounds` and `window_bounds` stay in the system's.
+    pub fn set_ui_zoom(&mut self, zoom: f32) {
+        let zoom = if zoom.is_finite() { zoom.clamp(0.5, 3.0) } else { 1.0 };
+        if zoom == self.plugged_zoom {
+            return;
+        }
+        let change = self.plugged_zoom / zoom;
+        self.plugged_zoom = zoom;
+        self.mouse_position = self.mouse_position.map(|v| v * change);
+        self.scale_factor = self.platform_window.scale_factor() * zoom;
+        let unzoom = 1.0 / zoom;
+        self.viewport_size = self.platform_window.content_size().map(|v| v * unzoom);
+        self.refresh();
+    }
+
+    /// Plugged patch: the UI scale set by `set_ui_zoom` (1.0 by default).
+    pub fn ui_zoom(&self) -> f32 {
+        self.plugged_zoom
+    }
+
+    /// Returns the bounds of the current window in the global coordinate space, which could span across multiple displays.
+    pub fn bounds(&self) -> Bounds<Pixels> {"""),
+        ("""        self.platform_window.show_window_menu(position)""",
+         """        // Plugged patch: zoomed units back to the system's.
+        self.platform_window
+            .show_window_menu(position.map(|v| v * self.plugged_zoom))"""),
+        ("""                if let Some(bounds) = input_handler.selected_bounds(window, cx) {
+                    window.platform_window.update_ime_position(bounds);""",
+         """                if let Some(bounds) = input_handler.selected_bounds(window, cx) {
+                    // Plugged patch: zoomed units back to the system's.
+                    let zoom = window.plugged_zoom;
+                    window.platform_window.update_ime_position(bounds.map(|v| v * zoom));"""),
+        ("""        let event = match event {
+            // Track the mouse position with our own state, since accessing the platform""",
+         """        // Plugged patch: positions from the system into zoomed units.
+        let event = if self.plugged_zoom == 1.0 {
+            event
+        } else {
+            plugged_unzoom(event, 1.0 / self.plugged_zoom)
+        };
+
+        let event = match event {
+            // Track the mouse position with our own state, since accessing the platform"""),
+        ("""struct WindowInvalidatorInner {""",
+         """/// Plugged patch: an input event's positions (and pixel scroll deltas)
+/// from the system's units into the window's zoomed ones (`set_ui_zoom`).
+fn plugged_unzoom(event: PlatformInput, k: f32) -> PlatformInput {
+    let at = |p: Point<Pixels>| p.map(|v| v * k);
+    match event {
+        PlatformInput::MouseMove(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseMove(e)
+        }
+        PlatformInput::MouseDown(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseDown(e)
+        }
+        PlatformInput::MouseUp(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseUp(e)
+        }
+        PlatformInput::MouseExited(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseExited(e)
+        }
+        PlatformInput::ScrollWheel(mut e) => {
+            e.position = at(e.position);
+            if let crate::ScrollDelta::Pixels(d) = e.delta {
+                e.delta = crate::ScrollDelta::Pixels(at(d));
+            }
+            PlatformInput::ScrollWheel(e)
+        }
+        PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }) => {
+            PlatformInput::FileDrop(FileDropEvent::Entered { position: at(position), paths })
+        }
+        PlatformInput::FileDrop(FileDropEvent::Pending { position }) => {
+            PlatformInput::FileDrop(FileDropEvent::Pending { position: at(position) })
+        }
+        PlatformInput::FileDrop(FileDropEvent::Submit { position }) => {
+            PlatformInput::FileDrop(FileDropEvent::Submit { position: at(position) })
+        }
+        other => other,
+    }
+}
+
+struct WindowInvalidatorInner {"""),
+    ])
+    edit("src/platform.rs", [
+        ("""            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))""",
+         """            .update(|window, cx| {
+                // Plugged patch: zoomed units back to the system's.
+                let zoom = window.ui_zoom();
+                self.handler
+                    .bounds_for_range(range_utf16, window, cx)
+                    .map(|b| b.map(|v| v * zoom))
+            })"""),
+        ("""            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))""",
+         """            .update(|window, cx| {
+                // Plugged patch: the system's units into zoomed ones.
+                let unzoom = 1.0 / window.ui_zoom();
+                self.handler
+                    .character_index_for_point(point.map(|v| v * unzoom), window, cx)
+            })"""),
+    ])
 
 
 def main() -> None:
@@ -309,6 +445,7 @@ struct WindowInvalidatorInner {"""),
         self.state.borrow_mut().callbacks.request_frame = Some(request_frame);
         Some(0)"""),
     ])
+    zoom_patch()
     print(f"patched gpui in {DEST.relative_to(ROOT)}")
 
 

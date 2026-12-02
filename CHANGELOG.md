@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **UI scale**: Settings › Appearance › UI scale: 90, 100, 110, 125, 140 or 150 %. Text, rows, icons and spacing grow or shrink together, on top of the system's display scaling, and the setting is remembered.
+
 ## [0.8.2] - 2026-12-02
 
 ### Added

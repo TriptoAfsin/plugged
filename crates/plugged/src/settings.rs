@@ -52,6 +52,9 @@ pub struct Settings {
     /// The accent colour's key ("blue", "violet"…); none is blue.
     #[serde(default)]
     pub accent: Option<String>,
+    /// Settings › Appearance › UI scale, in percent; none is 100.
+    #[serde(default)]
+    pub ui_scale: Option<u16>,
     /// Settings › AI agents: `plugged mcp` serves AI apps. Off by default;
     /// the command reads this key itself (plugged_core::paths).
     #[serde(default)]
@@ -91,6 +94,7 @@ impl Default for Settings {
             skipped_update: None,
             theme: None,
             accent: None,
+            ui_scale: None,
             mcp: false,
             engine: None,
             panel_hidden: false,
@@ -105,6 +109,15 @@ impl Default for Settings {
 
 fn yes() -> bool {
     true
+}
+
+/// Settings › Appearance › UI scale's steps, in percent (DESIGN.md › UI
+/// scale). 100 is the default.
+pub const UI_SCALES: [u16; 6] = [90, 100, 110, 125, 140, 150];
+
+/// A saved or asked-for UI scale, if it's one of the steps; else 100.
+pub fn ui_scale(percent: Option<u16>) -> u16 {
+    percent.filter(|p| UI_SCALES.contains(p)).unwrap_or(100)
 }
 
 /// The per-user folder: %APPDATA%\Plugged, ~/Library/Application
@@ -247,5 +260,13 @@ mod tests {
             serde_json::from_str::<Settings>("{}").ok(),
             Some(Settings::default())
         );
+    }
+
+    #[test]
+    fn ui_scale_is_a_step() {
+        assert_eq!(ui_scale(None), 100);
+        assert_eq!(ui_scale(Some(125)), 125);
+        assert_eq!(ui_scale(Some(130)), 100);
+        assert_eq!(ui_scale(Some(0)), 100);
     }
 }

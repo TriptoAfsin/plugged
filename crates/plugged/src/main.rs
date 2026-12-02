@@ -189,6 +189,8 @@ fn main() {
         };
         let opened = cx.open_window(options, |window, cx| {
             let view = cx.new(|cx| view::Main::new(window, cx));
+            // Settings › Appearance › UI scale (DESIGN.md › UI scale).
+            window.set_ui_zoom(f32::from(view.read(cx).ui_scale) / 100.0);
             window.focus(&view.read(cx).focus_handle_clone());
             view
         });

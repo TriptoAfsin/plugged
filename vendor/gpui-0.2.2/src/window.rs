@@ -108,6 +108,47 @@ pub(crate) fn plugged_want_frame() {
     }
 }
 
+/// Plugged patch: an input event's positions (and pixel scroll deltas)
+/// from the system's units into the window's zoomed ones (`set_ui_zoom`).
+fn plugged_unzoom(event: PlatformInput, k: f32) -> PlatformInput {
+    let at = |p: Point<Pixels>| p.map(|v| v * k);
+    match event {
+        PlatformInput::MouseMove(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseMove(e)
+        }
+        PlatformInput::MouseDown(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseDown(e)
+        }
+        PlatformInput::MouseUp(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseUp(e)
+        }
+        PlatformInput::MouseExited(mut e) => {
+            e.position = at(e.position);
+            PlatformInput::MouseExited(e)
+        }
+        PlatformInput::ScrollWheel(mut e) => {
+            e.position = at(e.position);
+            if let crate::ScrollDelta::Pixels(d) = e.delta {
+                e.delta = crate::ScrollDelta::Pixels(at(d));
+            }
+            PlatformInput::ScrollWheel(e)
+        }
+        PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }) => {
+            PlatformInput::FileDrop(FileDropEvent::Entered { position: at(position), paths })
+        }
+        PlatformInput::FileDrop(FileDropEvent::Pending { position }) => {
+            PlatformInput::FileDrop(FileDropEvent::Pending { position: at(position) })
+        }
+        PlatformInput::FileDrop(FileDropEvent::Submit { position }) => {
+            PlatformInput::FileDrop(FileDropEvent::Submit { position: at(position) })
+        }
+        other => other,
+    }
+}
+
 struct WindowInvalidatorInner {
     pub dirty: bool,
     pub draw_phase: DrawPhase,
@@ -877,6 +918,8 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    /// Plugged patch: the UI scale on top of the display's (set_ui_zoom).
+    plugged_zoom: f32,
     pub(crate) bounds_observers: SubscriberSet<(), AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SubscriberSet<(), AnyObserver>,
@@ -1264,6 +1307,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            plugged_zoom: 1.0,
             bounds_observers: SubscriberSet::new(),
             appearance,
             appearance_observers: SubscriberSet::new(),
@@ -1699,8 +1743,9 @@ impl Window {
     }
 
     fn bounds_changed(&mut self, cx: &mut App) {
-        self.scale_factor = self.platform_window.scale_factor();
-        self.viewport_size = self.platform_window.content_size();
+        self.scale_factor = self.platform_window.scale_factor() * self.plugged_zoom;
+        let unzoom = 1.0 / self.plugged_zoom;
+        self.viewport_size = self.platform_window.content_size().map(|v| v * unzoom);
         self.display_id = self.platform_window.display().map(|display| display.id());
 
         self.refresh();
@@ -1708,6 +1753,29 @@ impl Window {
         self.bounds_observers
             .clone()
             .retain(&(), |callback| callback(self, cx));
+    }
+
+    /// Plugged patch: draw everything `zoom` times bigger on top of the
+    /// display's scale (Settings › Appearance › UI scale). The window then
+    /// lays out in zoomed units: `viewport_size`, mouse positions and hit
+    /// tests use them; `bounds` and `window_bounds` stay in the system's.
+    pub fn set_ui_zoom(&mut self, zoom: f32) {
+        let zoom = if zoom.is_finite() { zoom.clamp(0.5, 3.0) } else { 1.0 };
+        if zoom == self.plugged_zoom {
+            return;
+        }
+        let change = self.plugged_zoom / zoom;
+        self.plugged_zoom = zoom;
+        self.mouse_position = self.mouse_position.map(|v| v * change);
+        self.scale_factor = self.platform_window.scale_factor() * zoom;
+        let unzoom = 1.0 / zoom;
+        self.viewport_size = self.platform_window.content_size().map(|v| v * unzoom);
+        self.refresh();
+    }
+
+    /// Plugged patch: the UI scale set by `set_ui_zoom` (1.0 by default).
+    pub fn ui_zoom(&self) -> f32 {
+        self.plugged_zoom
     }
 
     /// Returns the bounds of the current window in the global coordinate space, which could span across multiple displays.
@@ -1770,7 +1838,9 @@ impl Window {
 
     /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
     pub fn show_window_menu(&self, position: Point<Pixels>) {
-        self.platform_window.show_window_menu(position)
+        // Plugged patch: zoomed units back to the system's.
+        self.platform_window
+            .show_window_menu(position.map(|v| v * self.plugged_zoom))
     }
 
     /// Tells the compositor to take control of window movement (Wayland and X11)
@@ -3611,6 +3681,13 @@ impl Window {
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
 
+        // Plugged patch: positions from the system into zoomed units.
+        let event = if self.plugged_zoom == 1.0 {
+            event
+        } else {
+            plugged_unzoom(event, 1.0 / self.plugged_zoom)
+        };
+
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
             // API for the mouse position can only occur on the main thread.
@@ -4154,7 +4231,9 @@ impl Window {
         self.on_next_frame(|window, cx| {
             if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                 if let Some(bounds) = input_handler.selected_bounds(window, cx) {
-                    window.platform_window.update_ime_position(bounds);
+                    // Plugged patch: zoomed units back to the system's.
+                    let zoom = window.plugged_zoom;
+                    window.platform_window.update_ime_position(bounds.map(|v| v * zoom));
                 }
                 window.platform_window.set_input_handler(input_handler);
             }

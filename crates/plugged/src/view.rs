@@ -314,6 +314,8 @@ pub struct Main {
     theme_pref: Option<Mode>,
     /// Settings › Appearance › Accent.
     pub(crate) accent: crate::theme::Accent,
+    /// Settings › Appearance › UI scale, in percent (one of UI_SCALES).
+    pub(crate) ui_scale: u16,
     /// Settings › AI agents: `plugged mcp` may serve AI apps.
     mcp: bool,
     /// Settings › AI agents' list of connected apps, read at most once a
@@ -602,6 +604,13 @@ impl Main {
                     .ok()
                     .or(saved.accent.clone())
                     .unwrap_or_default(),
+            ),
+            // PLUGGED_SCALE: start at a UI scale in percent (screenshots).
+            ui_scale: crate::settings::ui_scale(
+                std::env::var("PLUGGED_SCALE")
+                    .ok()
+                    .and_then(|s| s.trim().trim_end_matches('%').parse().ok())
+                    .or(saved.ui_scale),
             ),
             theme_pref: match std::env::var("PLUGGED_THEME")
                 .ok()
