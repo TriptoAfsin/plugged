@@ -11,10 +11,11 @@
 //! - where github.com's latest-release page redirects to (no limit, never
 //!   behind, but only the number).
 //!
-//! The requests carry nothing about the user or their devices. Plugged never
-//! downloads or installs anything (AGENTS.md §2 rule 11): Download opens the
-//! release page in the browser, and Scoop and Homebrew copies offer their
-//! update command to copy. The Microsoft Store and Flatpak update Plugged
+//! The requests carry nothing about the user or their devices. A newer
+//! release is downloaded and installed by `install.rs` (Install, or by itself
+//! while "Install updates automatically" is on) where Plugged can install
+//! itself; elsewhere Download opens the release page in the browser, and
+//! Scoop and Homebrew copies offer their update command to copy. The Microsoft Store and Flatpak update Plugged
 //! themselves, so those copies never ask.
 //!
 //! The requests go through the system's `curl` (Windows 10 1803 and later,
@@ -430,7 +431,7 @@ fn status_of(stderr: &str) -> u16 {
 
 /// The system's curl: by full path, so a `curl.exe` in the working folder
 /// is never the one that runs.
-fn curl() -> std::path::PathBuf {
+pub(crate) fn curl() -> std::path::PathBuf {
     #[cfg(windows)]
     {
         if let Some(root) = std::env::var_os("SystemRoot") {

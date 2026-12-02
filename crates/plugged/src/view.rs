@@ -413,6 +413,8 @@ pub struct Main {
     /// The update check (About card, title bar pill).
     update: UpdateState,
     update_auto: bool,
+    /// Settings › Updates › Install updates automatically.
+    update_install: bool,
     skipped_update: Option<String>,
     /// "Copied" shows on the update command button for a moment.
     update_copied: bool,
@@ -426,6 +428,10 @@ pub(crate) enum UpdateState {
     Checking,
     UpToDate,
     Available(crate::update::Release),
+    /// Install pressed, or installing automatically: downloading and checking.
+    Downloading(crate::update::Release),
+    /// Downloaded and checked: goes in when Plugged quits, or Restart now.
+    Ready(crate::update::Release),
     Failed(String),
 }
 
@@ -516,7 +522,18 @@ impl Main {
             let due = saved.update_checked_at + crate::update::EVERY_SECS;
             let first = due.saturating_sub(unix_now()).max(10);
             cx.spawn(async move |this, cx| {
-                let mut wait = first;
+                // A new version an earlier check remembered downloads now,
+                // not at the next check a day later (install.rs).
+                cx.background_executor()
+                    .timer(Duration::from_secs(10))
+                    .await;
+                if this
+                    .update(cx, |m, cx| m.install_automatically(false, cx))
+                    .is_err()
+                {
+                    return;
+                }
+                let mut wait = first - 10;
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_secs(wait))
@@ -673,6 +690,7 @@ impl Main {
                 _ => UpdateState::Idle,
             },
             update_auto: saved.update_check,
+            update_install: saved.update_install,
             skipped_update: saved.skipped_update,
             update_copied: false,
         }
@@ -1930,6 +1948,7 @@ impl Main {
                     .child(if self.scanning { "Scanning" } else { "Scan" }),
             )
             .when_some(self.update_pill().map(str::to_string), |bar, v| {
+                let ready = self.update_ready();
                 bar.child(
                     div()
                         .id("update-pill")
@@ -1947,12 +1966,23 @@ impl Main {
                         .text_size(px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .hover(|d| d.opacity(0.85))
-                        .tooltip(tip(t, format!("Plugged {v} is out: see what's new")))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.open_settings(Some(settings_view::Section::Updates), cx)
+                        .tooltip(tip(
+                            t,
+                            if ready {
+                                format!("Plugged {v} is ready: restart now, or it installs when Plugged quits")
+                            } else {
+                                format!("Plugged {v} is out: see what's new")
+                            },
+                        ))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if ready {
+                                this.restart_to_update(cx)
+                            } else {
+                                this.open_settings(Some(settings_view::Section::Updates), cx)
+                            }
                         }))
                         .child(ico("refresh", 12.0, t.accent))
-                        .child("Update"),
+                        .child(if ready { "Restart to update" } else { "Update" }),
                 )
             })
             .child(

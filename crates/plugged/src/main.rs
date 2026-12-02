@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod install;
 mod notify;
 mod settings;
 mod state;
@@ -112,6 +113,15 @@ fn main() {
             KeyBinding::new("backspace", view::RenameBackspace, Some("Rename")),
         ]);
         cx.on_action(|_: &view::Quit, cx| cx.quit());
+        // An update downloaded by Install (or automatically) goes in now,
+        // once Plugged has gone (install.rs).
+        cx.on_app_quit(|_| {
+            if let Err(e) = install::install_staged() {
+                eprintln!("Plugged: could not start installing the update: {e}");
+            }
+            async {}
+        })
+        .detach();
         // The menu bar (macOS shows it; elsewhere it carries the same
         // shortcuts).
         cx.set_menus(vec![

@@ -14,7 +14,12 @@ impl Main {
     /// Ask for the latest release. `manual` (Settings › Updates › Check now) shows
     /// progress and errors; the daily check stays quiet unless there's news.
     pub(super) fn check_for_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.update == UpdateState::Checking || !Channel::current().checks() {
+        if !Channel::current().checks()
+            || matches!(
+                self.update,
+                UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Ready(_)
+            )
+        {
             return;
         }
         let before = self.update.clone();
@@ -44,18 +49,95 @@ impl Main {
                     Err(e) if manual => UpdateState::Failed(e),
                     Err(_) => before,
                 };
+                m.install_automatically(manual, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
+    /// Install updates automatically (on by default): a newer release the
+    /// check found downloads in the background and goes in when Plugged
+    /// quits, as if Install had been pressed. Not where Plugged can't install
+    /// itself (Scoop, Homebrew, Store, Flatpak, Linux packages), and not a
+    /// version put off with Skip unless Check now found it.
+    pub(super) fn install_automatically(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let UpdateState::Available(r) = &self.update else {
+            return;
+        };
+        if !self.update_install
+            || crate::install::supported().is_none()
+            || (!manual && self.skipped_update.as_deref() == Some(&r.version))
+        {
+            return;
+        }
+        self.start_install(true, cx);
+    }
+
+    /// Download the update and check it against the release's checksums, in
+    /// the background; it then waits for Plugged to quit (or Restart now).
+    /// `quiet`: a failed download says nothing and is tried at the next check.
+    fn start_install(&mut self, quiet: bool, cx: &mut Context<Self>) {
+        let UpdateState::Available(r) = &self.update else {
+            return;
+        };
+        let Some(method) = crate::install::supported() else {
+            return;
+        };
+        let r = r.clone();
+        self.update = UpdateState::Downloading(r.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let version = r.version.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::install::download(&version, &method) })
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                m.update = match result {
+                    Ok(_) => UpdateState::Ready(r),
+                    Err(e) if !quiet => UpdateState::Failed(e),
+                    Err(_) => UpdateState::Available(r),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restart now: install the downloaded update and open the new version.
+    pub(super) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update, UpdateState::Ready(_)) {
+            crate::install::relaunch_after_install();
+            cx.quit();
+        }
+    }
+
+    /// Whether a downloaded update waits for Plugged to quit.
+    pub(super) fn update_ready(&self) -> bool {
+        matches!(self.update, UpdateState::Ready(_))
+    }
+
+    pub(super) fn set_update_install(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.update_install = on;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.update_install = on) })
+            .detach();
+        if on {
+            self.install_automatically(false, cx);
+        }
+        cx.notify();
+    }
+
     /// The version in the title bar's Update pill, unless the user skipped it.
     pub(super) fn update_pill(&self) -> Option<&str> {
         match &self.update {
-            UpdateState::Available(r) if self.skipped_update.as_deref() != Some(&r.version) => {
+            UpdateState::Available(r) | UpdateState::Downloading(r)
+                if self.skipped_update.as_deref() != Some(&r.version) =>
+            {
                 Some(&r.version)
             }
+            UpdateState::Ready(r) => Some(&r.version),
             _ => None,
         }
     }
@@ -154,6 +236,14 @@ impl Main {
             UpdateState::Checking => ("Checking…".into(), t.muted),
             UpdateState::UpToDate => ("This is the latest version.".into(), t.ok),
             UpdateState::Available(r) => (format!("Version {} is out.", r.version), t.accent),
+            UpdateState::Downloading(r) => (format!("Downloading version {}…", r.version), t.muted),
+            UpdateState::Ready(r) => (
+                format!(
+                    "Version {} is ready. It installs when Plugged quits.",
+                    r.version
+                ),
+                t.accent,
+            ),
             UpdateState::Failed(e) => (e.clone(), t.warn),
         };
         let checking = self.update == UpdateState::Checking;
@@ -200,11 +290,43 @@ impl Main {
             )
             .child("Check for updates once a day");
         let mut col = col.child(check_row);
+        let installer = crate::install::supported();
+        if let UpdateState::Downloading(_) | UpdateState::Ready(_) = &self.update {
+            let ready = self.update_ready();
+            col = col.child(div().flex().gap(px(8.0)).child(if ready {
+                button("update-restart", "Restart now".into(), true)
+                    .flex_1()
+                    .tooltip(tip(
+                        t,
+                        "Quits Plugged, installs the update and opens it again",
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.restart_to_update(cx)))
+            } else {
+                button("update-downloading", "Downloading".into(), true)
+                    .flex_1()
+                    .gap(px(6.0))
+                    .child(spinner(12.0, t.bg))
+                    .tooltip(tip(t, "Downloading the update and checking it"))
+            }));
+        }
         if let UpdateState::Available(r) = &self.update {
             let url = r.url.clone();
             let notes = format!("{REPO}/blob/main/CHANGELOG.md");
             let mut row = div().flex().gap(px(8.0));
             row = match channel.command() {
+                None if installer.is_some() => {
+                    row.child(
+                        button("update-install", "Install".into(), true)
+                            .flex_1()
+                            .tooltip(tip(
+                                t,
+                                "Downloads the update and checks it; it goes in when Plugged quits",
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.start_install(false, cx)
+                            })),
+                    )
+                }
                 Some(cmd) => row.child(
                     button(
                         "update-copy",
@@ -245,7 +367,40 @@ impl Main {
             }
             col = col.child(row);
         }
-        col.child(auto_row).into_any_element()
+        let col = col.child(auto_row);
+        let Some(method) = installer else {
+            return col.into_any_element();
+        };
+        let install_on = self.update_install;
+        col.child(
+            div()
+                .id("update-install-auto")
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .cursor_pointer()
+                .text_color(t.muted)
+                .tooltip(tip(t, method.hint()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.set_update_install(!install_on, cx)
+                }))
+                .child(
+                    div()
+                        .size(px(14.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.0))
+                        .border_1()
+                        .border_color(if install_on { t.accent } else { t.faint })
+                        .when(install_on, |e| {
+                            e.bg(t.accent).child(ico("check", 10.0, t.bg))
+                        }),
+                )
+                .child("Install updates automatically"),
+        )
+        .into_any_element()
     }
     /// Settings › About.
     pub(super) fn about_section(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {

@@ -25,11 +25,11 @@ Plugged is read-only. This rule beats every other rule, feature request or short
 8. Keep the performance budgets in SPECIFICATION.md §2. A change that may affect them says how it was measured.
 9. Text in rows, cells, cards and tabs never wraps (DESIGN.md). New components follow the states list in DESIGN.md.
 10. SPDX licence header on every source file (once the licence is chosen).
-11. Dependencies: check licence and size first; `cargo deny check` must pass. No web views, no runtime downloads of code or data.
+11. Dependencies: check licence and size first; `cargo deny check` must pass. No web views, no runtime downloads of code or data, with one exception: Plugged's own release from GitHub, checked against the release's `SHA256SUMS.txt` before it is installed (F60, `crates/plugged/src/install.rs`).
 
 ## 3. Privacy
 
-No telemetry, no analytics, no accounts. Network calls: the update check and the searches the user starts. Serial numbers, volume labels and user names never go into search queries, logs sent anywhere, or exports unless the user ticks "Include serial numbers".
+No telemetry, no analytics, no accounts. Network calls: the update check, downloading the update it finds (F60), and the searches the user starts. Serial numbers, volume labels and user names never go into search queries, logs sent anywhere, or exports unless the user ticks "Include serial numbers".
 
 ## 4. Tests
 

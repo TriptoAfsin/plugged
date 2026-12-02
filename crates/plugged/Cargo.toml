@@ -22,6 +22,9 @@ serde_json = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Draws icons into the tray menu's images; the same resvg GPUI uses.
 resvg = { version = "0.45", default-features = false }
+# Already in the tree through gpui: checks a downloaded update against the
+# release's SHA256SUMS.txt (install.rs).
+sha2 = "0.10"
 
 # The tray icon and its popover (F06): Windows and macOS. Linux needs a
 # StatusNotifier host and GTK, which the app doesn't otherwise use.

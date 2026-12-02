@@ -38,6 +38,11 @@ pub struct Settings {
     /// What that check found, shown until the next one.
     #[serde(default)]
     pub latest: Option<crate::update::Release>,
+    /// Settings › Updates › Install updates automatically: a new version the
+    /// check finds downloads in the background and installs when Plugged
+    /// quits (install.rs). On unless turned off.
+    #[serde(default = "yes")]
+    pub update_install: bool,
     /// A version the user said Skip to: its title bar pill stays hidden.
     #[serde(default)]
     pub skipped_update: Option<String>,
@@ -80,6 +85,7 @@ impl Default for Settings {
             placements: Default::default(),
             board_mode: None,
             update_check: true,
+            update_install: true,
             update_checked_at: 0,
             latest: None,
             skipped_update: None,
