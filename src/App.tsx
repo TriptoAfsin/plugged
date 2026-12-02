@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { RELEASE, SITE, SPECS, TOUR, NEVER, installerMB, mb, type Asset, PACKAGES } from "./content";
 import { Mark, GitHub, ArrowRight, Download, Copy, Check } from "./components/Icons";
+import { StarCount, repoLabel, useStars } from "./components/Stars";
 import { useDownload, useSystem } from "./download";
 import { AppSwitcher } from "./components/AppSwitcher";
 
 function Nav() {
+  const stars = useStars();
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
@@ -27,8 +29,9 @@ function Nav() {
           <a href="#privacy">Privacy</a>
           <a href={SITE.changelog}>Changelog</a>
         </nav>
-        <a className="icon-link" href={SITE.repo} aria-label="Plugged on GitHub">
+        <a className="icon-link icon-link--stars" href={SITE.repo} aria-label={repoLabel("Plugged", stars)}>
           <GitHub />
+          <StarCount stars={stars} />
         </a>
         <a className="btn btn-solid btn-sm" href="#download">
           Download
@@ -39,6 +42,7 @@ function Nav() {
 }
 
 function Hero() {
+  const stars = useStars();
   const dl = useDownload();
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
@@ -59,8 +63,9 @@ function Hero() {
             {dl.label}
             {dl.size && <span className="btn-meta">{dl.size} MB</span>}
           </a>
-          <a className="btn btn-ghost" href={SITE.repo}>
+          <a className="btn btn-ghost" href={SITE.repo} aria-label={repoLabel("Plugged", stars)}>
             <GitHub /> View on GitHub
+            <StarCount stars={stars} />
           </a>
         </div>
         {dl.href !== "#download" && (
