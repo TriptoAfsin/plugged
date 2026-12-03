@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
 ### Added
 - **Motherboard, CPU and BIOS** (F13) in a new **System** group (and a System filter): the motherboard's maker, model, revision, chipset, chipset link and slot count (on a Mac, the model, such as MacBook Pro (Mac15,3)); the processor's name, socket, cores and threads (with the performance/efficiency split on hybrid chips), base and max clock, and L1, L2 and L3 cache; and the BIOS version and date (a Mac's system firmware version), whose search button looks for your board's BIOS page. The Board view's header shows the BIOS version too. Windows and Linux read the firmware's SMBIOS tables and the OS's own core count; Linux needs no root for any of it; macOS reads Intel and Apple silicon Macs (Apple doesn't publish an M-series clock speed, so it says so).
 - **Bluetooth devices on macOS**: every paired device, connected or not, with its kind, battery (each earbud and the case for AirPods) and firmware, under the Bluetooth radio, as on Windows.
