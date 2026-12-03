@@ -18,6 +18,7 @@ pub mod paths;
 pub mod query;
 pub mod report;
 pub mod speed;
+pub mod system;
 
 pub use board::{Board, LaneSource, Placement};
 pub use dropout::{DropoutLog, DropoutTracker};
@@ -28,3 +29,4 @@ pub use model::{Bus, Device, Kind, Limit, Port, PortKind, Snapshot};
 pub use netlink::NetLink;
 pub use notes::notes;
 pub use speed::Speed;
+pub use system::{Cpu, Firmware};

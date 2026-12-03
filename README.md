@@ -95,7 +95,7 @@ Plugged **only reads**. It never installs, updates or disables drivers, never ch
 
 | | |
 |---|---|
-| **Done** (Windows, macOS, Linux) | Inventory, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill |
+| **Done** (Windows, macOS, Linux) | Inventory, motherboard, CPU and BIOS details, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill |
 | **In progress** | Exact USB top speeds on macOS |
 | **Next** | Best free port (naming the faster port to move a device to), display resolution and bit depth over the link, live throughput, device history, translations, USB-C charging and cable details where the system exposes them |
 
@@ -130,7 +130,7 @@ scoop install triptoafsin/plugged
 
 Both put the `plugged` command on your PATH and pick up new releases within the hour (`brew upgrade`, `scoop update plugged`). The Homebrew cask removes macOS's quarantine flag after installing (see below), so Plugged opens straight away.
 
-Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Bluetooth devices (macOS and Linux list the radio, not what's paired), Windows problem codes, and free USB ports. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
+Plugged reads devices on **Windows**, **macOS** and **Linux**. A few things are Windows-only for now: Windows problem codes and free USB ports. Bluetooth devices are listed on Windows and macOS; Linux lists the radio, not what's paired. On Linux, memory modules need root (`sudo plugged list`); otherwise Plugged shows the total.
 
 **One-line install.** These fetch the right download for your system from GitHub releases, check it against the release's SHA-256 checksums and install it for your account:
 

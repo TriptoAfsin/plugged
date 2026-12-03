@@ -98,6 +98,12 @@ pub fn find<'a>(snap: &'a Snapshot, key: &str) -> Result<&'a Device, String> {
         .iter()
         .filter(|d| d.name.to_lowercase().contains(&k))
         .collect();
+    // Hidden plumbing shares names with what's shown (Windows lists the
+    // CPU once per thread): a single visible match wins.
+    let visible: Vec<&Device> = partial.iter().copied().filter(|d| !d.hidden).collect();
+    if let ([one], _) | (_, [one]) = (partial.as_slice(), visible.as_slice()) {
+        return Ok(one);
+    }
     match partial.as_slice() {
         [one] => Ok(one),
         [] => Err(format!(

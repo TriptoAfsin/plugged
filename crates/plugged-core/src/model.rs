@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bus {
+    /// The CPU and the firmware: in the board, not plugged into anything.
+    System,
     Memory,
     Usb,
     Pcie,
@@ -22,7 +24,8 @@ pub enum Bus {
 }
 
 impl Bus {
-    pub const ALL: [Bus; 9] = [
+    pub const ALL: [Bus; 10] = [
+        Bus::System,
         Bus::Memory,
         Bus::Usb,
         Bus::Pcie,
@@ -36,6 +39,7 @@ impl Bus {
 
     pub fn label(self) -> &'static str {
         match self {
+            Bus::System => "System",
             Bus::Memory => "Memory",
             Bus::Usb => "USB",
             Bus::Pcie => "PCIe",
@@ -53,6 +57,9 @@ impl Bus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    Motherboard,
+    Processor,
+    Firmware,
     Memory,
     Storage,
     Graphics,
@@ -82,6 +89,7 @@ impl Kind {
     /// Group label when grouping by kind (SPECIFICATION.md §4).
     pub fn group(self) -> &'static str {
         match self {
+            Kind::Motherboard | Kind::Processor | Kind::Firmware => "System",
             Kind::Memory => "Memory",
             Kind::Storage => "Storage",
             Kind::Graphics | Kind::Monitor => "Display",
@@ -101,6 +109,9 @@ impl Kind {
     /// The icon name in `assets/icons/` (DESIGN.md § Icons).
     pub fn icon(self) -> &'static str {
         match self {
+            Kind::Motherboard => "board",
+            Kind::Processor => "cpu",
+            Kind::Firmware => "firmware",
             Kind::Memory => "ram",
             Kind::Storage => "ssd",
             Kind::Graphics => "gpu",
@@ -121,7 +132,7 @@ impl Kind {
             Kind::Phone => "phone",
             Kind::Printer => "printer",
             Kind::Hub => "hub",
-            Kind::Controller => "cpu",
+            Kind::Controller => "chipset",
             Kind::Other => "plug",
             Kind::Unknown => "unknown",
         }
@@ -155,6 +166,9 @@ pub enum PortKind {
     DisplayOutput,
     StorageController,
     MemorySlots,
+    Motherboard,
+    CpuSocket,
+    Firmware,
     Other,
 }
 
@@ -168,6 +182,9 @@ impl PortKind {
             PortKind::DisplayOutput => "monitor",
             PortKind::StorageController => "sata",
             PortKind::MemorySlots => "ram",
+            PortKind::Motherboard => "board",
+            PortKind::CpuSocket => "cpu",
+            PortKind::Firmware => "firmware",
             PortKind::Other => "plug",
         }
     }

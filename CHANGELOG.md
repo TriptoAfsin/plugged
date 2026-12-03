@@ -4,6 +4,14 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Motherboard, CPU and BIOS** (F13) in a new **System** group (and a System filter): the motherboard's maker, model, revision, chipset, chipset link and slot count (on a Mac, the model, such as MacBook Pro (Mac15,3)); the processor's name, socket, cores and threads (with the performance/efficiency split on hybrid chips), base and max clock, and L1, L2 and L3 cache; and the BIOS version and date (a Mac's system firmware version), whose search button looks for your board's BIOS page. The Board view's header shows the BIOS version too. Windows and Linux read the firmware's SMBIOS tables and the OS's own core count; Linux needs no root for any of it; macOS reads Intel and Apple silicon Macs (Apple doesn't publish an M-series clock speed, so it says so).
+- **Bluetooth devices on macOS**: every paired device, connected or not, with its kind, battery (each earbud and the case for AirPods) and firmware, under the Bluetooth radio, as on Windows.
+
+### Fixed
+- **Onboard audio on recent motherboards** (Realtek ALC4080/4082 wired to an internal USB port, on MSI, ASUS, Gigabyte and ASRock boards) showed as a plain "USB Audio" device on a back-panel port, and was missing from the Audio tab. It now has Windows' own name ("Realtek USB2.0 Audio"), says Onboard audio, sits on the board, and is listed under Audio › Built-in audio, with its internal USB link in the details.
+- **Find box**: when it's empty, the cursor now sits at the start, before the placeholder text, not after it.
+
 ## [0.8.3] - 2026-12-02
 
 ### Added

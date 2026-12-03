@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! macOS: the IOKit registry for USB, PCIe and storage, CoreGraphics for
-//! displays, system_profiler (once per run) for memory modules, and IOKit
-//! match notifications for changes. Every IOKit call here reads a property
+//! displays, sysctl for the CPU, system_profiler for memory modules and the
+//! firmware (once per run) and for Bluetooth devices, and IOKit match
+//! notifications for changes. Every IOKit call here reads a property
 //! or walks the registry; nothing is set, opened for user clients or reset.
 
 use crate::common::{add_memory, tidy, usb_kind};
+#[path = "macos_bt.rs"]
+mod bt;
 use crate::smbios::{Memory, Module};
 use core_foundation::base::{CFType, CFTypeRef, TCFType, kCFAllocatorDefault};
 use core_foundation::data::CFData;
@@ -931,9 +934,26 @@ pub fn snapshot() -> Snapshot {
     }
 
     // ---- Memory, Bluetooth ----------------------------------------------
-    add_memory(&mut snap, &memory());
-    snap.notes
-        .push("Bluetooth devices: listed on Windows today; macOS support is coming.".into());
+    let mem = memory();
+    add_memory(&mut snap, &mem);
+    match bt::read() {
+        Some(report) => {
+            // Apple silicon's radio isn't on USB: the report names it.
+            let port = bt_port.clone().or_else(|| {
+                let radio = report.radio?;
+                let id = radio.id.clone();
+                snap.ports.push(radio);
+                Some(id)
+            });
+            for mut d in report.devices {
+                d.port = port.clone();
+                snap.devices.push(d);
+            }
+        }
+        None => snap
+            .notes
+            .push("Bluetooth devices: System Information gave no Bluetooth report.".into()),
+    }
 
     // Network adapters: link speed, errors (F27).
     attach_net(&mut snap.devices);
@@ -942,12 +962,121 @@ pub fn snapshot() -> Snapshot {
 
     // Macs have no separate chipset; placement guesses still apply.
     crate::common::finish_board(&mut snap, None, &crate::common::Chains::new(), None);
+    plugged_core::system::add_system(&mut snap, Some(&cpu()), Some(&mem.firmware));
+    // The Mac itself in the motherboard's place (not `snap.board`: Macs
+    // have no slots or chipset for the Board view).
+    plugged_core::system::add_motherboard(&mut snap, Some(&mem.board));
     snap.devices.sort_by(|a, b| {
         a.bus
             .cmp(&b.bus)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     snap
+}
+
+/// A sysctl value by name (sysctlbyname): a read of a kernel value; a null
+/// new-value pointer means nothing is written.
+#[allow(unsafe_code)]
+fn sysctl_raw(name: &str) -> Option<Vec<u8>> {
+    let cname = CString::new(name).ok()?;
+    let mut len: libc::size_t = 0;
+    // SAFETY: a size query: no output buffer, no new value.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            std::ptr::null_mut(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; len];
+    // SAFETY: `buf` holds `len` bytes, the size reported above; no new value.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0).then(|| {
+        buf.truncate(len);
+        buf
+    })
+}
+
+fn sysctl_str(name: &str) -> String {
+    sysctl_raw(name)
+        .map(|b| {
+            String::from_utf8_lossy(&b)
+                .trim_matches(char::from(0))
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// Integer sysctls are 4 or 8 bytes.
+fn sysctl_u64(name: &str) -> u64 {
+    match sysctl_raw(name).as_deref() {
+        Some(&[a, b, c, d]) => u64::from(u32::from_ne_bytes([a, b, c, d])),
+        Some(b) if b.len() == 8 => {
+            u64::from_ne_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+        }
+        _ => 0,
+    }
+}
+
+/// The CPU from sysctl: Intel Macs report clocks and per-core caches;
+/// Apple silicon reports its core types (perflevels) and no clock.
+fn cpu() -> plugged_core::Cpu {
+    let n = |k: &str| u32::try_from(sysctl_u64(k)).unwrap_or(0);
+    let kb = |bytes: u64| u32::try_from(bytes / 1024).unwrap_or(0);
+    let name = sysctl_str("machdep.cpu.brand_string");
+    let mut c = plugged_core::Cpu {
+        maker: match sysctl_str("machdep.cpu.vendor").as_str() {
+            "GenuineIntel" => "Intel".into(),
+            "" if name.starts_with("Apple") => "Apple".into(),
+            v => v.to_string(),
+        },
+        name,
+        cores: n("hw.physicalcpu"),
+        threads: n("hw.logicalcpu"),
+        base_mhz: u32::try_from(sysctl_u64("hw.cpufrequency") / 1_000_000).unwrap_or(0),
+        max_mhz: u32::try_from(sysctl_u64("hw.cpufrequency_max") / 1_000_000).unwrap_or(0),
+        ..Default::default()
+    };
+    let levels = n("hw.nperflevels");
+    if levels >= 1 && sysctl_u64("hw.perflevel0.physicalcpu") > 0 {
+        // Each core type: its cores, its per-core L1, and an L2 shared by
+        // `cpusperl2` cores.
+        for i in 0..levels {
+            let k = |f: &str| sysctl_u64(&format!("hw.perflevel{i}.{f}"));
+            let cores = k("physicalcpu");
+            c.l1_kb += kb((k("l1icachesize") + k("l1dcachesize")) * cores);
+            let per_l2 = k("cpusperl2").max(1);
+            c.l2_kb += kb(k("l2cachesize") * cores.div_ceil(per_l2));
+            c.l3_kb += kb(k("l3cachesize"));
+        }
+        if levels == 2 {
+            c.perf_cores = n("hw.perflevel0.physicalcpu");
+            c.eff_cores = n("hw.perflevel1.physicalcpu");
+        }
+    } else {
+        let cores = u64::from(c.cores);
+        c.l1_kb = kb((sysctl_u64("hw.l1icachesize") + sysctl_u64("hw.l1dcachesize")) * cores);
+        c.l2_kb = kb(sysctl_u64("hw.l2cachesize") * cores);
+        c.l3_kb = kb(sysctl_u64("hw.l3cachesize"));
+    }
+    if c.base_mhz == 0 && c.max_mhz == 0 {
+        c.clock_note = Some("Not reported by macOS".into());
+    }
+    c
 }
 
 /// Memory modules from `system_profiler SPMemoryDataType -json` (a read-only
@@ -959,7 +1088,7 @@ fn memory() -> Memory {
 
 fn read_memory() -> Memory {
     let out = std::process::Command::new("/usr/sbin/system_profiler")
-        .args(["SPMemoryDataType", "-json"])
+        .args(["SPMemoryDataType", "SPHardwareDataType", "-json"])
         .output()
         .ok()
         .filter(|o| o.status.success());
@@ -1005,6 +1134,32 @@ fn read_memory() -> Memory {
             .unwrap_or(p)
     };
     let mut mem = Memory::default();
+    // The firmware: "System Firmware Version" in System Information.
+    if let Some(hw) = json
+        .get("SPHardwareDataType")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+    {
+        // "MacBook Pro" and its model identifier ("Mac15,3").
+        let machine = s(hw, "machine_name").unwrap_or_default();
+        let id = s(hw, "machine_model").unwrap_or_default();
+        mem.board = plugged_core::Board {
+            maker: "Apple".into(),
+            model: match (machine.is_empty(), id.is_empty()) {
+                (false, false) => format!("{machine} ({id})"),
+                (false, true) => machine.clone(),
+                _ => id,
+            },
+            portable: machine.contains("Book"),
+            ..Default::default()
+        };
+        mem.firmware = plugged_core::Firmware {
+            label: "System firmware".into(),
+            vendor: "Apple".into(),
+            version: s(hw, "boot_rom_version").unwrap_or_default(),
+            date: String::new(),
+        };
+    }
     for top in json
         .get("SPMemoryDataType")
         .and_then(|v| v.as_array())
@@ -1121,6 +1276,8 @@ pub fn watch(callback: Callback) -> Option<Watch> {
                     c"IOPCIDevice",
                     c"IODisplayConnect",
                     c"DCPAVServiceProxy",
+                    // Bluetooth keyboards, mice and trackpads as they connect.
+                    c"IOBluetoothHIDDriver",
                 ] {
                     for kind in [c"IOServiceFirstMatch", c"IOServiceTerminate"] {
                         let mut it = 0;

@@ -33,6 +33,8 @@ EXTRA = {
     "header": "M4 8h16v8H4z M7.5 11v2 M10.5 11v2 M13.5 11v2 M16.5 11v2",
     "front-panel": "M7 2h10v20H7z M10.5 7.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M10 15h4 M10 18h4",
     "back-panel": "M7 2h10v20H7z M10 5h4 M10 8h4 M9.5 12h2 M12.5 12h2 M9.5 15h2 M12.5 15h2",
+    # The BIOS / system firmware: a flash chip, pins on two sides.
+    "firmware": "M7 4h10v16H7z M9.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M4 8h3 M4 12h3 M4 16h3 M17 8h3 M17 12h3 M17 16h3",
 }
 
 # The search engines' own icons: full-colour PNGs drawn with img(), not

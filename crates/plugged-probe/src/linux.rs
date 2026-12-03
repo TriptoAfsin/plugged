@@ -706,10 +706,14 @@ pub fn snapshot() -> Snapshot {
         "Bluetooth devices: listed on Windows today; Linux support (BlueZ) is coming.".into(),
     );
     let mut board = None;
+    let mut smbios_cpu = plugged_core::Cpu::default();
+    let mut smbios_fw = plugged_core::Firmware::default();
     match fs::read("/sys/firmware/dmi/tables/DMI") {
         Ok(table) => {
             let firmware = crate::smbios::parse(&table);
             add_memory(&mut snap, &firmware);
+            smbios_cpu = firmware.cpu;
+            smbios_fw = firmware.firmware;
             board = Some(firmware.board);
         }
         Err(_) => {
@@ -745,6 +749,7 @@ pub fn snapshot() -> Snapshot {
                 dmi("chassis_type").trim().parse().unwrap_or(0),
             ),
             maker: dmi("board_vendor"),
+            version: dmi("board_version"),
             chipset: plugged_core::board::chipset_from_model(&model),
             model,
             cpu: read("/proc/cpuinfo")
@@ -777,6 +782,23 @@ pub fn snapshot() -> Snapshot {
         plugged_core::board::is_chipset_uplink(&h).then(|| (h, pcie_link(&dir, "current")))
     });
     crate::common::finish_board(&mut snap, Some(board), &chains, uplink);
+    // The CPU: the firmware's socket and clocks (root only), the kernel's
+    // counts, caches and clocks (anyone).
+    let processor = merge_cpu(smbios_cpu, cpu_from_sysfs());
+    let fw = if smbios_fw.version.is_empty() {
+        let dmi = |f: &str| read(Path::new("/sys/class/dmi/id").join(f)).unwrap_or_default();
+        plugged_core::Firmware {
+            label: "BIOS".into(),
+            vendor: dmi("bios_vendor"),
+            version: dmi("bios_version"),
+            date: plugged_core::system::iso_date(&dmi("bios_date")),
+        }
+    } else {
+        smbios_fw
+    };
+    plugged_core::system::add_system(&mut snap, Some(&processor), Some(&fw));
+    let board = snap.board.clone();
+    plugged_core::system::add_motherboard(&mut snap, board.as_ref());
     if usb_estimated {
         snap.notes.push(
             "USB devices' top speeds are estimated from their USB version: reading them exactly needs root (sudo plugged)."
@@ -1262,8 +1284,187 @@ pub fn process_alive(pid: u32) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// The firmware's name and socket; the kernel's counts, caches and clocks
+/// where it has them (the firmware's counts are per socket and miss the
+/// hybrid split), the firmware's where it doesn't.
+fn merge_cpu(fw: plugged_core::Cpu, os: plugged_core::Cpu) -> plugged_core::Cpu {
+    let pick = |a: u32, b: u32| if b > 0 { b } else { a };
+    let text = |a: String, b: String| if a.is_empty() { b } else { a };
+    plugged_core::Cpu {
+        name: text(fw.name, os.name),
+        maker: text(fw.maker, os.maker),
+        socket: fw.socket,
+        cores: pick(fw.cores, os.cores),
+        threads: pick(fw.threads, os.threads),
+        perf_cores: os.perf_cores,
+        eff_cores: os.eff_cores,
+        base_mhz: pick(fw.base_mhz, os.base_mhz),
+        max_mhz: pick(fw.max_mhz, os.max_mhz),
+        l1_kb: pick(fw.l1_kb, os.l1_kb),
+        l2_kb: pick(fw.l2_kb, os.l2_kb),
+        l3_kb: pick(fw.l3_kb, os.l3_kb),
+        clock_note: None,
+    }
+}
+
+/// "48K", "1M", "32768K" (sysfs cache sizes) in KB.
+fn cache_kb(s: &str) -> u32 {
+    let s = s.trim();
+    let (n, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let n: u32 = n.parse().unwrap_or(0);
+    match unit.trim() {
+        "M" | "MB" => n * 1024,
+        "G" | "GB" => n * 1024 * 1024,
+        _ => n,
+    }
+}
+
+/// Name and maker from /proc/cpuinfo ("model name", "vendor_id"; ARM
+/// boards often give neither).
+fn cpuinfo_name(text: &str) -> (String, String) {
+    let field = |k: &str| {
+        text.lines()
+            .filter_map(|l| l.split_once(':'))
+            .find(|(key, _)| key.trim() == k)
+            .map(|(_, v)| v.trim().to_string())
+            .unwrap_or_default()
+    };
+    let maker = match field("vendor_id").as_str() {
+        "AuthenticAMD" => "AMD".to_string(),
+        "GenuineIntel" => "Intel".to_string(),
+        other => other.to_string(),
+    };
+    (field("model name"), maker)
+}
+
+/// A sysfs CPU list ("0-15,24") as the CPU numbers.
+fn cpu_list(s: &str) -> Vec<u32> {
+    s.trim()
+        .split(',')
+        .filter(|p| !p.is_empty())
+        .flat_map(|p| match p.split_once('-') {
+            Some((a, b)) => {
+                let (a, b) = (a.parse().unwrap_or(0), b.parse().unwrap_or(0));
+                (a..=b).collect::<Vec<u32>>()
+            }
+            None => p.parse().ok().into_iter().collect(),
+        })
+        .collect()
+}
+
+/// Counts, caches and clocks from /sys/devices/system/cpu, readable by
+/// anyone.
+fn cpu_from_sysfs() -> plugged_core::Cpu {
+    let (name, maker) = cpuinfo_name(&read("/proc/cpuinfo").unwrap_or_default());
+    let mut cpu = plugged_core::Cpu {
+        name,
+        maker,
+        ..Default::default()
+    };
+    let root = Path::new("/sys/devices/system/cpu");
+    let online = cpu_list(&read(root.join("online")).unwrap_or_default());
+    // A core is a (package, core id) pair; its threads share it.
+    let core_of = |n: u32| {
+        let t = root.join(format!("cpu{n}/topology"));
+        (
+            read(t.join("physical_package_id")).unwrap_or_default(),
+            read(t.join("core_id")).unwrap_or_default(),
+        )
+    };
+    let mut cores: Vec<(String, String)> = online.iter().map(|&n| core_of(n)).collect();
+    cores.sort();
+    cores.dedup();
+    cpu.threads = online.len() as u32;
+    cpu.cores = cores.len() as u32;
+    // Intel hybrid: the kernel lists performance and efficiency CPUs apart.
+    let kind_cores = |dev: &str| {
+        let mut c: Vec<(String, String)> =
+            cpu_list(&read(format!("/sys/devices/{dev}/cpus")).unwrap_or_default())
+                .into_iter()
+                .map(core_of)
+                .collect();
+        c.sort();
+        c.dedup();
+        c.len() as u32
+    };
+    let (p, e) = (kind_cores("cpu_core"), kind_cores("cpu_atom"));
+    if p > 0 && e > 0 {
+        cpu.perf_cores = p;
+        cpu.eff_cores = e;
+    }
+    // Caches: each one once, however many CPUs share it.
+    let mut seen = std::collections::HashSet::new();
+    for &n in &online {
+        for idx in dirs(&format!("/sys/devices/system/cpu/cpu{n}/cache")) {
+            if !name_of(&idx).starts_with("index") {
+                continue;
+            }
+            let level = read(idx.join("level")).unwrap_or_default();
+            let ty = read(idx.join("type")).unwrap_or_default();
+            let shared = read(idx.join("shared_cpu_list")).unwrap_or_default();
+            if !seen.insert((level.clone(), ty, shared)) {
+                continue;
+            }
+            let kb = cache_kb(&read(idx.join("size")).unwrap_or_default());
+            match level.as_str() {
+                "1" => cpu.l1_kb += kb,
+                "2" => cpu.l2_kb += kb,
+                "3" => cpu.l3_kb += kb,
+                _ => {}
+            }
+        }
+    }
+    let khz = |f: &str| {
+        read(root.join("cpu0/cpufreq").join(f))
+            .and_then(|v| v.parse::<u32>().ok())
+            .map(|k| k / 1000)
+            .unwrap_or(0)
+    };
+    cpu.max_mhz = khz("cpuinfo_max_freq");
+    cpu.base_mhz = khz("base_frequency");
+    cpu
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cpu_text() {
+        assert_eq!(super::cache_kb("48K"), 48);
+        assert_eq!(super::cache_kb("32768K"), 32768);
+        assert_eq!(super::cache_kb("1M"), 1024);
+        assert_eq!(super::cpu_list("0-3,8"), vec![0, 1, 2, 3, 8]);
+        let (name, maker) = super::cpuinfo_name(
+            "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD Ryzen 9 9900X 12-Core Processor\n",
+        );
+        assert_eq!(name, "AMD Ryzen 9 9900X 12-Core Processor");
+        assert_eq!(maker, "AMD");
+    }
+
+    #[test]
+    fn firmware_cpu_wins_except_counts() {
+        let fw = plugged_core::Cpu {
+            name: "Intel(R) Core(TM) i7-12700K".into(),
+            socket: "LGA1700".into(),
+            cores: 12,
+            max_mhz: 5000,
+            ..Default::default()
+        };
+        let os = plugged_core::Cpu {
+            cores: 12,
+            threads: 20,
+            perf_cores: 8,
+            eff_cores: 4,
+            max_mhz: 4900,
+            l3_kb: 25600,
+            ..Default::default()
+        };
+        let c = super::merge_cpu(fw, os);
+        assert_eq!(c.socket, "LGA1700");
+        assert_eq!((c.threads, c.perf_cores, c.eff_cores), (20, 8, 4));
+        assert_eq!(c.max_mhz, 4900);
+        assert_eq!(c.l3_kb, 25600);
+    }
+
     use super::*;
 
     #[test]

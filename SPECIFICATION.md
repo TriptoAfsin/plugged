@@ -83,6 +83,7 @@ Every physical device the OS knows about, wired or wireless, including input and
 
 | Kind | Examples | Extra details shown |
 |---|---|---|
+| System | The motherboard (a Mac's model), the CPU and the firmware (BIOS, or a Mac's system firmware) | Motherboard: maker, model, revision, chipset, chipset link, slots. CPU: name, socket, cores and threads (performance + efficiency on hybrid chips), base and max clock, L1/L2/L3 cache. Firmware: version, date, maker |
 | Memory | RAM modules (DIMM, SO-DIMM) | Size, type (DDR4/DDR5), slot and channel, maker and part number, running vs rated speed (MT/s), memory clock, slots used, peak bandwidth |
 | Storage | NVMe, SATA SSD/HDD, USB drives and enclosures, SD readers | Capacity, interface, link speed, UASP vs BOT, health, dropouts |
 | Display | Monitors, GPU outputs, docks with video | Name (EDID), resolution, refresh, bit depth, connection (HDMI, DP, USB-C alt mode), HDR |
@@ -116,6 +117,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F10 | Scan for hardware changes | Title-bar button and F5. Re-reads all buses (read-only, see section 3), then says "Scanned · 2 changes" or "no changes" in the status bar. The list also updates live on plug events. | ✓ | ✓ | ✓ | M1 |
 | F11 | Group by connection or kind | Section 4. | ✓ | ✓ | ✓ | M1 |
 | F12 | Memory and memory speed | Every RAM module with size, type, slot, channel, maker and part number; running vs rated speed in MT/s and the memory clock; slots used; peak bandwidth from channels × speed. A module below its rated speed is a Speed issue. Windows reads SMBIOS type 16/17 (GetSystemFirmwareTable), macOS IOKit / `system_profiler SPMemoryDataType` data, Linux `/sys/firmware/dmi/entries/17-*` (may need permission). Rated speed is the firmware's (JEDEC) figure: XMP/EXPO ratings aren't visible to the OS, so a kit running at its profile counts as full speed. | ✓ | ◐ | ◐ | M1 |
+| F13 | Motherboard, CPU and firmware | A System group with the motherboard (maker, model, revision, chipset, chipset link, slot count; a Mac's model and identifier), the CPU (name, socket, cores and threads, performance/efficiency split, base and max clock, L1/L2/L3 cache) and the firmware (BIOS version and date; a Mac's system firmware version). The firmware's search button looks for the board's BIOS page. Apple silicon has no published clock: says "Not reported by macOS". Section 6 has the sources. | ✓ | ✓ | ✓ | M2 |
 
 ### 5.2 Speed and links
 
@@ -177,7 +179,7 @@ Deferred from the checklist; revisit after M3: USB error counters, What woke my 
 
 ## 6. Where the data comes from
 
-Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays and memory, and watch for changes. Bluetooth devices, problem codes and free ports are Windows-only for now.
+Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays, memory, the CPU and the firmware, and watch for changes; macOS also lists Bluetooth devices. Bluetooth devices on Linux, problem codes and free ports are Windows-only for now.
 
 All calls are read-only queries. No helper process, no driver.
 
@@ -194,14 +196,15 @@ All calls are read-only queries. No helper process, no driver.
 | Displays | `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo` (target name, connector type), EDID from the registry (read). |
 | Bluetooth | Device properties (battery: `DEVPKEY_Bluetooth_*` battery level where reported), radio info from `BluetoothFindFirstRadio`. |
 | Audio | MMDevice API endpoints mapped to their device nodes (format, sample rate). |
+| Motherboard, CPU and BIOS | SMBIOS types 0, 2, 4 and 7 (`GetSystemFirmwareTable`, already read for memory); cores, threads and the hybrid split from `GetLogicalProcessorInformationEx` (`RelationProcessorCore`). |
 
 ### macOS
 
-IOKit registry walks (`IOUSBHostDevice` speed and port, `IOPCIDevice` link status, `IONVMeController`, `IOAHCIBlockStorageDevice`), `IOServiceAddMatchingNotification` for changes, `AppleHPM`/`IOPortTransportState` for USB-C and PD, DiskArbitration for eject, CoreGraphics/IOKit for displays, IOBluetooth for battery. No `system_profiler` shell-outs on the hot path.
+CPU from `sysctl` (`machdep.cpu.brand_string`, `hw.physicalcpu`, `hw.perflevel*`, cache sizes; clocks on Intel only), model and firmware version from `system_profiler SPHardwareDataType` (with the memory report, once per run), Bluetooth devices and battery from `system_profiler SPBluetoothDataType`. IOKit registry walks (`IOUSBHostDevice` speed and port, `IOPCIDevice` link status, `IONVMeController`, `IOAHCIBlockStorageDevice`), `IOServiceAddMatchingNotification` for changes, `AppleHPM`/`IOPortTransportState` for USB-C and PD, DiskArbitration for eject, CoreGraphics/IOKit for displays, IOBluetooth for battery. No `system_profiler` shell-outs on the hot path.
 
 ### Linux
 
-sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/current_link_speed`, `max_link_speed`, `*_link_width`, `/sys/class/typec`, `/sys/class/usb_power_delivery`, `/sys/class/drm` for displays, `/sys/class/power_supply` for battery), udev monitor for changes, NVMe/ATA health via read-only ioctls where permitted, UDisks2 over D-Bus for eject, BlueZ over D-Bus for Bluetooth.
+sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/current_link_speed`, `max_link_speed`, `*_link_width`, `/sys/class/typec`, `/sys/class/usb_power_delivery`, `/sys/class/drm` for displays, `/sys/class/power_supply` for battery), udev monitor for changes, NVMe/ATA health via read-only ioctls where permitted, UDisks2 over D-Bus for eject, BlueZ over D-Bus for Bluetooth. CPU from `/proc/cpuinfo` and `/sys/devices/system/cpu` (topology, cache, cpufreq), board and BIOS from `/sys/class/dmi/id/board_*` and `bios_*`, both readable without root; the SMBIOS table adds the socket when run as root.
 
 ## 7. Behaviour
 

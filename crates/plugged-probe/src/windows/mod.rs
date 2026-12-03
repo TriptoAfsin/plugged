@@ -4,6 +4,7 @@
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
 mod cm;
+mod cpu;
 mod display;
 mod health;
 pub mod leftovers;
@@ -143,6 +144,11 @@ fn is_bt_device(n: &Node) -> bool {
 /// Names Windows gives generic drivers; a better one is usually nearby.
 fn generic(name: &str) -> bool {
     let n = name.to_lowercase();
+    // Bare product strings some chips report (a board's Realtek codec says
+    // "USB Audio"): Windows' own name for the device says more.
+    if matches!(n.trim(), "usb audio" | "usb audio class 2.0" | "usb device") {
+        return true;
+    }
     [
         "usb composite device",
         "usb input device",
@@ -814,6 +820,13 @@ pub fn snapshot() -> Snapshot {
         plugged_core::board::is_chipset_uplink(&h).then(|| (h, n.pcie_running()))
     });
     crate::common::finish_board(&mut snap, Some(firmware.board), &chains, uplink);
+    // The CPU from the firmware; Windows' own count of cores, threads and
+    // the performance/efficiency split, which the firmware doesn't give.
+    let mut processor = firmware.cpu;
+    cpu::topology(&mut processor);
+    plugged_core::system::add_system(&mut snap, Some(&processor), Some(&firmware.firmware));
+    let board = snap.board.clone();
+    plugged_core::system::add_motherboard(&mut snap, board.as_ref());
 
     snap.devices.sort_by(|a, b| {
         a.bus

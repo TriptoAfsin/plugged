@@ -91,6 +91,9 @@ pub struct Slot {
 pub struct Board {
     pub maker: String,
     pub model: String,
+    /// The board's revision ("1.0"), when the firmware says.
+    #[serde(default)]
+    pub version: String,
     pub cpu: String,
     /// "B850", "Z790"; None on systems without a separate chipset.
     pub chipset: Option<String>,
@@ -260,12 +263,51 @@ pub fn slot_width(code: u8) -> u8 {
     }
 }
 
+/// The USB vendor IDs a board maker uses for the audio chip it wires to an
+/// internal USB port (Realtek ALC4080/ALC4082 and the like, on most boards
+/// since 2021).
+fn board_audio_vendors(maker: &str) -> &'static [u16] {
+    let m = maker.to_lowercase();
+    if m.contains("micro-star") || m.starts_with("msi") {
+        &[0x0DB0]
+    } else if m.contains("asus") {
+        &[0x0B05]
+    } else if m.contains("gigabyte") {
+        &[0x0414]
+    } else if m.contains("asrock") {
+        &[0x26CE]
+    } else {
+        &[]
+    }
+}
+
+/// An audio device that is the motherboard's own sound chip on an internal
+/// USB link: the board maker's vendor ID, and only a bare name ("USB
+/// Audio") or a Realtek one, so the same maker's headsets don't count.
+pub fn is_onboard_usb_audio(d: &Device, board_maker: &str) -> bool {
+    let audio = matches!(
+        d.kind,
+        Kind::SoundCard | Kind::Speaker | Kind::Headphones | Kind::Microphone
+    );
+    let n = d.name.trim().to_lowercase();
+    let bare = matches!(
+        n.as_str(),
+        "usb audio" | "usb audio device" | "usb audio class 2.0"
+    ) || n.contains("realtek");
+    d.bus == Bus::Usb
+        && audio
+        && bare
+        && d.vendor_id
+            .is_some_and(|v| board_audio_vendors(board_maker).contains(&v))
+}
+
 /// A first guess at where a device is plugged in. Firmware location data
 /// is too often wrong to trust (every port "rear", internal RGB headers
 /// included), so this goes by what the device is; the user corrects it.
 pub fn guess_placement(d: &Device, snap: &Snapshot) -> Option<Placement> {
     match d.bus {
-        Bus::Bluetooth => return None,
+        // The board, CPU and firmware aren't plugged in anywhere.
+        Bus::Bluetooth | Bus::System => return None,
         Bus::Memory | Bus::Pcie | Bus::Audio => return Some(Placement::Board),
         _ => {}
     }
@@ -321,6 +363,32 @@ pub fn lanes_of(d: &Device) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onboard_usb_audio() {
+        let audio = |name: &str, vid: u16| {
+            let mut d = Device::new("u", name, Kind::SoundCard, Bus::Usb);
+            d.vendor_id = Some(vid);
+            d
+        };
+        let msi = "Micro-Star International Co., Ltd.";
+        assert!(is_onboard_usb_audio(&audio("USB Audio", 0x0DB0), msi));
+        assert!(is_onboard_usb_audio(
+            &audio("Realtek USB2.0 Audio", 0x0DB0),
+            msi
+        ));
+        assert!(is_onboard_usb_audio(
+            &audio("USB Audio", 0x0B05),
+            "ASUSTeK COMPUTER INC."
+        ));
+        // A headset from the board's maker, another maker's chip, a dongle.
+        assert!(!is_onboard_usb_audio(
+            &audio("ROG Delta S", 0x0B05),
+            "ASUSTeK COMPUTER INC."
+        ));
+        assert!(!is_onboard_usb_audio(&audio("USB Audio", 0x0B05), msi));
+        assert!(!is_onboard_usb_audio(&audio("USB Audio", 0x0D8C), msi));
+    }
 
     fn hop(vendor: u16, device: u16, loc: (u8, u8, u8)) -> Hop {
         Hop {

@@ -151,6 +151,9 @@ impl Main {
         if let Some(c) = board.and_then(|b| b.chipset.as_ref()) {
             sub.push(format!("{c} chipset"));
         }
+        if let Some(fw) = snap.device("sys:firmware") {
+            sub.push(fw.name.clone());
+        }
 
         let modes = [
             (

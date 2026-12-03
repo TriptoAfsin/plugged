@@ -224,6 +224,40 @@ pub fn finish_board(
                 .collect()
         })
         .unwrap_or_default();
+    // The board's own sound chip on an internal USB link: built-in audio
+    // (the Audio tab, on the board), with the USB link kept as a fact.
+    let maker = board.as_ref().map(|b| b.maker.clone()).unwrap_or_default();
+    let port_names: std::collections::HashMap<String, String> = snap
+        .ports
+        .iter()
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
+    for d in &mut snap.devices {
+        if plugged_core::board::is_onboard_usb_audio(d, &maker) {
+            let link = d.bus_label.clone();
+            let port = d.port.take().and_then(|p| port_names.get(&p).cloned());
+            d.kind = plugged_core::Kind::SoundCard;
+            d.bus = plugged_core::Bus::Audio;
+            d.bus_label = "Onboard audio · USB".into();
+            d.extra.insert(
+                0,
+                (
+                    "Built in".into(),
+                    "The motherboard's sound chip, wired to an internal USB port".into(),
+                ),
+            );
+            d.extra.insert(
+                1,
+                (
+                    "Internal link".into(),
+                    match port {
+                        Some(p) => format!("{link} · {p}"),
+                        None => link,
+                    },
+                ),
+            );
+        }
+    }
     for i in 0..snap.devices.len() {
         let d = &snap.devices[i];
         let placement = guess_placement(d, snap);

@@ -46,7 +46,7 @@ fn tools() -> Vec<Value> {
             "List devices",
             "Connected devices with the speed each runs at and its best, and a handle (id) for `device`. Narrow with a filter.",
             json!({
-                "filter": { "type": "string", "description": "Plain words (matched in name, kind, bus, port, maker, IDs, part number) and keys, all must match: bus:usb|pcie|sata|nvme|bluetooth|display|audio|network|memory, kind:storage|display|audio|input|network|memory|camera|printer, is:slow|problem|removable|connected|off, speed:<5g|>=10g|480m. Prefix a key with - to negate. Empty: every device." },
+                "filter": { "type": "string", "description": "Plain words (matched in name, kind, bus, port, maker, IDs, part number) and keys, all must match: bus:usb|pcie|sata|nvme|bluetooth|display|audio|network|memory|system, kind:storage|display|audio|input|network|memory|system|camera|printer, is:slow|problem|removable|connected|off, speed:<5g|>=10g|480m. Prefix a key with - to negate. Empty: every device." },
                 "include_hidden": { "type": "boolean", "description": "Include virtual and software devices.", "default": false },
             }),
         ),

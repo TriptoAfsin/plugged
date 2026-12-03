@@ -198,9 +198,9 @@ issues' titles, and its handle.
 
 Keys:
   bus:usb       the bus name starts with this: usb, pcie, sata, nvme,
-                bluetooth, display, audio, network, memory, other
+                bluetooth, display, audio, network, memory, system, other
   kind:storage  the kind starts with this: storage, display, audio, input,
-                network, memory, camera, printer, other
+                network, memory, system, camera, printer, other
   is:slow       running below the device's best
   is:problem    a missing driver or a problem the OS reports
   is:removable  a drive you can eject
@@ -225,8 +225,8 @@ DEVICE (list gives the first group; device gives all of it):
   id            handle for this device: d- and 8 hex digits, stable while
                 the device is
   name          its name (or the name the user gave it)
-  kind          Storage, Display, Audio, Input, Network, Memory, Camera...
-  bus           USB, PCIe, SATA, NVMe, Bluetooth, Display, Audio, Memory...
+  kind          Storage, Display, Audio, Input, Network, Memory, System...
+  bus           USB, PCIe, SATA, NVMe, Bluetooth, Display, Audio, Memory, System...
   bus_label     e.g. \"USB 3.2 Gen 2 · port 3\", \"PCI Express\"
   running       the speed it runs at: \"10 Gbps\", \"PCIe 4.0 x4\", \"6000 MT/s\",
                 \"165 Hz\"; null when the OS doesn't say

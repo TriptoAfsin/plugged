@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Memory modules from the SMBIOS tables (DMTF DSP0134, types 16 and 17).
+//! Memory modules, the board, the CPU and the BIOS from the SMBIOS tables
+//! (DMTF DSP0134, types 0, 2, 3, 4, 7, 8, 9, 16 and 17).
 //! The parser is shared: Windows reads the table with GetSystemFirmwareTable,
 //! Linux from /sys/firmware/dmi/tables/DMI. Serial numbers are in the table
 //! but never read out (SPECIFICATION.md §7).
@@ -30,6 +31,10 @@ pub struct Memory {
     /// The board, CPU, expansion slots and internal connectors (types 2,
     /// 4, 8 and 9). Lane sources are filled in later from the PCI tree.
     pub board: plugged_core::Board,
+    /// Type 4, with its caches from type 7. Empty name when not reported.
+    pub cpu: plugged_core::Cpu,
+    /// Type 0.
+    pub firmware: plugged_core::Firmware,
 }
 
 fn memory_type(code: u8) -> &'static str {
@@ -106,6 +111,9 @@ pub fn maker(manufacturer: &str, part: &str) -> String {
 /// Parse the SMBIOS structures in `table` (without the 8-byte header).
 pub fn parse(table: &[u8]) -> Memory {
     let mut out = Memory::default();
+    // Cache handle -> installed size in KB (type 7), resolved at the end.
+    let mut caches: std::collections::HashMap<u16, u32> = std::collections::HashMap::new();
+    let mut cpu_caches: Option<[u16; 3]> = None;
     let mut at = 0usize;
     while at + 4 <= table.len() {
         let ty = table[at];
@@ -184,14 +192,58 @@ pub fn parse(table: &[u8]) -> Memory {
             2 => {
                 out.board.maker = clean(s(0x04));
                 out.board.model = clean(s(0x05));
+                out.board.version = clean(s(0x06));
                 out.board.chipset = plugged_core::board::chipset_from_model(&out.board.model);
             }
             3 => {
                 out.board.portable =
                     plugged_core::board::chassis_portable(f.get(0x05).copied().unwrap_or(0));
             }
-            4 if out.board.cpu.is_empty() => {
+            0 if out.firmware.version.is_empty() => {
+                out.firmware = plugged_core::Firmware {
+                    label: "BIOS".into(),
+                    vendor: clean(s(0x04)),
+                    version: clean(s(0x05)),
+                    date: plugged_core::system::iso_date(&clean(s(0x08))),
+                };
+            }
+            // The first populated socket (status bit 6).
+            4 if out.board.cpu.is_empty() && f.get(0x18).is_none_or(|b| b & 0x40 != 0) => {
                 out.board.cpu = clean(s(0x10));
+                // Counts above 254 move to the 16-bit fields (SMBIOS 3.0).
+                let count = |short: usize, long: usize| match f.get(short).copied() {
+                    Some(0xFF) => u32::from(u16_at(long).unwrap_or(0)),
+                    Some(v) => u32::from(v),
+                    None => 0,
+                };
+                let mhz = |off: usize| u32::from(u16_at(off).unwrap_or(0));
+                let (base, max) = (mhz(0x16), mhz(0x14));
+                out.cpu = plugged_core::Cpu {
+                    name: out.board.cpu.clone(),
+                    maker: clean(s(0x07)),
+                    socket: clean(s(0x04)),
+                    cores: count(0x23, 0x2A),
+                    threads: count(0x25, 0x2E),
+                    base_mhz: base,
+                    // Some boards report a max below the boot clock: drop it.
+                    max_mhz: if max >= base { max } else { 0 },
+                    ..Default::default()
+                };
+                let h = |off: usize| u16_at(off).unwrap_or(0xFFFF);
+                cpu_caches = Some([h(0x1A), h(0x1C), h(0x1E)]);
+            }
+            7 => {
+                let handle = u16_at(0x02).unwrap_or(0xFFFF);
+                // Bit 15: the size is in 64 KB units, else 1 KB.
+                let kb = match u16_at(0x09).unwrap_or(0) {
+                    0xFFFF => match u32_at(0x15).unwrap_or(0) {
+                        v if v & 0x8000_0000 != 0 => (v & 0x7FFF_FFFF).saturating_mul(64),
+                        v => v,
+                    },
+                    v if v & 0x8000 != 0 => u32::from(v & 0x7FFF) * 64,
+                    v => u32::from(v),
+                };
+                caches.insert(handle, kb);
             }
             8 => {
                 // Internal connectors: the internal reference designator,
@@ -228,6 +280,12 @@ pub fn parse(table: &[u8]) -> Memory {
         }
         at = end + 2;
     }
+    if let Some([l1, l2, l3]) = cpu_caches {
+        let kb = |h: u16| caches.get(&h).copied().unwrap_or(0);
+        out.cpu.l1_kb = kb(l1);
+        out.cpu.l2_kb = kb(l2);
+        out.cpu.l3_kb = kb(l3);
+    }
     out
 }
 
@@ -253,6 +311,89 @@ mod tests {
         assert_eq!(maker("04CD", ""), "G.Skill");
         assert_eq!(maker("Kingston", "KF560C36-16"), "Kingston");
         assert_eq!(maker("", "XYZ"), "");
+    }
+
+    /// A structure: formatted area of `len` bytes from `set`, then strings.
+    fn structure(
+        ty: u8,
+        len: usize,
+        handle: u16,
+        set: &[(usize, &[u8])],
+        strings: &[u8],
+    ) -> Vec<u8> {
+        let mut f = vec![0u8; len];
+        f[0] = ty;
+        f[1] = len as u8;
+        f[2..4].copy_from_slice(&handle.to_le_bytes());
+        for (off, bytes) in set {
+            f[*off..*off + bytes.len()].copy_from_slice(bytes);
+        }
+        f.extend_from_slice(strings);
+        f
+    }
+
+    /// A real table (types 0, 4 and 7 only; the CPU's serial, asset tag
+    /// and part number blanked): MSI MAG B850, Ryzen 9 9900X.
+    #[test]
+    fn parses_a_real_ryzen_table() {
+        let m = parse(include_bytes!(
+            "../../../tests/fixtures/windows/smbios-ryzen-9900x.bin"
+        ));
+        assert_eq!(m.firmware.version, "2.A48");
+        assert_eq!(m.firmware.date, "2025-09-09");
+        assert_eq!(m.cpu.name, "AMD Ryzen 9 9900X 12-Core Processor");
+        assert_eq!(
+            (m.cpu.socket.as_str(), m.cpu.cores, m.cpu.threads),
+            ("AM5", 12, 24)
+        );
+        assert_eq!((m.cpu.l1_kb, m.cpu.l2_kb, m.cpu.l3_kb), (960, 12288, 65536));
+        assert!(m.cpu.base_mhz > 0 && m.cpu.max_mhz >= m.cpu.base_mhz);
+    }
+
+    #[test]
+    fn parses_the_cpu_caches_and_bios() {
+        let mut t = structure(
+            0,
+            0x1A,
+            0,
+            &[(0x04, &[1]), (0x05, &[2]), (0x08, &[3])],
+            b"American Megatrends International, LLC.\x001.A0\x0003/14/2025\0\0",
+        );
+        let cache = |handle: u16, size: u16| {
+            structure(7, 0x1B, handle, &[(0x09, &size.to_le_bytes())], b"\0\0")
+        };
+        t.extend(cache(0x10, 960));
+        t.extend(cache(0x11, 12288));
+        // 64 MB in 64 KB units.
+        t.extend(cache(0x12, 0x8000 | 1024));
+        t.extend(structure(
+            4,
+            0x32,
+            0x20,
+            &[
+                (0x04, &[1]),
+                (0x07, &[2]),
+                (0x10, &[3]),
+                (0x14, &5650u16.to_le_bytes()),
+                (0x16, &4400u16.to_le_bytes()),
+                (0x18, &[0x41]),
+                (0x1A, &0x10u16.to_le_bytes()),
+                (0x1C, &0x11u16.to_le_bytes()),
+                (0x1E, &0x12u16.to_le_bytes()),
+                (0x23, &[12]),
+                (0x25, &[24]),
+            ],
+            b"AM5\0Advanced Micro Devices, Inc.\0AMD Ryzen 9 9900X 12-Core Processor            \0\0",
+        ));
+        t.extend_from_slice(&[127, 4, 0, 0, 0, 0]);
+        let m = parse(&t);
+        assert_eq!(m.firmware.version, "1.A0");
+        assert_eq!(m.firmware.date, "2025-03-14");
+        assert_eq!(m.cpu.name, "AMD Ryzen 9 9900X 12-Core Processor");
+        assert_eq!(m.cpu.socket, "AM5");
+        assert_eq!((m.cpu.cores, m.cpu.threads), (12, 24));
+        assert_eq!((m.cpu.base_mhz, m.cpu.max_mhz), (4400, 5650));
+        assert_eq!((m.cpu.l1_kb, m.cpu.l2_kb, m.cpu.l3_kb), (960, 12288, 65536));
     }
 
     #[test]

@@ -76,6 +76,7 @@ enum Filter {
     Bluetooth,
     Display,
     Memory,
+    System,
     Slow,
     Problems,
     /// Free ports and slots instead of devices.
@@ -83,7 +84,7 @@ enum Filter {
 }
 
 impl Filter {
-    const CONNECTION: [Filter; 8] = [
+    const CONNECTION: [Filter; 9] = [
         Filter::Usb,
         Filter::UsbC,
         Filter::Pcie,
@@ -92,6 +93,7 @@ impl Filter {
         Filter::Bluetooth,
         Filter::Display,
         Filter::Memory,
+        Filter::System,
     ];
     const STATE: [Filter; 2] = [Filter::Slow, Filter::Problems];
     const EMPTY: [Filter; 1] = [Filter::Free];
@@ -106,6 +108,7 @@ impl Filter {
             Filter::Bluetooth => "Bluetooth",
             Filter::Display => "Display",
             Filter::Memory => "Memory",
+            Filter::System => "System",
             Filter::Slow => "Slow",
             Filter::Problems => "Problems",
             Filter::Free => "Free ports",
@@ -122,6 +125,7 @@ impl Filter {
             Filter::Bluetooth => "Bluetooth devices and radios",
             Filter::Display => "Monitors and graphics",
             Filter::Memory => "RAM modules",
+            Filter::System => "The CPU and the BIOS or system firmware",
             Filter::Slow => "Only links running slower than the device can go",
             Filter::Problems => "Only devices with a missing driver, a problem code or a dropout",
             Filter::Free => "USB ports, PCIe and M.2 slots and SATA ports with nothing plugged in",
@@ -138,6 +142,7 @@ impl Filter {
             Filter::Bluetooth => "bluetooth",
             Filter::Display => "monitor",
             Filter::Memory => "ram",
+            Filter::System => "cpu",
             Filter::Slow => "bolt",
             Filter::Problems => "warn",
             Filter::Free => "plug",
@@ -162,6 +167,7 @@ impl Filter {
                 plugged_core::Kind::Monitor | plugged_core::Kind::Graphics
             ),
             Filter::Memory => d.bus == Bus::Memory,
+            Filter::System => d.bus == Bus::System,
             Filter::Slow => d.is_slow(),
             Filter::Problems => {
                 !d.has_driver
@@ -717,7 +723,10 @@ impl Main {
                 d.extra.insert(0, ("Model".into(), d.name.clone()));
                 d.name = n.clone();
             }
-            if let Some(p) = self.placements.get(&placement_key(d)) {
+            // The motherboard, CPU and firmware aren't plugged in anywhere.
+            if d.bus != Bus::System
+                && let Some(p) = self.placements.get(&placement_key(d))
+            {
                 d.placement = Some(*p);
             }
         }
@@ -1021,6 +1030,20 @@ impl Main {
     /// What Copy copies for a device, and what to call it: the hardware
     /// ID, a memory module's part number, or the OS instance ID.
     fn copy_target(d: &Device) -> Option<(&'static str, String)> {
+        // The motherboard, CPU and firmware have no device ID: their name,
+        // or the firmware's version.
+        if d.bus == Bus::System {
+            return Some(match d.kind {
+                plugged_core::Kind::Firmware => (
+                    "version",
+                    d.extra
+                        .iter()
+                        .find(|(k, _)| k == "Version")
+                        .map_or_else(|| d.name.clone(), |(_, v)| v.clone()),
+                ),
+                _ => ("name", d.name.clone()),
+            });
+        }
         if let Some((_, v)) = d.raw.iter().find(|(k, _)| k == "Hardware ID") {
             return Some(("hardware ID", v.clone()));
         }
@@ -2628,13 +2651,21 @@ impl Main {
                     .items_center()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    // The caret while focused: a thin bar after the text,
+                    // or before the placeholder when there's none.
                     .when(empty, |d| {
-                        d.text_color(t.faint).child("Find a device, port or issue")
+                        d.text_color(t.faint)
+                            .when(focused, |d| {
+                                d.child(div().w(px(1.5)).h(px(15.0)).mr(px(1.0)).bg(t.accent))
+                            })
+                            .child("Find a device, port or issue")
                     })
-                    .when(!empty, |d| d.text_color(t.text).child(self.find.clone()))
-                    // The caret: a thin bar after the text while focused.
-                    .when(focused, |d| {
-                        d.child(div().w(px(1.5)).h(px(15.0)).ml(px(1.0)).bg(t.accent))
+                    .when(!empty, |d| {
+                        d.text_color(t.text)
+                            .child(self.find.clone())
+                            .when(focused, |d| {
+                                d.child(div().w(px(1.5)).h(px(15.0)).ml(px(1.0)).bg(t.accent))
+                            })
                     }),
             )
             .when(!empty, |d| {
@@ -4175,7 +4206,20 @@ impl Main {
         );
         // The system's own tool for this device. Plugged only opens it;
         // anything changed there is the user's doing in the OS's tool.
-        if cfg!(windows) {
+        if cfg!(windows) && d.bus == Bus::System {
+            // The board, CPU and BIOS have no Device Manager entry of their
+            // own: Windows' System Information lists all three.
+            actions = actions.child(
+                button("msinfo", "external", "System Information")
+                    .tooltip(tip(
+                        t,
+                        "Opens System Information, Windows' own report of the board, processor and BIOS",
+                    ))
+                    .on_click(|_, _, _| {
+                        let _ = std::process::Command::new("msinfo32.exe").spawn();
+                    }),
+            );
+        } else if cfg!(windows) {
             let instance = d.instance_ids.first().cloned();
             actions = actions.child(
                 button("devmgr", "external", "Properties")
