@@ -610,6 +610,52 @@ fn pcie(v: i64) -> Option<Speed> {
     (generation > 0 && width > 0).then_some(Speed::Pcie { generation, width })
 }
 
+/// Refresh rates, rounded to whole Hz, of the modes display `id` offers at
+/// `w` × `h` pixels.
+///
+/// Calls CGDisplayCopyAllDisplayModes directly instead of
+/// `CGDisplayMode::all_display_modes`: core-graphics 0.24/0.25 wraps the
+/// array's borrowed modes as owned without retaining them, so every mode is
+/// released twice. That over-releases SkyLight's cached modes, and the next
+/// scan crashes inside SLDisplayCopyAllDisplayModes (issue #2). Here the
+/// modes are only read as borrowed pointers while our array holds them.
+#[allow(unsafe_code)]
+fn display_rates(id: u32, w: u64, h: u64) -> Vec<u32> {
+    use core_foundation::array::CFArray;
+    use core_graphics::display::{
+        CGDisplayCopyAllDisplayModes, CGDisplayModeGetPixelHeight, CGDisplayModeGetPixelWidth,
+        CGDisplayModeGetRefreshRate,
+    };
+    // SAFETY: CGDisplayCopyAllDisplayModes is a read-only query of the modes
+    // a display supports; nothing switches modes. A null options dictionary
+    // is allowed. The result follows the create rule, or is null.
+    let array_ref = unsafe { CGDisplayCopyAllDisplayModes(id, std::ptr::null()) };
+    if array_ref.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a non-null CFArray we now own; dropping it releases it once.
+    let modes: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(array_ref) };
+    modes
+        .iter()
+        .filter_map(|m| {
+            let m = *m as core_graphics::sys::CGDisplayModeRef;
+            if m.is_null() {
+                return None;
+            }
+            // SAFETY: getters on a CGDisplayMode borrowed from `modes`, which
+            // keeps it alive for this closure. Nothing is retained or released.
+            let (mw, mh, hz) = unsafe {
+                (
+                    CGDisplayModeGetPixelWidth(m) as u64,
+                    CGDisplayModeGetPixelHeight(m) as u64,
+                    CGDisplayModeGetRefreshRate(m),
+                )
+            };
+            (mw == w && mh == h).then(|| hz.round() as u32)
+        })
+        .collect()
+}
+
 pub fn snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
 
@@ -898,15 +944,7 @@ pub fn snapshot() -> Snapshot {
                 // rate displays report 0: no rate to compare.
                 if hz > 0.0 {
                     let (w, h) = (mode.pixel_width(), mode.pixel_height());
-                    let rates: Vec<u32> = core_graphics::display::CGDisplayMode::all_display_modes(
-                        id,
-                        std::ptr::null(),
-                    )
-                    .unwrap_or_default()
-                    .iter()
-                    .filter(|m| m.pixel_width() == w && m.pixel_height() == h)
-                    .map(|m| m.refresh_rate().round() as u32)
-                    .collect();
+                    let rates = display_rates(id, w, h);
                     let now = hz.round() as u32;
                     d.running = Some(Speed::Refresh { hz: now });
                     d.capable = Some(Speed::Refresh {
