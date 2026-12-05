@@ -4,6 +4,11 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-05
+
+### Fixed
+- **macOS: Scan crashed the app** after the first scan (issue #2). Reading a display's supported refresh rates released macOS's display-mode objects one time too many, so the next scan touched freed memory. The rates are now read without taking ownership of the modes.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
