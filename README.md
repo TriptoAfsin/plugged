@@ -107,7 +107,7 @@ Event-driven, no polling, no web view, no background service. Measured on Window
 
 ## Install
 
-Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/releases/latest). A Microsoft Store version is on its way: it will be signed and update itself.
+Downloads are on the [releases page](https://github.com/TriptoAfsin/plugged/releases/latest). On Windows you can also get it from the [Microsoft Store](https://apps.microsoft.com/detail/9P38FWN441Z7): the Store build is signed and updates itself.
 
 | System | Download |
 |---|---|
@@ -273,6 +273,19 @@ No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily u
 - [DESIGN.md](DESIGN.md): colours, type, density, icons and components.
 - [AGENTS.md](AGENTS.md): rules for people and coding agents, starting with "never harm the computer".
 - Mockups: `docs/mockups/`. Regenerate the screenshots and icon PNGs with `bash tools/screenshots.sh` (needs Chrome or Edge).
+
+## Why aren't the downloads signed?
+
+Code signing costs money every year: Apple charges $99 a year, and Windows certificates usually cost more. Plugged is free, so the downloads on GitHub aren't signed yet. If you'd rather be careful:
+
+- **Windows:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9P38FWN441Z7). Microsoft signs the Store build and keeps it up to date.
+- **Any download:** check it against the SHA-256 checksums published with each release, or build it from source.
+
+Signed downloads on every platform are the plan. [Supporting the project](#support) helps pay for the certificates.
+
+## Support
+
+This project is free and open source. If it saves you time, you can support [Team 21](https://t21.dev) on [Patreon](https://www.patreon.com/triptex). It pays for code signing, app store fees and servers. In Bangladesh? You can support in taka on [SupportKori](https://www.supportkori.com/triptex).
 
 ## Licence
 
