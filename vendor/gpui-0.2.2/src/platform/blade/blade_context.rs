@@ -34,6 +34,12 @@ impl BladeContext {
         );
         Ok(Self { gpu })
     }
+
+    /// Plugged patch: Vulkan runs on the CPU (Mesa's lavapipe).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn is_software_emulated(&self) -> bool {
+        self.gpu.device_information().is_software_emulated
+    }
 }
 
 fn parse_pci_id(id: &str) -> anyhow::Result<u32> {

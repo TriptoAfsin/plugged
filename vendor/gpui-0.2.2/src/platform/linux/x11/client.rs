@@ -1604,7 +1604,16 @@ impl LinuxClient for X11Client {
             return;
         };
 
-        event_loop.run(None, &mut self.clone(), |_| {}).log_err();
+        // Plugged patch: events a request's reply already read into the XCB
+        // queue don't make the socket readable, so they're handled before the
+        // loop sleeps.
+        let xcb_connection = self.0.borrow().xcb_connection.clone();
+        self.process_x11_events(&xcb_connection).log_err();
+        event_loop
+            .run(None, &mut self.clone(), |client| {
+                client.process_x11_events(&xcb_connection).log_err();
+            })
+            .log_err();
     }
 
     fn active_window(&self) -> Option<AnyWindowHandle> {

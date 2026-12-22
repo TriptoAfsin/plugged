@@ -29,6 +29,14 @@ numbers are in docs/perf.md.
            viewport, mouse and scroll positions, the window menu's position
            and IME rectangles are converted. Platform-independent (window.rs,
            platform.rs). At 1.0, the default, nothing changes.
+  X11      Two reasons a window stayed black on Linux (x11/client.rs and
+           x11/window.rs). Events that a request's reply had already read
+           into the XCB queue waited for the next one from the server, so
+           without a window manager the draw loop never started: the queue is
+           now emptied before the event loop sleeps. And Mesa's software
+           Vulkan driver sends 24-bit images, which X refuses for gpui's
+           32-bit windows: with a software driver the window is 24-bit. Real
+           GPUs keep the 32-bit window.
 
 gpui is Apache-2.0; its LICENSE file travels with the copy.
 Run from the repository root: python tools/patch_gpui.py
@@ -445,8 +453,53 @@ struct WindowInvalidatorInner {"""),
         self.state.borrow_mut().callbacks.request_frame = Some(request_frame);
         Some(0)"""),
     ])
+    x11_patch()
     zoom_patch()
     print(f"patched gpui in {DEST.relative_to(ROOT)}")
+
+
+def x11_patch() -> None:
+    edit("src/platform/blade/blade_context.rs", [
+        ("""        Ok(Self { gpu })
+    }
+""",
+         """        Ok(Self { gpu })
+    }
+
+    /// Plugged patch: Vulkan runs on the CPU (Mesa's lavapipe).
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub fn is_software_emulated(&self) -> bool {
+        self.gpu.device_information().is_software_emulated
+    }
+"""),
+    ])
+    edit("src/platform/linux/x11/client.rs", [
+        ("""        event_loop.run(None, &mut self.clone(), |_| {}).log_err();""",
+         """        // Plugged patch: events a request's reply already read into the XCB
+        // queue don't make the socket readable, so they're handled before the
+        // loop sleeps.
+        let xcb_connection = self.0.borrow().xcb_connection.clone();
+        self.process_x11_events(&xcb_connection).log_err();
+        event_loop
+            .run(None, &mut self.clone(), |client| {
+                client.process_x11_events(&xcb_connection).log_err();
+            })
+            .log_err();"""),
+    ])
+    edit("src/platform/linux/x11/window.rs", [
+        ("""        let visual = match visual_set.transparent {
+            Some(visual) => visual,""",
+         """        // Plugged patch: Mesa's software driver presents 24-bit images, which X
+        // refuses (BadMatch) for a 32-bit window, leaving it black.
+        let software = gpu_context.is_software_emulated();
+        let preferred = if software {
+            visual_set.opaque.or(visual_set.transparent)
+        } else {
+            visual_set.transparent
+        };
+        let visual = match preferred {
+            Some(visual) => visual,"""),
+    ])
 
 
 if __name__ == "__main__":

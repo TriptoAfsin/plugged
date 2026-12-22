@@ -402,7 +402,15 @@ impl X11WindowState {
 
         let visual_set = find_visuals(xcb, x_screen_index);
 
-        let visual = match visual_set.transparent {
+        // Plugged patch: Mesa's software driver presents 24-bit images, which X
+        // refuses (BadMatch) for a 32-bit window, leaving it black.
+        let software = gpu_context.is_software_emulated();
+        let preferred = if software {
+            visual_set.opaque.or(visual_set.transparent)
+        } else {
+            visual_set.transparent
+        };
+        let visual = match preferred {
             Some(visual) => visual,
             None => {
                 log::warn!("Unable to find a transparent visual",);
