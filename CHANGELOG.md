@@ -4,6 +4,12 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-22
+
+### Fixed
+- **Linux: black window without a graphics driver** (virtual machines, systems with no GPU, the AppImage's bundled software Vulkan). The X server refused every frame Plugged drew, so its window stayed black. It now shows normally. Systems with a real Vulkan driver are unchanged.
+- Linux: on X11 without a window manager, the window could stay empty until some other event arrived.
+
 ## [0.9.1] - 2026-12-05
 
 ### Fixed
