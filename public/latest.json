@@ -1,6 +1,6 @@
 {
-  "version": "0.9.1",
-  "published": "2026-12-05",
-  "url": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.9.1",
-  "notes": "### Fixed\n- **macOS: Scan crashed the app** after the first scan (issue #2). Reading a display's supported refresh rates released macOS's display-mode objects one time too many, so the next scan touched freed memory. The rates are now read without taking ownership of the modes."
+  "version": "0.9.3",
+  "published": "2026-12-26",
+  "url": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.9.3",
+  "notes": "### Added\n- **Copy an issue**: right-click a line in the Issues tab and choose **Copy message** to copy what's wrong, what to try and the hardware ID, ready to paste into a search engine or an AI. It uses the device's model, not a name you gave it, and never a serial number."
 }
