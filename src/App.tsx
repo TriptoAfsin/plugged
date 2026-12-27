@@ -354,6 +354,24 @@ function Downloads() {
           <a href={RELEASE.page}>Release notes</a>
         </p>
       </div>
+      <div className="unsigned rise">
+        <h3>These downloads aren't code-signed yet</h3>
+        <p>
+          Signing certificates cost money every year, and Plugged is free. Because of that, Windows, macOS or your
+          antivirus may warn you about a download.
+        </p>
+        <p>
+          On Windows, the <a href={SITE.store}>Microsoft Store version</a> is signed by Microsoft, though it can be a few
+          versions behind.
+          {a.checksums && (
+            <>
+              {" "}
+              You can check any file from this page against its SHA-256 in{" "}
+              <a href={a.checksums.url}>SHA256SUMS.txt</a>.
+            </>
+          )}
+        </p>
+      </div>
       <div className="dl-grid">
         <div className="dl-col rise" {...yours("windows")}>
           <h3>
@@ -365,8 +383,7 @@ function Downloads() {
           <DlLink a={a.windowsPortable} label="Portable (.zip)" />
           <p className="dl-note">
             The installer puts Plugged in Program Files and asks for administrator rights once, to install. The portable
-            .zip needs no install and no admin. Not code-signed yet: if SmartScreen warns, click More info, then Run
-            anyway.
+            .zip needs no install and no admin. If SmartScreen warns, click More info, then Run anyway.
           </p>
         </div>
         <div className="dl-col rise" {...yours("mac")}>
@@ -406,12 +423,6 @@ function Downloads() {
         </div>
       </div>
       <Packages />
-      {a.checksums && (
-        <p className="checksums">
-          The downloads aren't code-signed yet. Check what you installed against the SHA-256 of every file in{" "}
-          <a href={a.checksums.url}>SHA256SUMS.txt</a>.
-        </p>
-      )}
     </section>
   );
 }

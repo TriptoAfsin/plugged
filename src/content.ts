@@ -13,6 +13,7 @@ export const SITE = {
   terms: `${GH}/blob/main/TERMS.md`,
   license: `${GH}/blob/main/LICENSE`,
   issues: `${GH}/issues`,
+  store: "https://apps.microsoft.com/detail/9P38FWN441Z7",
 };
 
 export type Asset = { name: string; url: string; size: number };

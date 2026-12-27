@@ -44,7 +44,7 @@ a {
 p a,
 .source a,
 .hint a,
-.checksums a,
+.unsigned a,
 .footer-by a {
   color: var(--color-ink);
   text-decoration: underline;
@@ -57,7 +57,7 @@ p a,
   p a:hover,
   .source a:hover,
   .hint a:hover,
-  .checksums a:hover,
+  .unsigned a:hover,
   .footer-by a:hover {
     text-decoration-color: var(--color-accent);
   }
@@ -895,10 +895,27 @@ section h2 {
 .dl-note code {
   word-break: break-all;
 }
-.checksums {
-  margin: var(--space-6) 0 0;
+.unsigned {
+  margin-bottom: var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  background: var(--color-warn-bg);
+  border-radius: var(--radius-lg);
   font-size: var(--text-sm);
-  color: var(--color-subtle);
+  color: var(--color-muted);
+}
+.unsigned h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.unsigned p {
+  margin: 0;
+  max-width: 80ch;
+  text-wrap: pretty;
+}
+.unsigned p + p {
+  margin-top: var(--space-2);
 }
 @media (max-width: 900px) {
   .dl-grid {
