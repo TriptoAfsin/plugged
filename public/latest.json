@@ -1,6 +1,6 @@
 {
-  "version": "0.9.3",
-  "published": "2026-12-26",
-  "url": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.9.3",
-  "notes": "### Added\n- **Copy an issue**: right-click a line in the Issues tab and choose **Copy message** to copy what's wrong, what to try and the hardware ID, ready to paste into a search engine or an AI. It uses the device's model, not a name you gave it, and never a serial number."
+  "version": "0.9.4",
+  "published": "2026-12-27",
+  "url": "https://github.com/TriptoAfsin/plugged/releases/tag/v0.9.4",
+  "notes": "### Changed\n- **Copying an issue** (issue #3) now has two choices: **Copy message** copies just the sentence, for a search engine; **Copy message and advice** adds what to try and the hardware ID, for an AI chat.\n\n### Fixed\n- **Memory wrongly shown as running below its rated speed** on boards whose firmware reports the memory clock in MHz instead of the transfer rate (DDR4-2133 showed as running at 1067 MT/s). Plugged now shows the real speed, and the note about the base speed and memory profiles appears where it applies. Memory that really runs slower is still reported.\n- A long issue's tooltip could cover its right-click menu."
 }
