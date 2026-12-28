@@ -176,7 +176,13 @@ fn catalogs_match_desktop_messages() {
         bundles.push(catalog);
     }
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    for name in ["plugged", "plugged-core", "plugged-probe"] {
+    for name in ["plugged", "plugged-core", "plugged-probe", "plugged-remote"] {
         check_dir(&crates.join(name).join("src"), &bundles);
     }
+    let cli = crates.join("plugged-cli/src/remote.rs");
+    check_calls(
+        fs::read_to_string(&cli).unwrap().parse().unwrap(),
+        &cli,
+        &bundles,
+    );
 }

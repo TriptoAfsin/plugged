@@ -57,6 +57,9 @@ impl Main {
 
     /// Write this computer's report into the Fleet folder, when that's on.
     pub(super) fn share_fleet_report(&self, cx: &mut Context<Self>) {
+        if self.visiting() {
+            return;
+        }
         let (Some(dir), true, Some(snap)) = (&self.fleet_dir, self.fleet_share, &self.snap) else {
             return;
         };

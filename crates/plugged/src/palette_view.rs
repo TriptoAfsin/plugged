@@ -65,7 +65,7 @@ impl Main {
             }
             for d in snap
                 .connected()
-                .filter(|d| d.removable && d.eject.is_some())
+                .filter(|d| !self.visiting() && d.removable && d.eject.is_some())
             {
                 rows.push(Row {
                     group: tr("actions"),
@@ -87,14 +87,20 @@ impl Main {
             action(tr("scan-hardware"), "F5", Cmd::Scan),
             action(tr("show-cards"), "Ctrl+1", Cmd::View(ViewMode::Cards)),
             action(tr("show-table"), "Ctrl+2", Cmd::View(ViewMode::Table)),
-            action(tr("show-board"), "Ctrl+3", Cmd::View(ViewMode::Board)),
+        ]);
+        if self.can_show_board() {
+            rows.push(action(
+                tr("show-board"),
+                "Ctrl+3",
+                Cmd::View(ViewMode::Board),
+            ));
+        }
+        rows.extend([
             action(tr("show-tree"), "Ctrl+4", Cmd::View(ViewMode::Tree)),
             action(tr("go-issues"), "", Cmd::Tab(Tab::Issues)),
             action(tr("go-log"), "", Cmd::Tab(Tab::Log)),
-            action(tr("go-fleet"), "", Cmd::Tab(Tab::Fleet)),
             action(tr("dark-or-light"), "Ctrl+Shift+L", Cmd::Theme),
             action(tr("show-details"), "Ctrl+D", Cmd::Panel),
-            action(tr("search-selected"), "Ctrl+Shift+G", Cmd::Search),
             action(tr("copy-selected-id"), "Ctrl+Shift+C", Cmd::Copy),
             action(tr("export-markdown"), "", Cmd::Export("md")),
             action(tr("export-json"), "", Cmd::Export("json")),
@@ -102,7 +108,11 @@ impl Main {
             action(tr("check-updates"), "", Cmd::Updates),
             action(tr("about-plugged"), "", Cmd::About),
         ]);
-        if cfg!(windows) {
+        if !self.visiting() {
+            rows.push(action(tr("go-fleet"), "", Cmd::Tab(Tab::Fleet)));
+            rows.push(action(tr("search-selected"), "Ctrl+Shift+G", Cmd::Search));
+        }
+        if cfg!(windows) && !self.visiting() {
             rows.push(action(tr("go-leftovers"), "", Cmd::Tab(Tab::Leftovers)));
         }
         for (label, s) in [
@@ -118,6 +128,7 @@ impl Main {
             ),
             (tr("settings-data"), settings_view::Section::Data),
             (tr("settings-fleet"), settings_view::Section::Fleet),
+            (tr("remote-title"), settings_view::Section::Remote),
             (tr("settings-agents"), settings_view::Section::Agents),
         ] {
             rows.push(Row {
@@ -186,7 +197,7 @@ impl Main {
             }
             Cmd::Scan => self.scan(cx),
             Cmd::View(v) => {
-                if v != ViewMode::Board || !cfg!(target_os = "macos") {
+                if v != ViewMode::Board || self.can_show_board() {
                     self.view = v;
                 }
             }

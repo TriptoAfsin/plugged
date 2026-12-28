@@ -11,6 +11,7 @@
 mod data;
 mod help;
 mod mcp;
+mod remote;
 
 use plugged_core::{DropoutLog, issues, report};
 
@@ -18,7 +19,18 @@ fn speed(s: Option<plugged_core::Speed>) -> String {
     s.map(|s| s.short()).unwrap_or_else(|| "—".into())
 }
 
+// Device strings may come from another computer. Keep control codes out of
+// terminal fields without modifying the shared snapshot or its JSON.
+fn terminal_field(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains(char::is_control) {
+        s.replace(char::is_control, " ").into()
+    } else {
+        s.into()
+    }
+}
+
 fn cut(s: &str, n: usize) -> String {
+    let s = terminal_field(s);
     if s.chars().count() <= n {
         format!("{s:<n$}")
     } else {
@@ -29,7 +41,7 @@ fn cut(s: &str, n: usize) -> String {
 /// The overview, as `plugged help` prints it.
 pub const HELP: &str = help::OVERVIEW;
 
-const COMMANDS: [&str; 12] = [
+const COMMANDS: [&str; 13] = [
     "summary",
     "list",
     "device",
@@ -37,6 +49,7 @@ const COMMANDS: [&str; 12] = [
     "issues",
     "leftovers",
     "report",
+    "remote",
     "agents",
     "skill",
     "mcp",
@@ -71,6 +84,16 @@ fn print_json(v: &serde_json::Value) {
 /// Run a command; returns the process exit code.
 pub fn run(args: Vec<String>) -> u8 {
     let cmd = args.first().map(String::as_str);
+    let topic = if matches!(cmd, Some("help" | "--help" | "-h")) {
+        args.get(1).map(String::as_str)
+    } else {
+        cmd
+    };
+    if matches!(topic, Some("remote" | "privacy")) {
+        let saved = plugged_core::paths::settings();
+        let language = saved.as_ref().and_then(|s| s["language"].as_str());
+        plugged_core::i18n::MESSAGES.set_language(language, &plugged_probe::ui_languages());
+    }
     match cmd {
         Some("--version" | "-V" | "version") => {
             println!("plugged {}", env!("CARGO_PKG_VERSION"));
@@ -108,6 +131,15 @@ pub fn run(args: Vec<String>) -> u8 {
         print!("{p}");
         return 0;
     }
+    if cmd == Some("remote") {
+        return remote::run(&args[1..]);
+    }
+    execute(&args, None)
+}
+
+fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
+    let cmd = args.first().map(String::as_str);
+    let has = |f: &str| args.iter().skip(1).any(|a| a == f);
     if let Some(bad) = args
         .iter()
         .skip(1)
@@ -203,12 +235,19 @@ pub fn run(args: Vec<String>) -> u8 {
         }
         _ => {}
     }
-    let snap = plugged_probe::snapshot();
-    let list = issues(&snap, &DropoutLog::default(), 0);
+    let local;
+    let snap = match remote {
+        Some(snap) => snap,
+        None => {
+            local = plugged_probe::snapshot();
+            &local
+        }
+    };
+    let list = issues(snap, &DropoutLog::default(), 0);
     match cmd {
         None | Some("summary") => {
             if json {
-                print_json(&data::summary(&snap, &list));
+                print_json(&data::summary(snap, &list));
                 return 0;
             }
             let visible: Vec<_> = snap.connected().collect();
@@ -225,16 +264,16 @@ pub fn run(args: Vec<String>) -> u8 {
                 list.len()
             );
             for i in &list {
-                println!("  {:<8} {}", i.kind.label(), i.title);
+                println!("  {:<8} {}", i.kind.label(), terminal_field(&i.title));
             }
             if cmd.is_none() {
                 println!("\nMore: plugged list, plugged issues, plugged help");
             }
         }
         Some("list") => {
-            let devices = data::filtered(&snap, &list, &words.join(" "), has("--all"));
+            let devices = data::filtered(snap, &list, &words.join(" "), has("--all"));
             if json {
-                print_json(&data::list(&devices, &snap));
+                print_json(&data::list(&devices, snap));
                 return 0;
             }
             println!(
@@ -278,24 +317,24 @@ pub fn run(args: Vec<String>) -> u8 {
                 println!("Nothing matches. Filter syntax: plugged help filter");
             }
             for n in &snap.notes {
-                println!("note: {n}");
+                println!("note: {}", terminal_field(n));
             }
         }
         Some("device") => {
             let key = words.join(" ");
-            let d = match data::find(&snap, &key) {
+            let d = match data::find(snap, &key) {
                 Ok(d) => d,
                 Err(e) => {
-                    eprintln!("{e}");
+                    eprintln!("{}", terminal_field(&e));
                     return 2;
                 }
             };
-            let v = data::device_full(d, &snap, &list, has("--ids"));
+            let v = data::device_full(d, snap, &list, has("--ids"));
             if json {
                 print_json(&v);
                 return 0;
             }
-            println!("{}  ({})", d.name, data::handle(d));
+            println!("{}  ({})", terminal_field(&d.name), data::handle(d));
             let line = |k: &str, val: &serde_json::Value| {
                 let text = match val {
                     serde_json::Value::Null => return,
@@ -304,7 +343,7 @@ pub fn run(args: Vec<String>) -> u8 {
                     serde_json::Value::Array(a) if a.is_empty() => return,
                     other => other.to_string(),
                 };
-                println!("  {} {text}", cut(k, 14));
+                println!("  {} {}", cut(k, 14), terminal_field(&text));
             };
             for k in [
                 "kind",
@@ -332,44 +371,59 @@ pub fn run(args: Vec<String>) -> u8 {
                 println!(
                     "  {} {} {} {}",
                     cut("driver", 14),
-                    dr.service.as_deref().unwrap_or(""),
-                    dr.version.as_deref().unwrap_or(""),
-                    dr.provider.as_deref().unwrap_or("")
+                    terminal_field(dr.service.as_deref().unwrap_or("")),
+                    terminal_field(dr.version.as_deref().unwrap_or("")),
+                    terminal_field(dr.provider.as_deref().unwrap_or(""))
                 );
             }
             for (k, val) in &d.extra {
-                println!("  {} {val}", cut(&k.to_lowercase(), 14));
+                println!("  {} {}", cut(&k.to_lowercase(), 14), terminal_field(val));
             }
             for n in plugged_core::notes(d) {
-                println!("  note           {n}");
+                println!("  note           {}", terminal_field(&n));
             }
             for i in list.iter().filter(|i| i.device == d.id) {
                 println!(
                     "  {} {}\n                 {}",
                     cut(&format!("{:?}", i.severity).to_lowercase(), 14),
-                    i.title,
-                    i.advice
+                    terminal_field(&i.title),
+                    terminal_field(&i.advice)
                 );
             }
         }
         Some("ports") => {
             if json {
-                print_json(&data::ports(&snap));
+                print_json(&data::ports(snap));
                 return 0;
             }
             for p in &snap.ports {
-                println!("{}  [{}]  {}", p.name, p.spec, speed(p.capable));
+                println!(
+                    "{}  [{}]  {}",
+                    terminal_field(&p.name),
+                    terminal_field(&p.spec),
+                    speed(p.capable)
+                );
                 for d in snap.on_port(&p.id) {
-                    println!("    {} — {}  {}", d.name, speed(d.running), data::handle(d));
+                    println!(
+                        "    {} — {}  {}",
+                        terminal_field(&d.name),
+                        speed(d.running),
+                        data::handle(d)
+                    );
                 }
             }
         }
         Some("issues") => {
             if json {
-                print_json(&data::issues(&snap, &list));
+                print_json(&data::issues(snap, &list));
             } else {
                 for i in &list {
-                    println!("{:<8} {}\n         {}", i.kind.label(), i.title, i.advice);
+                    println!(
+                        "{:<8} {}\n         {}",
+                        i.kind.label(),
+                        terminal_field(&i.title),
+                        terminal_field(&i.advice)
+                    );
                 }
             }
             if !list.is_empty() {
@@ -377,7 +431,11 @@ pub fn run(args: Vec<String>) -> u8 {
             }
         }
         Some("report") => {
-            let meta = plugged_core::fleet::Meta {
+            if remote.is_some() && json {
+                println!("{}", report::json(snap, &list));
+                return 0;
+            }
+            let meta = || plugged_core::fleet::Meta {
                 host: plugged_probe::host_name(),
                 generated_at: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -391,7 +449,8 @@ pub fn run(args: Vec<String>) -> u8 {
                 return 2;
             }
             if let Some(dir) = to {
-                let json = plugged_core::fleet::report_json(&snap, &list, &meta);
+                let meta = meta();
+                let json = plugged_core::fleet::report_json(snap, &list, &meta);
                 let path =
                     std::path::Path::new(dir).join(plugged_core::fleet::file_name(&meta.host));
                 let tmp = path.with_extension("json.tmp");
@@ -408,13 +467,16 @@ pub fn run(args: Vec<String>) -> u8 {
                     }
                 };
             }
-            let out = if json {
-                plugged_core::fleet::report_json(&snap, &list, &meta)
+            let mut out = if json {
+                plugged_core::fleet::report_json(snap, &list, &meta())
             } else if has("--csv") {
-                report::csv(&snap)
+                report::csv(snap)
             } else {
-                report::markdown(&snap, &list)
+                report::markdown(snap, &list)
             };
+            if remote.is_some() {
+                out.retain(|ch| !ch.is_control() || ch == '\n');
+            }
             print!("{out}");
         }
         Some(other) => {
@@ -428,6 +490,12 @@ pub fn run(args: Vec<String>) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_fields_cannot_control_the_terminal() {
+        assert_eq!(terminal_field("Unidade\x1b[2J\r\n\u{9b}"), "Unidade [2J   ");
+        assert_eq!(terminal_field("ドライブ"), "ドライブ");
+    }
 
     #[test]
     fn every_command_has_a_help_page() {

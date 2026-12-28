@@ -46,7 +46,7 @@ SAFE BY DESIGN
 Plugged only reads. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, never writes to a disk, and never asks for administrator rights.
 
 PRIVATE BY DESIGN
-No account, no ads, no analytics, no telemetry. Plugged goes online only when you click Search online, which opens the search in your browser. The Store version doesn't check for updates itself, because the Store installs them. Serial numbers and drive labels never leave your computer, and reports leave them out.
+No account, ads, analytics or telemetry. The Store handles updates. Search online opens your browser. Remote view lets you share live hardware details with one friend using a temporary ID and passcode. Only share with someone you trust: raw device properties and OS IDs can contain serial numbers.
 
 Dark and light themes that follow Windows. Free and open source under the GNU AGPL 3.0: github.com/TriptoAfsin/plugged
 ```

@@ -5,7 +5,7 @@ description: Inspect this computer's hardware connections with the read-only `pl
 
 # Plugged
 
-`plugged` reports every port, link and device on this computer and whether each runs as fast as it can. It is read-only: it never changes a driver, a setting or a device, and never uses the network. On Windows it's `plugged.exe` in Plugged's `bin` folder (on PATH after the installer).
+`plugged` reports every port, link and device on this computer and whether each runs as fast as it can. It never changes a driver, a setting or a device. The local queries below use no network. Only `plugged remote` starts a peer session. On Windows it's `plugged.exe` in Plugged's `bin` folder (on PATH after the installer).
 
 ## Workflow
 

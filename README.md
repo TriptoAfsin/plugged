@@ -242,7 +242,25 @@ plugged leftovers               # Windows: remembered devices, pairings and driv
 plugged help                    # every command; plugged help <command> for one
 ```
 
-Every command takes `--json`, with stable fields (`plugged help json`).
+The hardware queries take `--json`, with stable fields (`plugged help json`).
+
+### Help a friend with Remote view
+
+**Host:** Open **Settings › Remote view › Host** and select **Start sharing**. Plugged generates a temporary Iroh ID and passcode. You can enter your own code first (8–64 visible ASCII characters). Send both privately to one friend. Anyone with both can see the full hardware snapshot, including raw properties and OS IDs that may contain serial numbers.
+
+**Guest:** Open **Settings › Remote view › Guest**, enter the ID and code, and select **Connect**. The cards, table, board, tree, filters, details and issues now show the Host’s hardware. Changes appear live when the Host supports them. Press **F5** to read again. Copy and export work, but you can’t eject devices or control the Host. **Disconnect** restores your computer’s view and discards the session log.
+
+Either person can use a terminal instead. The passcode prompt hides input. For a pipe, send the code on the first line of standard input, not as an argument.
+
+```bash
+plugged remote host                         # or add --passcode to choose a code
+plugged remote join <HOST_ID>               # summary, list, device, ports, issues, report, scan, quit
+plugged remote join <HOST_ID> list --json   # one reading, then disconnect
+```
+
+Both sides use [Iroh](https://docs.iroh.computer/concepts/address-lookup) public discovery and relays by default. For a private relay, enter the same HTTPS URL on both computers, or add `--relay https://relay.example.org` after `host` or the Host ID. Plugged uses only that relay and direct connections, without public discovery or fallback. Relays see connection metadata. The peers can see each other’s IP addresses even before the passcode check.
+
+Stop sharing, disconnect or press **Ctrl+C** to end the invitation. Five incorrect codes also end it. To reconnect, start a new invitation. For scripts, a failed remote session returns exit code 3. The `issues` command returns 1 only when it found issues.
 
 ### For AI agents (MCP)
 
@@ -274,7 +292,7 @@ If something doesn't build or run on your system, [open an issue](https://github
 
 ## Privacy
 
-No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices) and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
+No telemetry or accounts. Plugged goes online for updates, links and searches you open, and remote sessions you start. Turn off the daily check in Settings › Updates. Remote view shares unfiltered hardware data with your Guest, not with Plugged’s developers. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 

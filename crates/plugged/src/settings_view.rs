@@ -16,6 +16,7 @@ pub(super) enum Section {
     Notifications,
     Data,
     Fleet,
+    Remote,
     Agents,
     Updates,
     About,
@@ -34,12 +35,13 @@ const STEP: f32 = 34.0;
 const CLOSE_MS: u64 = 160;
 
 impl Section {
-    const TOP: [Section; 6] = [
+    const TOP: [Section; 7] = [
         Section::Appearance,
         Section::Devices,
         Section::Notifications,
         Section::Data,
         Section::Fleet,
+        Section::Remote,
         Section::Agents,
     ];
     const BOTTOM: [Section; 2] = [Section::Updates, Section::About];
@@ -56,6 +58,7 @@ impl Section {
             Section::Notifications => tr("notifications"),
             Section::Data => tr("log-and-data"),
             Section::Fleet => tr("fleet"),
+            Section::Remote => tr("remote-title"),
             Section::Agents => tr("agents"),
             Section::Updates => tr("updates"),
             Section::About => tr("about-plugged"),
@@ -69,6 +72,7 @@ impl Section {
             Section::Notifications => "warn",
             Section::Data => "history",
             Section::Fleet => "globe",
+            Section::Remote => "monitor",
             Section::Agents => "robot",
             Section::Updates => "refresh",
             Section::About => "info",
@@ -122,6 +126,7 @@ impl Main {
             return;
         }
         self.settings_closing = true;
+        self.remote.blur();
         self.language_open = false;
         let generation = self.settings_gen;
         cx.notify();
@@ -142,6 +147,7 @@ impl Main {
 
     fn set_section(&mut self, s: Section, cx: &mut Context<Self>) {
         if s != self.settings_section {
+            self.remote.blur();
             self.settings_prev = self.settings_section;
             self.settings_section = s;
             cx.notify();
@@ -275,7 +281,7 @@ impl Main {
                 self.update = UpdateState::Idle;
             }
             // Regenerate probe captions through the normal background path, not a manual Scan event.
-            let _ = self.refresh.try_send(());
+            self.refresh_source();
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             self.refresh_tray();
         }
@@ -731,6 +737,10 @@ impl Main {
                         !self.panel_hidden,
                         |m, on, cx| m.set_panel_hidden(!on, cx),
                     ))
+            }
+            Section::Remote => self.remote_settings(t, cx),
+            Section::Fleet | Section::Data if self.visiting() => {
+                col.child(help(tr("remote-unavailable")))
             }
             Section::Devices => col
                 .child(check(

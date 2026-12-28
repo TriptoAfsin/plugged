@@ -15,6 +15,7 @@ authors = ["Tripto Afsin and contributors"]
 [workspace.dependencies]
 plugged-core = { path = "crates/plugged-core" }
 plugged-probe = { path = "crates/plugged-probe" }
+plugged-remote = { path = "crates/plugged-remote" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gpui = "0.2.2"
@@ -29,7 +30,9 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [profile.release]
-lto = "thin"
+# Windows ships two executables, both with Iroh. Keep the pair under 25 MB.
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 

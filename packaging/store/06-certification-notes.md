@@ -16,7 +16,7 @@ How to test:
 4. Press Ctrl+F and type part of a device name to filter the list. Switch between the cards and table views in the title bar.
 5. Open a terminal and run: plugged list. The command prints the same device list.
 
-Network: Plugged makes no network requests by itself. It does not check for updates (the Store handles them). The only time it goes online is when the user clicks Search online, which opens the search in their browser. No analytics or telemetry, no data collection.
+Network: The Store handles updates. Search online opens the browser. Settings › Remote view or the remote command starts an encrypted Iroh session. The Host shares current hardware properties and OS IDs with one Guest who enters a temporary ID and passcode. The Guest can request a read-only scan, not control devices. Stop sharing or disconnect to end it. No analytics or telemetry.
 
 Privacy policy: https://github.com/TriptoAfsin/plugged/blob/main/PRIVACY.md
 Source code (AGPL-3.0): https://github.com/TriptoAfsin/plugged

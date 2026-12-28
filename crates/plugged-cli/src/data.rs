@@ -130,8 +130,8 @@ pub fn issue(i: &Issue, snap: &Snapshot) -> Value {
     json!({
         "device": d.map(handle),
         "device_name": d.map(|d| d.name.clone()),
-        "severity": format!("{:?}", i.severity).to_lowercase(),
-        "kind": i.kind.label().to_lowercase(),
+        "severity": i.severity,
+        "kind": i.kind,
         "title": i.title,
         "advice": i.advice,
     })
@@ -356,6 +356,16 @@ mod tests {
             Ok("NVIDIA GeForce RTX 5070")
         );
         assert!(find(&s, "nothing like it").is_err());
+    }
+
+    #[test]
+    fn issue_keys_are_not_translated() {
+        let s = snap();
+        plugged_core::i18n::MESSAGES.set_language(Some("de"), &[]);
+        let issues = plugged_core::issues(&s, &plugged_core::DropoutLog::default(), 0);
+        let output = summary(&s, &issues);
+        plugged_core::i18n::MESSAGES.set_language(Some("en"), &[]);
+        assert_eq!(output["issue_list"][0]["kind"], "speed");
     }
 
     #[test]

@@ -155,6 +155,12 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **Tree view** (the fourth view button, Ctrl+4): the table's columns (Device, Running at, Capable of, Status) with the Device column as an outline: controller (bold) › port › hub › device, 16 px indent per level, a chevron to fold, a 1 px `line` guide on the left of each level's children. Every row keeps the table's 30 px height and hairline. A row running below its best has `warn_bg` and its speed in `warn` wherever it sits in the chain; clicking a row selects the device. Folding is remembered per controller.
 - **Theme button:** sun in dark, moon in light. Long-press or right-click offers Follow system.
 
+### Remote view (F45)
+
+Settings › Remote view has a Host / Guest switch, passcode field and optional HTTPS relay. Guest also has a Host ID field. Show what a friend can read and how peers connect before the action. While waiting, the Host can copy the ID and passcode separately. Keep credentials out of the title, banner and log. Show connection progress, retryable errors and a way to cancel.
+
+Once connected, show a persistent strip above the hardware workspace: the role, a short peer ID and Stop sharing or Disconnect. The Guest sees the Host's hardware in the existing views, not a second dashboard. F5 asks the Host to read again. Keep local hardware actions out of the Guest's controls and command palette. Closing Settings doesn't end a session.
+
 ## Motion
 
 - Hover and press: 80 ms colour fades only.

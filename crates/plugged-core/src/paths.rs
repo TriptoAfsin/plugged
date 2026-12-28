@@ -143,12 +143,15 @@ pub fn mcp_enabled() -> bool {
     if std::env::var("PLUGGED_MCP").is_ok_and(|v| matches!(v.as_str(), "on" | "1" | "true")) {
         return true;
     }
-    settings_dir()
-        .map(|d| d.join("settings.json"))
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    settings()
         .and_then(|v| v.get("mcp").and_then(serde_json::Value::as_bool))
         .unwrap_or(false)
+}
+
+/// Read the desktop settings needed by terminal commands without changing them.
+pub fn settings() -> Option<serde_json::Value> {
+    let path = settings_dir()?.join("settings.json");
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
 #[cfg(test)]
