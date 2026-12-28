@@ -30,3 +30,8 @@ The patches and their off switches are described in tools/patch_gpui.py.
 ## Remote view (F45)
 
 On Windows x64, `cargo build --release --workspace --locked` with Rust 1.101 produced 14.4 MB of executables before F45 (app and console command combined). Linking Iroh into both took that to 36.5 MB. Optimising for size with thin LTO gave 27.2 MB. With `opt-level = "z"` and fat LTO, the app and command totalled 21.3 MB. Remote view starts its worker and opens sockets only when someone starts or joins a session.
+
+With sharing off, compared with `461f12c` on the same machine:
+
+- Windows x64: PowerShell `Measure-Command` around `plugged summary --json` took 1.08 s before and 1.12 s after (median of three warm runs). That includes process startup, a full probe and JSON output. This machine had 212 device rows with `list --all`, 26 visible, not the 100-device workload in the scan budget.
+- Linux x64: the first frame with populated cards took about 830 ms before and 800 ms after. Measured from launch to a 60 fps screen capture of a 1080 × 680 window, with a fresh settings and shader cache for each build. Both exceeded 400 ms under Xvfb with Mesa software rendering. This isn't a hardware-GPU measurement.

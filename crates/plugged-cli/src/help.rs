@@ -30,7 +30,7 @@ Options (on commands that print data):
   --ids              Include OS device IDs (they can contain serial numbers)
 
 Exit codes: 0 done; 1 issues found (issues) or a file couldn't be written;
-            2 wrong usage (unknown command, missing argument)
+            2 wrong usage (unknown command, missing argument); 3 (remote)
 
 Examples:
   plugged                              what's connected, and any problems

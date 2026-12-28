@@ -19,7 +19,18 @@ fn speed(s: Option<plugged_core::Speed>) -> String {
     s.map(|s| s.short()).unwrap_or_else(|| "—".into())
 }
 
+// Device strings may come from another computer. Keep control codes out of
+// terminal fields without modifying the shared snapshot or its JSON.
+fn terminal_field(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains(char::is_control) {
+        s.replace(char::is_control, " ").into()
+    } else {
+        s.into()
+    }
+}
+
 fn cut(s: &str, n: usize) -> String {
+    let s = terminal_field(s);
     if s.chars().count() <= n {
         format!("{s:<n$}")
     } else {
@@ -253,7 +264,7 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 list.len()
             );
             for i in &list {
-                println!("  {:<8} {}", i.kind.label(), i.title);
+                println!("  {:<8} {}", i.kind.label(), terminal_field(&i.title));
             }
             if cmd.is_none() {
                 println!("\nMore: plugged list, plugged issues, plugged help");
@@ -306,7 +317,7 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 println!("Nothing matches. Filter syntax: plugged help filter");
             }
             for n in &snap.notes {
-                println!("note: {n}");
+                println!("note: {}", terminal_field(n));
             }
         }
         Some("device") => {
@@ -314,7 +325,7 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
             let d = match data::find(snap, &key) {
                 Ok(d) => d,
                 Err(e) => {
-                    eprintln!("{e}");
+                    eprintln!("{}", terminal_field(&e));
                     return 2;
                 }
             };
@@ -323,7 +334,7 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 print_json(&v);
                 return 0;
             }
-            println!("{}  ({})", d.name, data::handle(d));
+            println!("{}  ({})", terminal_field(&d.name), data::handle(d));
             let line = |k: &str, val: &serde_json::Value| {
                 let text = match val {
                     serde_json::Value::Null => return,
@@ -332,7 +343,7 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                     serde_json::Value::Array(a) if a.is_empty() => return,
                     other => other.to_string(),
                 };
-                println!("  {} {text}", cut(k, 14));
+                println!("  {} {}", cut(k, 14), terminal_field(&text));
             };
             for k in [
                 "kind",
@@ -360,23 +371,23 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 println!(
                     "  {} {} {} {}",
                     cut("driver", 14),
-                    dr.service.as_deref().unwrap_or(""),
-                    dr.version.as_deref().unwrap_or(""),
-                    dr.provider.as_deref().unwrap_or("")
+                    terminal_field(dr.service.as_deref().unwrap_or("")),
+                    terminal_field(dr.version.as_deref().unwrap_or("")),
+                    terminal_field(dr.provider.as_deref().unwrap_or(""))
                 );
             }
             for (k, val) in &d.extra {
-                println!("  {} {val}", cut(&k.to_lowercase(), 14));
+                println!("  {} {}", cut(&k.to_lowercase(), 14), terminal_field(val));
             }
             for n in plugged_core::notes(d) {
-                println!("  note           {n}");
+                println!("  note           {}", terminal_field(&n));
             }
             for i in list.iter().filter(|i| i.device == d.id) {
                 println!(
                     "  {} {}\n                 {}",
                     cut(&format!("{:?}", i.severity).to_lowercase(), 14),
-                    i.title,
-                    i.advice
+                    terminal_field(&i.title),
+                    terminal_field(&i.advice)
                 );
             }
         }
@@ -386,9 +397,19 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 return 0;
             }
             for p in &snap.ports {
-                println!("{}  [{}]  {}", p.name, p.spec, speed(p.capable));
+                println!(
+                    "{}  [{}]  {}",
+                    terminal_field(&p.name),
+                    terminal_field(&p.spec),
+                    speed(p.capable)
+                );
                 for d in snap.on_port(&p.id) {
-                    println!("    {} — {}  {}", d.name, speed(d.running), data::handle(d));
+                    println!(
+                        "    {} — {}  {}",
+                        terminal_field(&d.name),
+                        speed(d.running),
+                        data::handle(d)
+                    );
                 }
             }
         }
@@ -397,7 +418,12 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                 print_json(&data::issues(snap, &list));
             } else {
                 for i in &list {
-                    println!("{:<8} {}\n         {}", i.kind.label(), i.title, i.advice);
+                    println!(
+                        "{:<8} {}\n         {}",
+                        i.kind.label(),
+                        terminal_field(&i.title),
+                        terminal_field(&i.advice)
+                    );
                 }
             }
             if !list.is_empty() {
@@ -441,13 +467,16 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
                     }
                 };
             }
-            let out = if json {
+            let mut out = if json {
                 plugged_core::fleet::report_json(snap, &list, &meta())
             } else if has("--csv") {
                 report::csv(snap)
             } else {
                 report::markdown(snap, &list)
             };
+            if remote.is_some() {
+                out.retain(|ch| !ch.is_control() || ch == '\n');
+            }
             print!("{out}");
         }
         Some(other) => {
@@ -461,6 +490,12 @@ fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_fields_cannot_control_the_terminal() {
+        assert_eq!(terminal_field("Unidade\x1b[2J\r\n\u{9b}"), "Unidade [2J   ");
+        assert_eq!(terminal_field("ドライブ"), "ドライブ");
+    }
 
     #[test]
     fn every_command_has_a_help_page() {

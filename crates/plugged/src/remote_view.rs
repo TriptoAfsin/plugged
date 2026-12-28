@@ -96,6 +96,22 @@ impl Main {
         self.remote.local.is_some()
     }
 
+    pub(super) fn quit_remote(&mut self, cx: &mut Context<Self>) -> gpui::Task<()> {
+        let session = self.remote.session.take().map(|(session, _)| session);
+        cx.background_executor().spawn(async move {
+            if let Some(session) = session {
+                session.finish();
+            }
+        })
+    }
+
+    pub(super) fn tray_source(&self) -> (Option<&Snapshot>, &[Issue], &History) {
+        match &self.remote.local {
+            Some(local) => (local.snap.as_ref(), &local.issues, &local.history),
+            None => (self.snap.as_ref(), &self.issues, &self.history),
+        }
+    }
+
     pub(super) fn publish_local(&self, snap: &Snapshot) {
         if !self.remote.guest
             && self.remote.peer.is_some()
@@ -258,6 +274,7 @@ impl Main {
         let k = &event.keystroke;
         let r = &mut self.remote;
         if k.key == "tab" {
+            window.focus(&self.focus);
             let first = if r.guest { Field::Id } else { Field::Code };
             r.field = Some(match (r.field, k.modifiers.shift) {
                 (Some(Field::Id), false) | (Some(Field::Relay), true) => Field::Code,

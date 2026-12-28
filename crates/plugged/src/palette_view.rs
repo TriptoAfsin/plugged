@@ -87,7 +87,15 @@ impl Main {
             action(tr("scan-hardware"), "F5", Cmd::Scan),
             action(tr("show-cards"), "Ctrl+1", Cmd::View(ViewMode::Cards)),
             action(tr("show-table"), "Ctrl+2", Cmd::View(ViewMode::Table)),
-            action(tr("show-board"), "Ctrl+3", Cmd::View(ViewMode::Board)),
+        ]);
+        if self.can_show_board() {
+            rows.push(action(
+                tr("show-board"),
+                "Ctrl+3",
+                Cmd::View(ViewMode::Board),
+            ));
+        }
+        rows.extend([
             action(tr("show-tree"), "Ctrl+4", Cmd::View(ViewMode::Tree)),
             action(tr("go-issues"), "", Cmd::Tab(Tab::Issues)),
             action(tr("go-log"), "", Cmd::Tab(Tab::Log)),

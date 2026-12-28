@@ -5,6 +5,7 @@
 <dict>
   <key>CFBundleName</key><string>Plugged</string>
   <key>CFBundleDisplayName</key><string>Plugged</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIdentifier</key><string>io.github.TriptoAfsin.Plugged</string>
   <key>CFBundleExecutable</key><string>plugged</string>
   <key>CFBundleIconFile</key><string>Plugged</string>
@@ -14,6 +15,7 @@
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>@REMOTE_LAN@</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Plugged lists your Bluetooth devices and their battery levels. It never connects to or changes them.</string>
 </dict>
 </plist>

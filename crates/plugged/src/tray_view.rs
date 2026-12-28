@@ -262,37 +262,24 @@ pub fn client_name(s: &plugged_core::paths::McpSession) -> String {
 impl Main {
     /// Show what's current in the tray: its dot and its menu.
     pub(crate) fn refresh_tray(&self) {
-        if self.visiting() {
-            return;
-        }
-        crate::tray::update(
-            self.issues
-                .iter()
-                .any(|i| i.severity != plugged_core::Severity::Info),
-            self.tray_summary(),
-        );
+        let summary = self.tray_summary();
+        crate::tray::update(summary.issue_count != 0, summary);
     }
 
     /// The tray menu's contents, now.
     pub(crate) fn tray_summary(&self) -> TraySummary {
-        let worth: Vec<&Issue> = self
-            .issues
+        let (snap, issues, history) = self.tray_source();
+        let worth: Vec<&Issue> = issues
             .iter()
             .filter(|i| i.severity != plugged_core::Severity::Info)
             .collect();
         let bluetooth = |id: &str, detail: &str| {
-            self.snap
-                .as_ref()
-                .and_then(|s| s.device(id))
+            snap.and_then(|s| s.device(id))
                 .map_or(detail.starts_with("Bluetooth"), |d| d.bus == Bus::Bluetooth)
         };
         TraySummary {
             language: plugged_core::i18n::MESSAGES.language(),
-            devices: self
-                .snap
-                .as_ref()
-                .map(|s| s.connected().count())
-                .unwrap_or(0),
+            devices: snap.map_or(0, |s| s.connected().count()),
             issue_count: worth.len(),
             issues: worth
                 .iter()
@@ -305,8 +292,7 @@ impl Main {
                     )
                 })
                 .collect(),
-            recent: self
-                .history
+            recent: history
                 .events
                 .iter()
                 .rev()
@@ -365,17 +351,14 @@ pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: 
         }
         main.update(cx, |m, cx| {
             match cmd {
-                TrayCmd::Scan => m.scan(cx),
+                TrayCmd::Scan if !m.visiting() => m.scan(cx),
                 TrayCmd::Settings => m.open_settings(None, cx),
                 TrayCmd::McpSettings => {
                     m.open_settings(Some(super::settings_view::Section::Agents), cx)
                 }
-                TrayCmd::Issues => m.tab = Tab::Issues,
-                TrayCmd::Select(id) => {
-                    if !m.visiting() {
-                        m.select(id, cx);
-                    }
-                }
+                TrayCmd::Issues if !m.visiting() => m.tab = Tab::Issues,
+                TrayCmd::Select(id) if !m.visiting() => m.select(id, cx),
+                TrayCmd::Scan | TrayCmd::Issues | TrayCmd::Select(_) => {}
                 TrayCmd::Open
                 | TrayCmd::Quit
                 | TrayCmd::ShowMenu

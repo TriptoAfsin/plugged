@@ -18,6 +18,18 @@ enum Input {
     Stop,
 }
 
+// A slow probe can leave several changes or rescans queued ahead of Ctrl+C.
+fn next_input(rx: &mpsc::Receiver<Input>) -> Result<Input, mpsc::RecvError> {
+    let first = rx.recv()?;
+    let scan = |event: &Input| matches!(event, Input::Changed | Input::Network(Event::Read));
+    if scan(&first)
+        && let Some(control) = rx.try_iter().find(|event| !scan(event))
+    {
+        return Ok(control);
+    }
+    Ok(first)
+}
+
 fn passcode() -> io::Result<String> {
     if io::stdin().is_terminal() {
         rpassword::prompt_password(format!("{}: ", tr("remote-code")))
@@ -113,15 +125,6 @@ pub fn run(args: &[String]) -> u8 {
         String::new()
     };
     let (tx, rx) = mpsc::channel();
-    let stop = tx.clone();
-    if ctrlc::set_handler(move || {
-        let _ = stop.send(Input::Stop);
-    })
-    .is_err()
-    {
-        eprintln!("{}", tr("remote-cli-interrupt"));
-        return 1;
-    }
     let network = tx.clone();
     let session = match Session::start(host, &code, relay.unwrap_or_default(), move |event| {
         let _ = network.send(Input::Network(event));
@@ -133,10 +136,15 @@ pub fn run(args: &[String]) -> u8 {
         }
     };
     drop(code);
+    if ctrlc::set_handler(session.interrupt_handler()).is_err() {
+        eprintln!("{}", tr("remote-cli-interrupt"));
+        session.finish();
+        return 3;
+    }
     let mut watcher = None;
     let mut snapshot = None;
     let status = loop {
-        match rx.recv() {
+        match next_input(&rx) {
             Ok(Input::Network(Event::Waiting { id, passcode })) => {
                 println!("{}: {id}", tr("remote-id"));
                 if !custom {
@@ -201,7 +209,7 @@ pub fn run(args: &[String]) -> u8 {
                 break if e == Error::Disconnected && (snapshot.is_some() || host.is_none()) {
                     0
                 } else {
-                    1
+                    3
                 };
             }
             Ok(Input::Stop | Input::Network(Event::Ended(Ok(())))) | Err(_) => break 0,
@@ -214,6 +222,22 @@ pub fn run(args: &[String]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_scans_merge_and_never_delay_stop() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Input::Changed).unwrap();
+        tx.send(Input::Network(Event::Read)).unwrap();
+        assert!(matches!(next_input(&rx), Ok(Input::Changed)));
+        assert!(rx.try_recv().is_err());
+        tx.send(Input::Network(Event::Read)).unwrap();
+        tx.send(Input::Changed).unwrap();
+        tx.send(Input::Network(Event::Ended(Ok(())))).unwrap();
+        assert!(matches!(
+            next_input(&rx),
+            Ok(Input::Network(Event::Ended(_)))
+        ));
+    }
 
     #[test]
     fn only_hardware_reads_are_available_to_guests() {

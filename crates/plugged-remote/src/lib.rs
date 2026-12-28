@@ -7,7 +7,7 @@ use std::{thread, time::Duration};
 use iroh::{
     Endpoint, EndpointAddr, NetReportConfig, RelayMode, RelayUrl,
     dns::DnsResolver,
-    endpoint::{Connection, RecvStream, SendStream, presets},
+    endpoint::{RecvStream, presets},
 };
 use plugged_core::{Snapshot, i18n::tr};
 use rand::Rng;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    sync::{oneshot, watch},
+    sync::watch,
     time::{sleep, timeout},
 };
 
@@ -72,7 +72,7 @@ struct Frame {
 }
 
 pub struct Session {
-    stop: oneshot::Sender<()>,
+    stop: watch::Sender<()>,
     updates: watch::Sender<Option<Frame>>,
     worker: thread::JoinHandle<()>,
 }
@@ -105,7 +105,7 @@ impl Session {
         } else {
             return Err(Error::Passcode);
         };
-        let (stop, cancel) = oneshot::channel();
+        let (stop, cancel) = watch::channel(());
         let (updates, rx) = watch::channel(None);
         let worker = thread::Builder::new()
             .name("plugged-remote".into())
@@ -139,9 +139,15 @@ impl Session {
         self.updates.send_replace(None);
     }
 
-    /// The terminal must give Iroh time to send the close before process exit.
+    /// Ctrl+C must reach the network worker even during a blocking OS probe.
+    pub fn interrupt_handler(&self) -> impl Fn() + Send + 'static {
+        let stop = self.stop.clone();
+        move || stop.send_replace(())
+    }
+
+    /// Give Iroh time to send the close before process exit.
     pub fn finish(self) {
-        let _ = self.stop.send(());
+        self.stop.send_replace(());
         let _ = self.worker.join();
     }
 }
@@ -151,7 +157,7 @@ async fn run(
     passcode: String,
     relay: Option<RelayUrl>,
     updates: watch::Receiver<Option<Frame>>,
-    mut cancel: oneshot::Receiver<()>,
+    mut cancel: watch::Receiver<()>,
     notify: &mut impl FnMut(Event),
 ) -> Result<(), Error> {
     let mut builder = if let Some(url) = relay {
@@ -175,7 +181,7 @@ async fn run(
     config.captive_portal_check = false;
     let endpoint = tokio::select! {
         biased;
-        _ = &mut cancel => return Ok(()),
+        _ = cancel.changed() => return Ok(()),
         r = builder.net_report_config(config).bind() => r.map_err(|_| Error::Unreachable)?,
     };
     let connected = async {
@@ -190,7 +196,7 @@ async fn run(
     };
     let result = tokio::select! {
         biased;
-        _ = cancel => Ok(()),
+        _ = cancel.changed() => Ok(()),
         result = connected => result,
     };
     endpoint.close().await;
@@ -218,25 +224,16 @@ fn parse_relay(input: &str) -> Result<Option<RelayUrl>, Error> {
     Ok(Some(url))
 }
 
-async fn authenticate(
-    conn: &Connection,
-    passcode: &str,
-) -> Result<(SendStream, RecvStream), Error> {
-    let (mut send, mut recv) = conn.accept_bi().await.map_err(|_| Error::Disconnected)?;
+async fn check_passcode(recv: &mut RecvStream, passcode: &str) -> Result<bool, Error> {
     let len = recv.read_u8().await.map_err(|_| Error::Disconnected)?;
     let mut bytes = [0; 64];
-    let code = bytes.get_mut(..usize::from(len)).ok_or(Error::Denied)?;
+    let Some(code) = bytes.get_mut(..usize::from(len)) else {
+        return Ok(false);
+    };
     recv.read_exact(code)
         .await
         .map_err(|_| Error::Disconnected)?;
-    if !bool::from(code.ct_eq(passcode.as_bytes())) {
-        let _ = send.write_u8(0).await;
-        let _ = send.finish();
-        let _ = timeout(Duration::from_secs(1), send.stopped()).await;
-        return Err(Error::Denied);
-    }
-    send.write_u8(1).await.map_err(|_| Error::Disconnected)?;
-    Ok((send, recv))
+    Ok(bool::from(code.ct_eq(passcode.as_bytes())))
 }
 
 async fn host_session(
@@ -254,18 +251,26 @@ async fn host_session(
         let incoming = endpoint.accept().await.ok_or(Error::Disconnected)?;
         let handshake = async {
             let conn = incoming.await.map_err(|_| Error::Disconnected)?;
-            let (send, recv) = authenticate(&conn, &passcode).await?;
-            Ok((conn, send, recv))
+            let (send, mut recv) = conn.accept_bi().await.map_err(|_| Error::Disconnected)?;
+            let valid = check_passcode(&mut recv, &passcode).await?;
+            Ok::<_, Error>((conn, send, recv, valid))
         };
-        match timeout(Duration::from_secs(10), handshake).await {
-            Ok(Ok(peer)) => break peer,
-            Ok(Err(Error::Denied)) => {
-                failures += 1;
-                if failures >= 5 {
-                    return Err(Error::Locked);
-                }
-            }
-            _ => continue,
+        let Ok(Ok((conn, mut send, recv, valid))) =
+            timeout(Duration::from_secs(10), handshake).await
+        else {
+            continue;
+        };
+        if valid {
+            send.write_u8(1).await.map_err(|_| Error::Disconnected)?;
+            break (conn, send, recv);
+        }
+        // Count the decision before waiting for any acknowledgement.
+        failures += 1;
+        let _ = send.write_u8(0).await;
+        let _ = send.finish();
+        let _ = timeout(Duration::from_secs(1), send.stopped()).await;
+        if failures >= 5 {
+            return Err(Error::Locked);
         }
     };
     drop(passcode);

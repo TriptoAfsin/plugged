@@ -260,7 +260,7 @@ plugged remote join <HOST_ID> list --json   # one reading, then disconnect
 
 Both sides use [Iroh](https://docs.iroh.computer/concepts/address-lookup) public discovery and relays by default. For a private relay, enter the same HTTPS URL on both computers, or add `--relay https://relay.example.org` after `host` or the Host ID. Plugged uses only that relay and direct connections, without public discovery or fallback. Relays see connection metadata. The peers can see each other’s IP addresses even before the passcode check.
 
-Stop sharing, disconnect or press **Ctrl+C** to end the invitation. Five incorrect codes also end it. To reconnect, start a new invitation.
+Stop sharing, disconnect or press **Ctrl+C** to end the invitation. Five incorrect codes also end it. To reconnect, start a new invitation. For scripts, a failed remote session returns exit code 3. The `issues` command returns 1 only when it found issues.
 
 ### For AI agents (MCP)
 

@@ -517,6 +517,7 @@ impl Main {
             }
         })
         .detach();
+        cx.on_app_quit(Self::quit_remote).detach();
         let appearance = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
         let activation = cx.observe_window_activation(window, |this, window, _| {
             this.window_active = window.is_window_active();
@@ -1030,7 +1031,15 @@ impl Main {
     }
 
     fn can_show_board(&self) -> bool {
-        self.visiting() || !cfg!(target_os = "macos")
+        if self.visiting() {
+            // Macs report neither a board nor lane sources. Some Linux boards
+            // expose PCIe lanes but have no DMI model.
+            self.snap.as_ref().is_some_and(|s| {
+                s.board.is_some() || s.devices.iter().any(|d| d.lanes_from.is_some())
+            })
+        } else {
+            !cfg!(target_os = "macos")
+        }
     }
 
     fn selected_device(&self) -> Option<&Device> {
@@ -1656,13 +1665,18 @@ impl Render for Main {
                 this.view = ViewMode::Tree;
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings(None, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                window.focus(&this.focus);
+                this.open_settings(None, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowAbout, _, cx| {
                 this.open_settings(Some(settings_view::Section::About), cx)
             }))
             .on_action(cx.listener(|this, _: &FocusFind, window, cx| {
-                window.focus(&this.find_focus);
-                cx.notify();
+                if !this.settings_open {
+                    window.focus(&this.find_focus);
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &SearchOnline, _, cx| this.search(cx)))
             .flex_1()

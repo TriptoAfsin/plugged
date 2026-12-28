@@ -65,6 +65,10 @@ def windows(v: str) -> None:
 
 
 def macos(v: str) -> None:
+    import json
+    from xml.sax.saxutils import escape
+    from check_locales import DIR, read
+
     app = DIST / "Plugged.app"
     if app.exists():
         shutil.rmtree(app)
@@ -74,7 +78,19 @@ def macos(v: str) -> None:
     res.mkdir()
     shutil.copy2(REL / "plugged", contents / "MacOS" / "plugged")
     plist = (PKG / "macos" / "Info.plist").read_text(encoding="utf8").replace("@VERSION@", v)
+    # macOS asks before a direct connection on the LAN. It reads the prompt
+    # from the app bundle, not the running app's Fluent bundle.
+    prompts = {p.stem: read(p)[0]["remote-lan"] for p in DIR.glob("*.ftl")}
+    plist = plist.replace("@REMOTE_LAN@", escape(prompts["en"]))
     (contents / "Info.plist").write_text(plist, encoding="utf8")
+    for tag, prompt in prompts.items():
+        lang = {"zh-CN": "zh-Hans", "zh-TW": "zh-Hant"}.get(tag, tag)
+        folder = res / f"{lang}.lproj"
+        folder.mkdir()
+        (folder / "InfoPlist.strings").write_text(
+            f'"NSLocalNetworkUsageDescription" = {json.dumps(prompt, ensure_ascii=False)};\n',
+            encoding="utf8",
+        )
     shutil.copy2(PKG / "macos" / "Plugged.icns", res / "Plugged.icns")
     shutil.copy2(ROOT / "LICENSE", res / "LICENSE.txt")
     shutil.copy2(ROOT / "NOTICE", res / "NOTICE.txt")
