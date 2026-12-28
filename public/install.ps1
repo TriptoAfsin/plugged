@@ -16,7 +16,9 @@
 # It installs the portable build: downloads the .zip from GitHub releases,
 # checks it against the release's SHA-256 checksums, unpacks it, adds a Start
 # menu shortcut and puts the `plugged` command on your PATH. For automatic
-# updates, prefer Scoop or the Microsoft Store.
+# updates, prefer Scoop or the Microsoft Store. Settings are kept in
+# %APPDATA%\Plugged, or in a `data` folder in -Dir when you choose one
+# outside %LOCALAPPDATA%\Programs; updating keeps them either way.
 param(
     [string]$Version = "",
     [string]$Dir = "$env:LOCALAPPDATA\Programs\Plugged-portable",
@@ -42,7 +44,7 @@ if ($Uninstall) {
     Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $lnk -Force -ErrorAction SilentlyContinue
     Set-UserPath $bin $true
-    Write-Host "Plugged (portable) removed. Settings stay in $env:APPDATA\Plugged."
+    Write-Host "Plugged (portable) removed. Settings in $env:APPDATA\Plugged, if any, stay."
     return
 }
 
@@ -83,6 +85,8 @@ try {
         Where-Object { $_.Path -and $_.Path.StartsWith($Dir, 'OrdinalIgnoreCase') } |
         Stop-Process -Force
     Expand-Archive "$tmp\$zip" -DestinationPath "$tmp\x" -Force
+    # A copy with its settings beside it: they go into the new one.
+    if (Test-Path "$Dir\data") { Copy-Item "$Dir\data" "$tmp\x\Plugged\data" -Recurse }
     Remove-Item $Dir -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory (Split-Path $Dir) -Force | Out-Null
     Move-Item "$tmp\x\Plugged" $Dir
