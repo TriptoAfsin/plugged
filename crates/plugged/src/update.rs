@@ -22,9 +22,17 @@
 //! macOS and Linux) rather than an HTTP and TLS stack in the app: no size
 //! cost, and the system's own certificate store. Nothing here touches
 //! hardware.
+//!
+//! FORK (riedling11/plugged): updates are switched off at build time by
+//! `UPDATES_DISABLED`. Every copy reports `Channel::Disabled`, so the app
+//! never schedules a check, never shows Install, and `fetch_latest` refuses
+//! before it runs curl. Set it to `false` to get upstream's behaviour back.
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+
+/// FORK: no update checks, downloads or installs in this build.
+pub const UPDATES_DISABLED: bool = true;
 
 /// The running version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -68,6 +76,8 @@ pub enum Channel {
     Store,
     /// Flatpak (software centre or `flatpak update`); no check.
     Flatpak,
+    /// FORK: this build has updates switched off (`UPDATES_DISABLED`).
+    Disabled,
 }
 
 impl Channel {
@@ -75,6 +85,9 @@ impl Channel {
     pub fn current() -> Channel {
         static C: std::sync::OnceLock<Channel> = std::sync::OnceLock::new();
         *C.get_or_init(|| {
+            if UPDATES_DISABLED {
+                return Channel::Disabled;
+            }
             if std::env::var_os("FLATPAK_ID").is_some() {
                 return Channel::Flatpak;
             }
@@ -93,7 +106,7 @@ impl Channel {
 
     /// Whether Plugged looks for new versions itself.
     pub fn checks(self) -> bool {
-        !matches!(self, Channel::Store | Channel::Flatpak)
+        !matches!(self, Channel::Store | Channel::Flatpak | Channel::Disabled)
     }
 
     /// The command that updates this copy, for the terminal.
@@ -112,6 +125,9 @@ impl Channel {
             Channel::Flatpak => {
                 Some("Your software centre installs new versions, or run: flatpak update")
             }
+            Channel::Disabled => Some(
+                "Updates are turned off in this build: it never checks for or installs new versions.",
+            ),
             _ => None,
         }
     }
@@ -316,6 +332,9 @@ fn newest(answers: Vec<Result<Release, String>>) -> Result<Release, String> {
 /// Ask all three places at once. Blocks for up to ~15 s: call it off the UI
 /// thread.
 pub fn fetch_latest() -> Result<Release, String> {
+    if UPDATES_DISABLED {
+        return Err("Updates are turned off in this build".into());
+    }
     let (site, github, page) = std::thread::scope(|s| {
         let site = s.spawn(|| get(SITE_LATEST, "application/json"));
         let page = s.spawn(|| redirect_of(RELEASES_PAGE));
@@ -581,6 +600,7 @@ mod tests {
             Channel::Download
         );
         assert!(!Channel::Store.checks() && !Channel::Flatpak.checks());
+        assert!(!Channel::Disabled.checks() && Channel::Disabled.hint().is_some());
         assert!(Channel::Scoop.checks() && Channel::Homebrew.command().is_some());
     }
 
@@ -600,5 +620,11 @@ mod tests {
             r.notes.len()
         );
         assert!(page.is_some());
+    }
+
+    #[test]
+    fn fork_updates_are_off() {
+        assert_eq!(Channel::current(), Channel::Disabled);
+        assert!(fetch_latest().is_err());
     }
 }

@@ -4,10 +4,10 @@ name: Release
 # A v* tag builds every download and publishes the release (modelled on
 # Kitab Reader's). Run it by hand to build the downloads as workflow
 # artifacts only, without touching releases.
+# FORK: tag pushes no longer publish a release or touch the package stores.
+# Run it by hand (Actions › Release › Run workflow) to get the downloads as
+# workflow artifacts.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 env:

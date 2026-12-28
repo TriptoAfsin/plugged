@@ -704,7 +704,13 @@ impl Main {
             tree_folded: Default::default(),
             place_gen: 0,
             update: match saved.latest {
-                Some(r) if crate::update::is_newer(&r) => UpdateState::Available(r),
+                // FORK: ignore a release an earlier, updating copy remembered.
+                Some(r)
+                    if crate::update::Channel::current().checks()
+                        && crate::update::is_newer(&r) =>
+                {
+                    UpdateState::Available(r)
+                }
                 _ => UpdateState::Idle,
             },
             update_auto: saved.update_check,

@@ -197,6 +197,10 @@ fn safe_version(v: &str) -> bool {
 /// takes: call it off the UI thread. On success the update is staged and
 /// goes in when Plugged quits.
 pub fn download(version: &str, method: &Method) -> Result<Staged, String> {
+    // FORK: never download an update.
+    if crate::update::UPDATES_DISABLED {
+        return Err("Updates are turned off in this build".into());
+    }
     if !safe_version(version) {
         return Err("The release's version number looks wrong".into());
     }
@@ -254,6 +258,10 @@ pub fn relaunch_after_install() {
 /// A helper waits for this process to end, installs, and opens Plugged again
 /// when Restart now asked for it.
 pub fn install_staged() -> std::io::Result<()> {
+    // FORK: never start an installer helper.
+    if crate::update::UPDATES_DISABLED {
+        return Ok(());
+    }
     let Some((staged, relaunch)) = STAGED.lock().ok().and_then(|mut s| s.take()) else {
         return Ok(());
     };

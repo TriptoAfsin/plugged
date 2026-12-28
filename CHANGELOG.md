@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Changed (fork: riedling11/plugged)
+- **Updates are off in this build.** No daily check, no downloads, no installer: `UPDATES_DISABLED` in `crates/plugged/src/update.rs` makes every copy report itself as not updating, Settings › Updates says so, and a release remembered by an earlier copy is ignored. The release workflow no longer runs on tags (no publishing to GitHub Releases, Scoop, Homebrew or the website); run it by hand for build artifacts.
+
 ## [0.9.6] - 2026-12-27
 
 ### Fixed
