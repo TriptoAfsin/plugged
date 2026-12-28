@@ -41,6 +41,9 @@ fn event_detail(history: &History, event: &Event) -> String {
 impl Main {
     /// Save the event log off the UI thread.
     pub(super) fn save_history(&self, cx: &mut Context<Self>) {
+        if self.visiting() {
+            return;
+        }
         let h = self.history.clone();
         cx.background_executor()
             .spawn(async move { crate::settings::save_history(&h) })
@@ -89,7 +92,11 @@ impl Main {
                     .min_w_0()
                     .text_size(px(11.5))
                     .text_color(t.faint)
-                    .child(tr("log-help")),
+                    .child(if self.visiting() {
+                        tr("remote-log")
+                    } else {
+                        tr("log-help")
+                    }),
             )
             .when(!self.history.events.is_empty(), |e| {
                 e.child(

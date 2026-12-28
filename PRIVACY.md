@@ -17,9 +17,7 @@ To show what's plugged in, Plugged reads, **without changing anything**:
 - the firmware's hardware tables (SMBIOS/DMI): the motherboard model, the processor model, memory modules and expansion slots;
 - battery levels that devices report, and whether paired Bluetooth devices are connected.
 
-The OS also exposes serial numbers, drive labels and similar identifiers. Plugged never puts them in searches and leaves them out of exported reports.
-
-All of this stays in memory on your computer while Plugged runs. It is never uploaded.
+OS device IDs and raw properties may contain serial numbers, drive labels and similar identifiers. They can appear in JSON reports and Remote view. Check reports before sharing them.
 
 ## 3. What Plugged stores
 
@@ -46,7 +44,11 @@ Delete the files and Plugged forgets. Reports and the `plugged report` command w
 
 ## 4. When Plugged goes online
 
-Plugged's only network connection of its own is the update check below. Otherwise it only hands a web address to your browser when you click one of these:
+**Remote view, off unless you start it.** Starting a Host or Guest session creates a temporary Iroh endpoint. By default, Iroh publishes the endpoint ID and relay address so peers can find each other. To skip public discovery and public relays, both people must enter the same custom HTTPS relay. Either way, Iroh tries to connect directly. Peers may learn each other’s IP addresses before the passcode check. Relays can see connection metadata such as IP addresses, endpoint IDs, timing and traffic volume, but not the encrypted passcode or hardware data.
+
+Anyone with the Host ID and passcode can join while the invitation is open. Only one Guest can join. The Host sends the current unfiltered hardware snapshot, including raw properties and OS IDs, and sends updates on changes and rescans. Plugged does not send the Host’s saved settings or event log. The Guest can copy and export what they see. Plugged does not save the remote session in local history, send it to Fleet or expose it through MCP. Stop sharing or disconnect to end the session. Plugged does not save the invitation or reconnect automatically. Copies or exports either person made can outlast the session.
+
+**Links.** Plugged hands a web address to your browser when you click one of these:
 
 - **Search online**: opens a search for the selected device's model and hardware ID on the engine you choose (Google, DuckDuckGo, Bing or devicehunt.com). The query never contains serial numbers, drive labels or user names.
 - **About → GitHub repository, Report an issue, Releases, Privacy, Terms, Download**: opens the project's pages on GitHub.
@@ -73,7 +75,7 @@ Because we hold no personal data about you, there is nothing for us to access, c
 
 ## 9. Security
 
-Plugged has no network service, makes no connection other than the update check and downloading an update it found, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
+Plugged accepts a remote Guest only while you are sharing. Five wrong passcodes cancel an invitation. The Guest can ask for a read-only scan but cannot run commands or control devices. To report a security problem, open an issue saying you have one (without the details) and we'll arrange a private way to receive them.
 
 ## 10. Changes
 

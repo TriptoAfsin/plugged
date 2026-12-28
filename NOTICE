@@ -17,6 +17,8 @@ Plugged is built with these libraries, among others listed in Cargo.lock:
 - smol, MIT or Apache 2.0.
 - Project Fluent (https://github.com/projectfluent/fluent-rs), MIT or Apache 2.0.
 - sys-locale (https://github.com/1Password/sys-locale), MIT or Apache 2.0.
+- Iroh (https://github.com/n0-computer/iroh), rand and ctrlc, MIT or Apache 2.0.
+- Tokio, MIT. rpassword, Apache 2.0. subtle, BSD 3-Clause.
 
 Parts of the packaging (tools/package.py, the installer's PATH handling and
 the release workflow) are adapted from Kitab Reader

@@ -18,6 +18,7 @@ Commands:
   issues             Issues only; exit code 1 when there are any
   leftovers          Windows: devices, pairings and drivers it keeps but doesn't use
   report             A full report: --md (default), --json or --csv
+  remote             remote host | remote join <HOST_ID> (plugged help remote)
   agents             A guide for AI agents and scripts that use this command
   skill              The same as an agent skill (SKILL.md) for Claude Code and others
   mcp                MCP server on stdin/stdout for AI apps (turn on: Settings › AI agents)
@@ -258,9 +259,6 @@ ISSUE: { device (handle), device_name, severity (bad|warn|info),
 ";
 
 pub const PRIVACY: &str = "\
-Privacy. Plugged sends nothing anywhere: no telemetry, no account. Nothing in
-this command uses the network.
-
 What an AI agent reads may be sent to its model's provider, so the agent
 output (list, device, issues, ports, leftovers and every MCP tool) leaves out
 anything that can carry a serial number: OS device IDs, raw OS properties and
@@ -272,8 +270,8 @@ files on your own machines and shares.
 ";
 
 /// A command's or topic's page.
-pub fn page(topic: &str) -> Option<&'static str> {
-    Some(match topic {
+pub fn page(topic: &str) -> Option<String> {
+    let page = match topic {
         "summary" => SUMMARY,
         "list" => LIST,
         "device" => DEVICE,
@@ -281,12 +279,21 @@ pub fn page(topic: &str) -> Option<&'static str> {
         "issues" => ISSUES,
         "leftovers" => LEFTOVERS,
         "report" => REPORT,
+        "remote" => return Some(super::remote::help()),
         "agents" => AGENTS,
         "skill" => SKILL,
         "mcp" => MCP,
         "filter" | "filters" => FILTER,
         "json" => JSON,
-        "privacy" => PRIVACY,
+        "privacy" => {
+            use plugged_core::i18n::tr;
+            return Some(format!(
+                "{}.\n{} (plugged help remote)\n\n{PRIVACY}",
+                tr("privacy-summary"),
+                tr("remote-notice")
+            ));
+        }
         _ => return None,
-    })
+    };
+    Some(page.to_owned())
 }

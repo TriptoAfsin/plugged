@@ -26,3 +26,7 @@ Machine: Windows 11, AMD Radeon integrated graphics and an NVIDIA GeForce RTX 50
 At 100 % the Zoom patch does nothing extra: one float comparison per input event, and the scale factor and viewport are computed as before. At other scales the renderer draws the same scene with a larger scale factor (glyphs and icons are rasterised once per size, as for a high-DPI display). Nothing new runs while idle.
 
 The patches and their off switches are described in tools/patch_gpui.py.
+
+## Remote view (F45)
+
+On Windows x64, `cargo build --release --workspace --locked` with Rust 1.101 produced 14.4 MB of executables before F45 (app and console command combined). Linking Iroh into both took that to 36.5 MB. Optimising for size with thin LTO gave 27.2 MB. With `opt-level = "z"` and fat LTO, the app and command totalled 21.3 MB. Remote view starts its worker and opens sockets only when someone starts or joins a session.

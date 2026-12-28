@@ -11,6 +11,7 @@
 mod data;
 mod help;
 mod mcp;
+mod remote;
 
 use plugged_core::{DropoutLog, issues, report};
 
@@ -29,7 +30,7 @@ fn cut(s: &str, n: usize) -> String {
 /// The overview, as `plugged help` prints it.
 pub const HELP: &str = help::OVERVIEW;
 
-const COMMANDS: [&str; 12] = [
+const COMMANDS: [&str; 13] = [
     "summary",
     "list",
     "device",
@@ -37,6 +38,7 @@ const COMMANDS: [&str; 12] = [
     "issues",
     "leftovers",
     "report",
+    "remote",
     "agents",
     "skill",
     "mcp",
@@ -71,6 +73,16 @@ fn print_json(v: &serde_json::Value) {
 /// Run a command; returns the process exit code.
 pub fn run(args: Vec<String>) -> u8 {
     let cmd = args.first().map(String::as_str);
+    let topic = if matches!(cmd, Some("help" | "--help" | "-h")) {
+        args.get(1).map(String::as_str)
+    } else {
+        cmd
+    };
+    if matches!(topic, Some("remote" | "privacy")) {
+        let saved = plugged_core::paths::settings();
+        let language = saved.as_ref().and_then(|s| s["language"].as_str());
+        plugged_core::i18n::MESSAGES.set_language(language, &plugged_probe::ui_languages());
+    }
     match cmd {
         Some("--version" | "-V" | "version") => {
             println!("plugged {}", env!("CARGO_PKG_VERSION"));
@@ -108,6 +120,15 @@ pub fn run(args: Vec<String>) -> u8 {
         print!("{p}");
         return 0;
     }
+    if cmd == Some("remote") {
+        return remote::run(&args[1..]);
+    }
+    execute(&args, None)
+}
+
+fn execute(args: &[String], remote: Option<&plugged_core::Snapshot>) -> u8 {
+    let cmd = args.first().map(String::as_str);
+    let has = |f: &str| args.iter().skip(1).any(|a| a == f);
     if let Some(bad) = args
         .iter()
         .skip(1)
@@ -203,12 +224,19 @@ pub fn run(args: Vec<String>) -> u8 {
         }
         _ => {}
     }
-    let snap = plugged_probe::snapshot();
-    let list = issues(&snap, &DropoutLog::default(), 0);
+    let local;
+    let snap = match remote {
+        Some(snap) => snap,
+        None => {
+            local = plugged_probe::snapshot();
+            &local
+        }
+    };
+    let list = issues(snap, &DropoutLog::default(), 0);
     match cmd {
         None | Some("summary") => {
             if json {
-                print_json(&data::summary(&snap, &list));
+                print_json(&data::summary(snap, &list));
                 return 0;
             }
             let visible: Vec<_> = snap.connected().collect();
@@ -232,9 +260,9 @@ pub fn run(args: Vec<String>) -> u8 {
             }
         }
         Some("list") => {
-            let devices = data::filtered(&snap, &list, &words.join(" "), has("--all"));
+            let devices = data::filtered(snap, &list, &words.join(" "), has("--all"));
             if json {
-                print_json(&data::list(&devices, &snap));
+                print_json(&data::list(&devices, snap));
                 return 0;
             }
             println!(
@@ -283,14 +311,14 @@ pub fn run(args: Vec<String>) -> u8 {
         }
         Some("device") => {
             let key = words.join(" ");
-            let d = match data::find(&snap, &key) {
+            let d = match data::find(snap, &key) {
                 Ok(d) => d,
                 Err(e) => {
                     eprintln!("{e}");
                     return 2;
                 }
             };
-            let v = data::device_full(d, &snap, &list, has("--ids"));
+            let v = data::device_full(d, snap, &list, has("--ids"));
             if json {
                 print_json(&v);
                 return 0;
@@ -354,7 +382,7 @@ pub fn run(args: Vec<String>) -> u8 {
         }
         Some("ports") => {
             if json {
-                print_json(&data::ports(&snap));
+                print_json(&data::ports(snap));
                 return 0;
             }
             for p in &snap.ports {
@@ -366,7 +394,7 @@ pub fn run(args: Vec<String>) -> u8 {
         }
         Some("issues") => {
             if json {
-                print_json(&data::issues(&snap, &list));
+                print_json(&data::issues(snap, &list));
             } else {
                 for i in &list {
                     println!("{:<8} {}\n         {}", i.kind.label(), i.title, i.advice);
@@ -377,7 +405,11 @@ pub fn run(args: Vec<String>) -> u8 {
             }
         }
         Some("report") => {
-            let meta = plugged_core::fleet::Meta {
+            if remote.is_some() && json {
+                println!("{}", report::json(snap, &list));
+                return 0;
+            }
+            let meta = || plugged_core::fleet::Meta {
                 host: plugged_probe::host_name(),
                 generated_at: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -391,7 +423,8 @@ pub fn run(args: Vec<String>) -> u8 {
                 return 2;
             }
             if let Some(dir) = to {
-                let json = plugged_core::fleet::report_json(&snap, &list, &meta);
+                let meta = meta();
+                let json = plugged_core::fleet::report_json(snap, &list, &meta);
                 let path =
                     std::path::Path::new(dir).join(plugged_core::fleet::file_name(&meta.host));
                 let tmp = path.with_extension("json.tmp");
@@ -409,11 +442,11 @@ pub fn run(args: Vec<String>) -> u8 {
                 };
             }
             let out = if json {
-                plugged_core::fleet::report_json(&snap, &list, &meta)
+                plugged_core::fleet::report_json(snap, &list, &meta())
             } else if has("--csv") {
-                report::csv(&snap)
+                report::csv(snap)
             } else {
-                report::markdown(&snap, &list)
+                report::markdown(snap, &list)
             };
             print!("{out}");
         }

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "plugged-remote"
+description = "Opt-in, read-only hardware sessions over Iroh."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+plugged-core = { workspace = true }
+# Keep Iroh's TLS provider, not its router port mapping.
+iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem", "platform-verifier"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "io-util"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rand = "0.9"
+subtle = "2"
+
+[lints]
+workspace = true

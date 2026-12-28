@@ -20,6 +20,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
+  # User-started Remote view sessions: Iroh discovery, relays and direct peers.
+  - --share=network
   - --device=dri
   # Read-only view of the hardware: sysfs is visible by default; device
   # nodes are needed for drive health and the udev change events.

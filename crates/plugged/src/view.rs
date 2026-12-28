@@ -249,6 +249,9 @@ mod fleet_view;
 #[path = "settings_view.rs"]
 mod settings_view;
 
+#[path = "remote_view.rs"]
+mod remote_view;
+
 #[path = "palette_view.rs"]
 mod palette_view;
 
@@ -299,6 +302,7 @@ fn engine_icon(path: &'static str, size: f32) -> impl IntoElement {
 }
 
 pub struct Main {
+    remote: remote_view::Remote,
     snap: Option<Snapshot>,
     issues: Vec<Issue>,
     /// Connects, disconnects, dropouts, speed changes and scans, 30 days
@@ -575,6 +579,7 @@ impl Main {
             .detach();
         }
         Main {
+            remote: remote_view::Remote::default(),
             language: saved.language,
             language_open: std::env::var("PLUGGED_SETTINGS").is_ok_and(|s| s == "language"),
             language_pressed_open: false,
@@ -732,23 +737,33 @@ impl Main {
         }
     }
 
-    fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
+    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+        // A local scan may finish after the Guest has switched sources.
+        if !self.visiting() {
+            self.publish_local(&snap);
+            self.apply_view(snap, cx);
+        }
+    }
+
+    fn apply_view(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
         if self.show_hidden {
             for d in &mut snap.devices {
                 d.hidden = false;
             }
         }
-        for d in &mut snap.devices {
-            // A name the user gave; the model name stays for searches.
-            if let Some(n) = self.names.get(&d.id) {
-                d.extra.insert(0, ("Model".into(), d.name.clone()));
-                d.name = n.clone();
-            }
-            // The motherboard, CPU and firmware aren't plugged in anywhere.
-            if d.bus != Bus::System
-                && let Some(p) = self.placements.get(&placement_key(d))
-            {
-                d.placement = Some(*p);
+        if !self.visiting() {
+            for d in &mut snap.devices {
+                // A name the user gave; the model name stays for searches.
+                if let Some(n) = self.names.get(&d.id) {
+                    d.extra.insert(0, ("Model".into(), d.name.clone()));
+                    d.name = n.clone();
+                }
+                // The motherboard, CPU and firmware aren't plugged in anywhere.
+                if d.bus != Bus::System
+                    && let Some(p) = self.placements.get(&placement_key(d))
+                {
+                    d.placement = Some(*p);
+                }
             }
         }
         let now = unix_now();
@@ -783,7 +798,7 @@ impl Main {
         let had_snapshot = self.snap.is_some();
         self.issues = issues(&snap, &self.history.dropouts, today);
         // New problems while the window isn't in front: a notification (F31).
-        if had_snapshot && self.notifications && !self.window_active {
+        if !self.visiting() && had_snapshot && self.notifications && !self.window_active {
             let new: Vec<&Issue> = self
                 .issues
                 .iter()
@@ -835,6 +850,9 @@ impl Main {
 
     /// The user says where a device is plugged in; remembered by port.
     fn set_placement(&mut self, id: &str, p: plugged_core::Placement, cx: &mut Context<Self>) {
+        if self.visiting() {
+            return;
+        }
         let Some(snap) = self.snap.as_mut() else {
             return;
         };
@@ -878,6 +896,10 @@ impl Main {
         });
         self.save_history(cx);
         cx.notify();
+        if self.visiting() {
+            self.refresh_source();
+            return;
+        }
         cx.spawn(async move |this, cx| {
             let snap = cx
                 .background_executor()
@@ -914,6 +936,9 @@ impl Main {
 
     /// Start renaming the selected device.
     fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visiting() {
+            return;
+        }
         let Some(d) = self.selected_device() else {
             return;
         };
@@ -955,7 +980,7 @@ impl Main {
                 }
             }
             self.snap = None;
-            self.apply(snap, cx);
+            self.apply_view(snap, cx);
         }
         cx.notify();
     }
@@ -996,12 +1021,16 @@ impl Main {
     /// A desktop board with a back panel, front panel and slots: not a Mac,
     /// laptop or tablet (DESIGN.md: the Board view's placement and drawing).
     fn desktop_board(&self) -> bool {
-        !cfg!(target_os = "macos")
+        self.can_show_board()
             && !self
                 .snap
                 .as_ref()
                 .and_then(|s| s.board.as_ref())
                 .is_some_and(|b| b.portable)
+    }
+
+    fn can_show_board(&self) -> bool {
+        self.visiting() || !cfg!(target_os = "macos")
     }
 
     fn selected_device(&self) -> Option<&Device> {
@@ -1010,6 +1039,9 @@ impl Main {
     }
 
     fn search(&self, cx: &mut App) {
+        if self.visiting() {
+            return;
+        }
         if let Some(d) = self.selected_device() {
             cx.open_url(&format!(
                 "{}{}",
@@ -1076,6 +1108,9 @@ impl Main {
     /// Safe eject (F33) through the system's own eject. Its absence
     /// afterwards isn't a dropout.
     fn eject(&mut self, cx: &mut Context<Self>) {
+        if self.visiting() {
+            return;
+        }
         let Some(d) = self.selected_device() else {
             return;
         };
@@ -1542,6 +1577,7 @@ impl Render for Main {
             .id("main")
             .key_context("Plugged")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::remote_key))
             .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
             .on_action(cx.listener(|this, _: &ShowCards, _, cx| {
                 this.view = ViewMode::Cards;
@@ -1553,7 +1589,7 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &ShowBoard, _, cx| {
                 // Macs have no PCIe slots or chipset link to map.
-                if !cfg!(target_os = "macos") {
+                if this.can_show_board() {
                     this.view = ViewMode::Board;
                     cx.notify();
                 }
@@ -1645,6 +1681,7 @@ impl Render for Main {
             .text_size(px(12.5))
             .relative()
             .child(title)
+            .when(self.remote.active(), |e| e.child(self.remote_strip(&t, cx)))
             .child(main)
             .children(resize_edges(window))
             .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
@@ -2047,7 +2084,7 @@ impl Main {
                         cx,
                     ))
                     // Macs have no PCIe slots or chipset link to map.
-                    .when(!cfg!(target_os = "macos"), |e| {
+                    .when(self.can_show_board(), |e| {
                         e.child(seg(
                             "board",
                             "board",
@@ -2894,6 +2931,9 @@ impl Main {
             (Tab::Issues, Some(self.issues.len())),
             (Tab::Log, Some(self.history.events.len())),
         ];
+        if self.visiting() {
+            return v;
+        }
         // Windows keeps devices and drivers after they're unplugged. No
         // count: it isn't known until the list is read.
         if cfg!(windows) {
@@ -4017,11 +4057,15 @@ impl Main {
                                 .into_any_element(),
                             None => div()
                                 .id("name")
-                                .cursor_pointer()
-                                .tooltip(tip(t, tr("rename-tip")))
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.start_rename(window, cx)
-                                }))
+                                .when(!self.visiting(), |name| {
+                                    name.cursor_pointer()
+                                        .tooltip(tip(t, tr("rename-tip")))
+                                        .on_click(cx.listener(
+                                            |this, _: &ClickEvent, window, cx| {
+                                                this.start_rename(window, cx)
+                                            },
+                                        ))
+                                })
                                 .child(
                                     line_w(d.name.clone(), PANEL_W - 28.0 - 46.0)
                                         .font_weight(FontWeight::SEMIBOLD)
@@ -4213,12 +4257,141 @@ impl Main {
             );
         }
         if let Some(place) = d.placement
+            && !self.visiting()
             && self.desktop_board()
         {
             p = p.child(self.placement_switch(t, &d.id, place, cx));
         }
         p = p.child(div().h(px(1.0)).flex_none().bg(t.line));
 
+        if !self.visiting() {
+            p = self.search_controls(p, t, d, cx);
+        }
+        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(28.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .rounded(px(8.0))
+                .bg(t.raised)
+                .shadow(t.elev())
+                .cursor_pointer()
+                .hover(|e| e.bg(t.hover))
+                .child(ico(glyph, 13.0, t.muted))
+                .child(label)
+        };
+        if !self.visiting() && d.removable && d.connected && d.eject.is_some() {
+            let busy = self.ejecting.as_deref() == Some(d.id.as_str());
+            p = p.child(
+                div()
+                    .id("eject")
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.0))
+                    .rounded(px(8.0))
+                    .bg(t.accent)
+                    .text_color(t.bg)
+                    .cursor_pointer()
+                    .when(busy, |e| e.opacity(0.6))
+                    .hover(|e| e.opacity(0.9))
+                    .tooltip(tip(t, tr("eject-tip")))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
+                    .child(ico("eject", 14.0, t.bg))
+                    .child(if busy {
+                        tr("ejecting")
+                    } else {
+                        tr("safe-eject")
+                    }),
+            );
+        }
+        if !self.visiting()
+            && let Some((id, msg, ok)) = &self.eject_note
+            && *id == d.id
+        {
+            p = p.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(if *ok { t.ok } else { t.warn })
+                    .child(msg.clone()),
+            );
+        }
+        let mut actions = div().flex().gap(px(6.0)).child(
+            button(
+                "copy",
+                if self.id_copied { "check" } else { "copy" },
+                if self.id_copied {
+                    tr("copied")
+                } else {
+                    tr("copy-id")
+                },
+            )
+            .tooltip(tip(
+                t,
+                keys(Self::copy_target(d).map_or(tr("copy-id-tip"), |c| c.0)),
+            ))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
+        );
+        if self.visiting() {
+            return p
+                .child(actions)
+                .child(self.raw_section(t, d, cx))
+                .into_any_element();
+        }
+        // The system's own tool for this device. Plugged only opens it;
+        // anything changed there is the user's doing in the OS's tool.
+        if cfg!(windows) && d.bus == Bus::System {
+            // The board, CPU and BIOS have no Device Manager entry of their
+            // own: Windows' System Information lists all three.
+            actions = actions.child(
+                button("msinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("windows-system-tip")))
+                    .on_click(|_, _, _| {
+                        let _ = std::process::Command::new("msinfo32.exe").spawn();
+                    }),
+            );
+        } else if cfg!(windows) {
+            let instance = d.instance_ids.first().cloned();
+            actions = actions.child(
+                button("devmgr", "external", tr("properties"))
+                    .tooltip(tip(t, tr("device-properties-tip")))
+                    .on_click(move |_, _, cx| match &instance {
+                        // Device Manager's own Properties sheet for one device.
+                        Some(id) => {
+                            let _ = std::process::Command::new("rundll32.exe")
+                                .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
+                                .spawn();
+                        }
+                        None => open_device_manager(cx),
+                    }),
+            );
+        } else if cfg!(target_os = "macos") {
+            actions = actions.child(
+                button("sysinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("mac-system-tip")))
+                    .on_click(|_, _, _| {
+                        let _ = std::process::Command::new("/usr/bin/open")
+                            .args(["-b", "com.apple.SystemProfiler"])
+                            .spawn();
+                    }),
+            );
+        }
+        p = p.child(actions);
+        p.child(self.raw_section(t, d, cx)).into_any_element()
+    }
+
+    fn search_controls(
+        &self,
+        mut p: gpui::Stateful<gpui::Div>,
+        t: &Theme,
+        d: &Device,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         // Search online: split button, engine menu, what it searches for.
         let engine = ENGINES[self.engine];
         p = p.child(
@@ -4332,115 +4505,7 @@ impl Main {
                 .text_color(t.faint)
                 .child(msg!("searches-for", query = &d.search_query)),
         );
-        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .flex_1()
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .rounded(px(8.0))
-                .bg(t.raised)
-                .shadow(t.elev())
-                .cursor_pointer()
-                .hover(|e| e.bg(t.hover))
-                .child(ico(glyph, 13.0, t.muted))
-                .child(label)
-        };
-        if d.removable && d.connected && d.eject.is_some() {
-            let busy = self.ejecting.as_deref() == Some(d.id.as_str());
-            p = p.child(
-                div()
-                    .id("eject")
-                    .h(px(30.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(7.0))
-                    .rounded(px(8.0))
-                    .bg(t.accent)
-                    .text_color(t.bg)
-                    .cursor_pointer()
-                    .when(busy, |e| e.opacity(0.6))
-                    .hover(|e| e.opacity(0.9))
-                    .tooltip(tip(t, tr("eject-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
-                    .child(ico("eject", 14.0, t.bg))
-                    .child(if busy {
-                        tr("ejecting")
-                    } else {
-                        tr("safe-eject")
-                    }),
-            );
-        }
-        if let Some((id, msg, ok)) = &self.eject_note
-            && *id == d.id
-        {
-            p = p.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(if *ok { t.ok } else { t.warn })
-                    .child(msg.clone()),
-            );
-        }
-        let mut actions = div().flex().gap(px(6.0)).child(
-            button(
-                "copy",
-                if self.id_copied { "check" } else { "copy" },
-                if self.id_copied {
-                    tr("copied")
-                } else {
-                    tr("copy-id")
-                },
-            )
-            .tooltip(tip(
-                t,
-                keys(Self::copy_target(d).map_or(tr("copy-id-tip"), |c| c.0)),
-            ))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
-        );
-        // The system's own tool for this device. Plugged only opens it;
-        // anything changed there is the user's doing in the OS's tool.
-        if cfg!(windows) && d.bus == Bus::System {
-            // The board, CPU and BIOS have no Device Manager entry of their
-            // own: Windows' System Information lists all three.
-            actions = actions.child(
-                button("msinfo", "external", tr("system-information"))
-                    .tooltip(tip(t, tr("windows-system-tip")))
-                    .on_click(|_, _, _| {
-                        let _ = std::process::Command::new("msinfo32.exe").spawn();
-                    }),
-            );
-        } else if cfg!(windows) {
-            let instance = d.instance_ids.first().cloned();
-            actions = actions.child(
-                button("devmgr", "external", tr("properties"))
-                    .tooltip(tip(t, tr("device-properties-tip")))
-                    .on_click(move |_, _, cx| match &instance {
-                        // Device Manager's own Properties sheet for one device.
-                        Some(id) => {
-                            let _ = std::process::Command::new("rundll32.exe")
-                                .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
-                                .spawn();
-                        }
-                        None => open_device_manager(cx),
-                    }),
-            );
-        } else if cfg!(target_os = "macos") {
-            actions = actions.child(
-                button("sysinfo", "external", tr("system-information"))
-                    .tooltip(tip(t, tr("mac-system-tip")))
-                    .on_click(|_, _, _| {
-                        let _ = std::process::Command::new("/usr/bin/open")
-                            .args(["-b", "com.apple.SystemProfiler"])
-                            .spawn();
-                    }),
-            );
-        }
-        p = p.child(actions);
-        p.child(self.raw_section(t, d, cx)).into_any_element()
+        p
     }
 
     /// Every property the system reported for the device (F55), folded
@@ -4518,6 +4583,7 @@ impl Main {
             return;
         };
         let text = match format {
+            "json" if self.visiting() => plugged_core::report::json(&snap, &self.issues),
             "json" => plugged_core::fleet::report_json(
                 &snap,
                 &self.issues,

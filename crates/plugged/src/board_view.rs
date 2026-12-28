@@ -128,7 +128,14 @@ impl Main {
         let title = board
             .map(|b| short_board(&b.model))
             .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| tr("this-computer").into());
+            .unwrap_or_else(|| {
+                if self.visiting() {
+                    tr("remote-host")
+                } else {
+                    tr("this-computer")
+                }
+                .into()
+            });
         let mem: Vec<&Device> = snap.visible().filter(|d| d.bus == Bus::Memory).collect();
         let mem_gb: f64 = mem
             .iter()

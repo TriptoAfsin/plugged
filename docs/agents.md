@@ -4,7 +4,8 @@ Plugged shows every port, link and device on this computer, and whether each
 runs as fast as it can. The `plugged` command gives the same data in a
 terminal, and `plugged mcp` serves it to AI apps over the Model Context
 Protocol. Everything here is read-only: no command or tool changes a driver,
-a setting or a device, and none uses the network.
+a setting or a device. These local queries and MCP never use the network.
+The separate `plugged remote` command starts a peer session. It is not an MCP tool.
 
 ## Which command answers which question
 

@@ -41,6 +41,7 @@ Plugged is a **viewer**. It reads. It never changes the system (section 3).
 | `plugged-theme` | Colour tokens, density, accent maths, the icon set. The only place colours are written. |
 | `plugged` | The GPUI app: main window, tray popover, settings. |
 | `plugged-cli` | The `plugged` command. Uses `plugged-core` and `plugged-probe`, no GPUI. |
+| `plugged-remote` | The on-demand Iroh session (F45) shared by the app and CLI. It carries snapshots from the Host's existing probe. |
 
 - No web view, no Electron, no background service, no kernel driver.
 - Probing runs on a background thread; the UI thread only renders.
@@ -148,6 +149,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F41 | Driver details | Driver name, file, version, date, provider; "No driver" issue with a search link. Read-only. | ✓ | ◐ (kext/dext name) | ✓ (kernel module) | M1 |
 | F42 | Name devices and ports | Rename any device or port ("Dock", "Desk keyboard"). Stored by stable identity (VID/PID + serial or port path). Never written to the OS. | ✓ | ✓ | ✓ | M2 |
 | F43 | Device history | First seen, last seen, total time connected, speeds seen, dropouts. Per device, 30 days. | ✓ | ✓ | ✓ | M2 |
+| F45 | Remote hardware view | One friend can view live hardware with the Host's temporary Iroh ID and passcode. Host and Guest can each use the window or terminal. The Guest can request a read-only scan but cannot control the Host. Disconnect restores local data. See §7. | ✓ | ✓ | ✓ | M2 |
 
 ### 5.5 Power users
 
@@ -212,8 +214,16 @@ sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/curr
 - **Scan (F5):** re-queries everything (section 3), diffs against the current model, reports the count of changes.
 - **Selection:** clicking a device selects it and opens the detail panel. Esc clears. Arrow keys move through the list or cards.
 - **Text never wraps** in rows, cells and card lines: one line, ellipsis, full text in a tooltip (DESIGN.md).
-- **Privacy:** no telemetry, no accounts. Network use: the daily update check and searches the user starts. Serials, volume labels and user names never leave the machine unless the user exports them on purpose.
+- **Privacy:** no telemetry, no accounts. Network use: updates, searches the user starts and explicit remote sessions (F45). Serials, volume labels and user names never leave the machine unless the user explicitly exports or shares a snapshot.
 - **Data on disk:** settings, names (F42) and the 30-day event log (F30, F43) in the OS's app-data folder (next to the exe in portable mode). Clear history in Settings.
+
+### Remote hardware view (F45)
+
+- A Host starts sharing in Settings › Remote view or with `plugged remote host`. Each invitation has a fresh endpoint ID and a generated passcode unless the Host supplies one. Neither is saved. The Host gives both to a friend outside Plugged. Only one Guest can join; five failed passcodes end the invitation.
+- The Guest enters the ID and passcode in Settings or uses `plugged remote join <id>`. No hardware is sent before the passcode is accepted on the encrypted connection. No accounts, background service, auto-start or automatic reconnection.
+- By default Iroh publishes the ID and relay address for lookup and tries to connect directly. A custom HTTPS relay must be set at both ends. In that mode dial the ID through that relay, with direct connections still enabled, no public discovery or fallback relay. Tell both people about network metadata and possible IP exposure before connecting.
+- Share the probe's current snapshot, including raw properties and OS IDs which may include serials. Never send saved settings, old events or credentials as part of the snapshot. Send a fresh reading on device changes and explicit rescan. The only Guest request after joining is a read-only rescan.
+- The Guest's hardware views, filters, issues, details, session log and manual exports use the Host's data. Settings and updates remain local. No device actions, local names or positions, Fleet, Leftovers, MCP forwarding, persisted events or notifications from the remote source. Either side can end the session. Discard remote data and resume local monitoring on disconnect or failure.
 
 ## 8. Release and packaging
 

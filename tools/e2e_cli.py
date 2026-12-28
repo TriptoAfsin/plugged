@@ -103,7 +103,7 @@ p = subprocess.run([BIN, "list", "--bogus"], capture_output=True, text=True)
 check(p.returncode == 2, "an unknown option exits 2")
 
 # Help: every command has a page, by both spellings.
-for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "agents", "skill", "mcp", "filter", "json", "privacy"]:
+for c in ["summary", "list", "device", "ports", "issues", "leftovers", "report", "remote", "agents", "skill", "mcp", "filter", "json", "privacy"]:
     check(len(run("help", c)) > 80, f"plugged help {c} has a page")
 check(run("list", "--help") == run("help", "list"), "plugged list --help is the list page")
 

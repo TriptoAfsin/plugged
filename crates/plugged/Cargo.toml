@@ -13,6 +13,7 @@ publish = false
 gpui = { workspace = true }
 plugged-core = { workspace = true }
 plugged-probe = { workspace = true }
+plugged-remote = { workspace = true }
 # Already in the tree through gpui: the change channel from the probe.
 smol = "2"
 anyhow = "1"

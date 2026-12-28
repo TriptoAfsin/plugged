@@ -262,6 +262,9 @@ pub fn client_name(s: &plugged_core::paths::McpSession) -> String {
 impl Main {
     /// Show what's current in the tray: its dot and its menu.
     pub(crate) fn refresh_tray(&self) {
+        if self.visiting() {
+            return;
+        }
         crate::tray::update(
             self.issues
                 .iter()
@@ -368,7 +371,11 @@ pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: 
                     m.open_settings(Some(super::settings_view::Section::Agents), cx)
                 }
                 TrayCmd::Issues => m.tab = Tab::Issues,
-                TrayCmd::Select(id) => m.select(id, cx),
+                TrayCmd::Select(id) => {
+                    if !m.visiting() {
+                        m.select(id, cx);
+                    }
+                }
                 TrayCmd::Open
                 | TrayCmd::Quit
                 | TrayCmd::ShowMenu

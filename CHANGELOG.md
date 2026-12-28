@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Remote view** (F45). Share live hardware with one friend using a temporary Iroh ID and passcode. Open Settings › Remote view or run `plugged remote`. Either side can stop at any time. The friend can see raw hardware properties, which may include serial numbers, but can't change your devices.
+
 ## [0.9.8] - 2026-12-28
 
 ### Added
