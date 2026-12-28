@@ -27,6 +27,7 @@ function Nav() {
           <a href="#tour">Tour</a>
           <a href="#safety">Safety</a>
           <a href="#privacy">Privacy</a>
+          <a href="#support">Support</a>
           <a href={SITE.changelog}>Changelog</a>
         </nav>
         <a className="icon-link icon-link--stars" href={SITE.repo} aria-label={repoLabel("Plugged", stars)}>
@@ -283,8 +284,8 @@ function Privacy() {
       <div className="section-head rise">
         <h2 id="privacy-title">Nothing leaves your computer.</h2>
         <p>
-          No telemetry, no accounts, nothing uploaded. Plugged only goes online when you click Search online or a link in
-          the About card.
+          No telemetry, no accounts, nothing uploaded. Plugged only goes online for a daily update check, which you can
+          turn off, and when you click Search online or a link.
         </p>
       </div>
       <div className="perf-notes rise">
@@ -427,6 +428,36 @@ function Downloads() {
   );
 }
 
+function Support() {
+  return (
+    <section className="wrap support" id="support" aria-labelledby="support-title">
+      <div className="support-copy rise">
+        <h2 id="support-title">Plugged is free. You can help keep it going.</h2>
+        <p>
+          If it saves you time, you can support the work. It pays for code signing, app store fees and servers.
+        </p>
+      </div>
+      <div className="dl-col rise">
+        <a className="dl" href={SITE.patreon}>
+          <span className="dl-label">Patreon</span>
+          <span className="dl-meta">Monthly</span>
+          <ArrowRight />
+        </a>
+        <a className="dl" href={SITE.supportkori}>
+          <span className="dl-label">SupportKori</span>
+          <span className="dl-meta">In taka</span>
+          <ArrowRight />
+        </a>
+        <a className="dl" href={SITE.repo}>
+          <span className="dl-label">Star it on GitHub</span>
+          <span className="dl-meta">Free</span>
+          <ArrowRight />
+        </a>
+      </div>
+    </section>
+  );
+}
+
 function Footer() {
   return (
     <footer className="footer">
@@ -443,6 +474,7 @@ function Footer() {
           <a href={SITE.repo}>GitHub</a>
           <a href={SITE.changelog}>Changelog</a>
           <a href={SITE.issues}>Report an issue</a>
+          <a href="#support">Support</a>
           <a href={SITE.privacy}>Privacy</a>
           <a href={SITE.terms}>Terms</a>
           <a href={SITE.license}>AGPL-3.0 licence</a>
@@ -468,6 +500,7 @@ export default function App() {
         <Safety />
         <Privacy />
         <Downloads />
+        <Support />
       </main>
       <Footer />
     </>

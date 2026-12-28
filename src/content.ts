@@ -14,6 +14,8 @@ export const SITE = {
   license: `${GH}/blob/main/LICENSE`,
   issues: `${GH}/issues`,
   store: "https://apps.microsoft.com/detail/9P38FWN441Z7",
+  patreon: "https://www.patreon.com/triptex",
+  supportkori: "https://www.supportkori.com/triptex",
 };
 
 export type Asset = { name: string; url: string; size: number };
