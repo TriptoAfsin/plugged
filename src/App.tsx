@@ -443,6 +443,11 @@ function Support() {
           <span className="dl-meta">Monthly</span>
           <ArrowRight />
         </a>
+        <a className="dl" href={SITE.patreonOnce}>
+          <span className="dl-label">Patreon</span>
+          <span className="dl-meta">One-time</span>
+          <ArrowRight />
+        </a>
         <a className="dl" href={SITE.supportkori}>
           <span className="dl-label">SupportKori</span>
           <span className="dl-meta">In taka</span>

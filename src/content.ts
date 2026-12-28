@@ -15,6 +15,7 @@ export const SITE = {
   issues: `${GH}/issues`,
   store: "https://apps.microsoft.com/detail/9P38FWN441Z7",
   patreon: "https://www.patreon.com/triptex",
+  patreonOnce: "https://www.patreon.com/triptex/posts/support-plugged-179593328",
   supportkori: "https://www.supportkori.com/triptex",
 };
 
