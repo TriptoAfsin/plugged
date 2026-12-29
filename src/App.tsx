@@ -372,6 +372,10 @@ function Downloads() {
             </>
           )}
         </p>
+        <p>
+          We're applying to the <a href="https://signpath.org">SignPath Foundation</a> for free signing of the Windows
+          downloads. See the <a href={SITE.signing}>Code signing policy</a>.
+        </p>
       </div>
       <div className="dl-grid">
         <div className="dl-col rise" {...yours("windows")}>
@@ -482,6 +486,7 @@ function Footer() {
           <a href="#support">Support</a>
           <a href={SITE.privacy}>Privacy</a>
           <a href={SITE.terms}>Terms</a>
+          <a href={SITE.signing}>Code signing policy</a>
           <a href={SITE.license}>AGPL-3.0 licence</a>
           <a href="https://t21.dev">t21.dev</a>
         </nav>

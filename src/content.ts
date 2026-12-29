@@ -11,6 +11,7 @@ export const SITE = {
   changelog: `${GH}/blob/main/CHANGELOG.md`,
   privacy: `${GH}/blob/main/PRIVACY.md`,
   terms: `${GH}/blob/main/TERMS.md`,
+  signing: `${GH}/blob/main/CODE_SIGNING.md`,
   license: `${GH}/blob/main/LICENSE`,
   issues: `${GH}/issues`,
   store: "https://apps.microsoft.com/detail/9P38FWN441Z7",

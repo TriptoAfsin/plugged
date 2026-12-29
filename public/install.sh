@@ -12,8 +12,9 @@
 #                     ~/Applications and the command in DIR/bin)
 #   --from-source     build that release from source instead (needs Rust and,
 #                     for the app on Linux, the libraries in README.md)
-#   --cli             only the `plugged` command, built from source: no GUI
-#                     libraries or GPU needed (servers, headless boxes)
+#   --cli             only the `plugged` command: no GUI libraries or GPU
+#                     needed (servers, headless boxes). Ready-made for Linux;
+#                     built from source on macOS and with --from-source
 #   --uninstall       remove what this script installed
 #
 # It downloads from GitHub releases, checks the file against the release's
@@ -39,7 +40,7 @@ while [ $# -gt 0 ]; do
         --prefix) PREFIX="${2:-}"; [ -n "$PREFIX" ] || die "--prefix needs a folder"; shift 2 ;;
         --prefix=*) PREFIX="${1#*=}"; shift ;;
         --from-source) SOURCE=1; shift ;;
-        --cli) CLI=1; SOURCE=1; shift ;;
+        --cli) CLI=1; shift ;;
         --uninstall | --remove) UNINSTALL=1; shift ;;
         -h | --help)
             say "Plugged installer. Options: --version X.Y.Z, --prefix DIR, --from-source, --cli, --uninstall"
@@ -93,6 +94,17 @@ if [ "$SOURCE" = 0 ] && [ "$ARCH" = other ]; then
     SOURCE=1
 fi
 
+# The command alone is ready-made for Linux only, from the release after 0.9.9.
+if [ "$CLI" = 1 ] && [ "$SOURCE" = 0 ]; then
+    cli="Plugged_${VERSION}_${ARCH}_cli"
+    if [ "$OS" != Linux ]; then
+        SOURCE=1
+    elif ! curl -fsSLI -o /dev/null "$BASE/$cli.tar.gz" 2>/dev/null; then
+        say "Plugged $VERSION has no ready-made command for Linux $ARCH; building it from source instead."
+        SOURCE=1
+    fi
+fi
+
 if [ "$SOURCE" = 1 ]; then
     command -v cargo >/dev/null 2>&1 || die "Rust isn't installed: get it from https://rustup.rs, then run this again"
     say "Downloading the source of Plugged $VERSION..."
@@ -130,6 +142,20 @@ verify() {
 
 case "$OS" in
     Linux)
+        if [ "$CLI" = 1 ]; then
+            say "Downloading the plugged command $VERSION for Linux $ARCH..."
+            curl -fSL --progress-bar "$BASE/$cli.tar.gz" -o "$TMP/$cli.tar.gz"
+            verify "$TMP/$cli.tar.gz"
+            tar -xzf "$TMP/$cli.tar.gz" -C "$TMP"
+            mkdir -p "$PREFIX/bin"
+            install -m755 "$TMP/$cli/plugged" "$PREFIX/bin/plugged"
+            say "The plugged command $VERSION is installed: $PREFIX/bin/plugged. Try: plugged tui"
+            case ":$PATH:" in
+                *":$PREFIX/bin:"*) ;;
+                *) say "Add $PREFIX/bin to your PATH to use it from anywhere." ;;
+            esac
+            exit 0
+        fi
         name="Plugged_${VERSION}_${ARCH}"
         say "Downloading Plugged $VERSION for Linux $ARCH..."
         curl -fSL --progress-bar "$BASE/$name.tar.gz" -o "$TMP/$name.tar.gz"
