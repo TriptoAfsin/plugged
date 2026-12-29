@@ -178,7 +178,7 @@ Every area that can scroll goes through `Main::scrolls` or `Bar` (`scrollbar.rs`
 
 ## Keyboard
 
-Tab and Shift+Tab go through every control in the order it's drawn; Enter and Space press it. The ring is 2 px of `accent` and shows only after Tab: a click never draws one, and gives the keys back to the list. Esc closes the topmost thing first: menu, sheet, find text, view.
+Tab and Shift+Tab go through every control, from the tiles down and the title bar last (Shift+Tab goes straight to it); Enter and Space press it. The ring is 2 px of `accent` and shows only after Tab: a click never draws one, and gives the keys back to the list. Esc closes the topmost thing first: menu, sheet, find text, view.
 
 ## Motion
 
