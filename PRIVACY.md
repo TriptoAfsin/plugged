@@ -40,7 +40,7 @@ One small settings file on your computer, `settings.json`, holding:
 
 If you turn on **Start when I sign in** (off by default), Plugged adds one startup entry to your user account, and removes it when you turn it off.
 
-Beside it, `events.json` holds the Log tab's events and drive dropouts from the last 30 days: when a device connected, disconnected, was ejected, dropped out or changed speed, with its name, port and speed (no serial numbers or drive labels). A device's details show its own events from it. It stays on this computer. Log › Clear history empties it, and Settings › Log and data › Keep a history of devices turns it off.
+Beside it, `events.json` holds the Log tab's events and drive dropouts from the last 30 days: when a device connected, disconnected, was ejected, dropped out or changed speed, with its name, port, speed and the system's ID for it (no drive labels; on some built-in cards that ID contains a serial number). A device's details show its own events from it. It stays on this computer. Log › Clear history empties it, and Settings › Log and data › Keep a history of devices turns it off.
 
 **Fleet (off unless you turn it on).** If you choose a Fleet folder and tick "Put this computer's report here", Plugged writes this computer's report (its name, devices, speeds and issues; no serial numbers or drive labels) into that folder whenever something is plugged in or out, so that other computers you run can read it. The folder is yours: Plugged sends nothing over the network itself, and whoever can open the folder can read the reports.
 
