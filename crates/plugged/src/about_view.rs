@@ -217,7 +217,7 @@ impl Main {
                             e.child(
                                 button("update-store", tr("open-store").into(), false)
                                     .tooltip(tip(t, tr("open-store-tip")))
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                                    .press(cx.listener(|_, _: &ClickEvent, _, cx| {
                                         cx.open_url("ms-windows-store://downloadsandupdates")
                                     })),
                             )
@@ -256,9 +256,7 @@ impl Main {
                 )
                 .when(checking, |e| e.gap(px(6.0)).child(spinner(12.0, t.muted)))
                 .tooltip(tip(t, tr("update-check-help")))
-                .on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(true, cx)),
-                ),
+                .press(cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(true, cx))),
             );
         let auto_row = div()
             .id("update-auto")
@@ -267,7 +265,7 @@ impl Main {
             .gap(px(8.0))
             .cursor_pointer()
             .text_color(t.muted)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_update_auto(!on, cx)))
+            .press(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_update_auto(!on, cx)))
             .child(
                 div()
                     .size(px(14.0))
@@ -289,7 +287,7 @@ impl Main {
                 button("update-restart", tr("restart-now").into(), true)
                     .flex_1()
                     .tooltip(tip(t, tr("restart-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.restart_to_update(cx)))
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| this.restart_to_update(cx)))
             } else {
                 button("update-downloading", tr("downloading").into(), true)
                     .flex_1()
@@ -302,50 +300,49 @@ impl Main {
             let url = r.url.clone();
             let notes = format!("{REPO}/blob/main/CHANGELOG.md");
             let mut row = div().flex().gap(px(8.0));
-            row = match channel.command() {
-                None if installer.is_some() => {
-                    row.child(
+            row =
+                match channel.command() {
+                    None if installer.is_some() => row.child(
                         button("update-install", tr("install").into(), true)
                             .flex_1()
                             .tooltip(tip(t, tr("install-tip")))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.start_install(false, cx)
                             })),
-                    )
-                }
-                Some(cmd) => row.child(
-                    button(
-                        "update-copy",
-                        if self.update_copied {
-                            tr("update-copied").into()
-                        } else {
-                            msg!("copy-cmd", command = cmd)
-                        },
-                        true,
-                    )
-                    .flex_1()
-                    .tooltip(tip(t, msg!("copy-cmd-tip", command = cmd)))
-                    .on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.copy_update_command(cmd, cx),
-                    )),
-                ),
-                None => row.child(
-                    button("update-download", tr("download").into(), true)
+                    ),
+                    Some(cmd) => row.child(
+                        button(
+                            "update-copy",
+                            if self.update_copied {
+                                tr("update-copied").into()
+                            } else {
+                                msg!("copy-cmd", command = cmd)
+                            },
+                            true,
+                        )
                         .flex_1()
-                        .tooltip(tip(t, tr("release-page-tip")))
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
-                ),
-            };
+                        .tooltip(tip(t, msg!("copy-cmd-tip", command = cmd)))
+                        .press(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| this.copy_update_command(cmd, cx),
+                        )),
+                    ),
+                    None => row.child(
+                        button("update-download", tr("download").into(), true)
+                            .flex_1()
+                            .tooltip(tip(t, tr("release-page-tip")))
+                            .press(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))),
+                    ),
+                };
             row = row.child(
                 button("update-notes", tr("whats-new").into(), false)
                     .tooltip(tip(t, tr("changelog-tip")))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&notes))),
+                    .press(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&notes))),
             );
             if self.update_pill().is_some() {
                 row = row.child(
                     button("update-skip", tr("skip").into(), false)
                         .tooltip(tip(t, tr("skip-tip")))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.skip_update(cx))),
+                        .press(cx.listener(|this, _: &ClickEvent, _, cx| this.skip_update(cx))),
                 );
             }
             col = col.child(row);
@@ -364,7 +361,7 @@ impl Main {
                 .cursor_pointer()
                 .text_color(t.muted)
                 .tooltip(tip(t, method.hint()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.set_update_install(!install_on, cx)
                 }))
                 .child(
@@ -404,7 +401,7 @@ impl Main {
                     .shadow(t.elev())
                     .hover(|e| e.bg(t.hover))
                     .tooltip(tip(t, msg!("open-url", url = format!("{REPO}{path}"))))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.open_url(&format!("{REPO}{path}"))
                     }))
                     .child(ico(icon_name, 13.0, t.muted))
@@ -424,7 +421,7 @@ impl Main {
                 .text_color(t.accent)
                 .hover(|e| e.underline())
                 .tooltip(tip(t, msg!("open-url", url = format!("{REPO}{path}"))))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                .press(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.open_url(&format!("{REPO}{path}"))
                 }))
                 .child(label)

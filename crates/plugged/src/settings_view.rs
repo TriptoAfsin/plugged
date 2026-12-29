@@ -12,6 +12,7 @@ use plugged_core::i18n::MESSAGES;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Section {
     Appearance,
+    Startup,
     Devices,
     Notifications,
     Data,
@@ -34,8 +35,9 @@ const STEP: f32 = 34.0;
 const CLOSE_MS: u64 = 160;
 
 impl Section {
-    const TOP: [Section; 6] = [
+    const TOP: [Section; 7] = [
         Section::Appearance,
+        Section::Startup,
         Section::Devices,
         Section::Notifications,
         Section::Data,
@@ -52,6 +54,7 @@ impl Section {
     pub(super) fn label(self) -> &'static str {
         match self {
             Section::Appearance => tr("appearance"),
+            Section::Startup => tr("startup"),
             Section::Devices => tr("devices"),
             Section::Notifications => tr("notifications"),
             Section::Data => tr("log-and-data"),
@@ -65,6 +68,7 @@ impl Section {
     fn icon(self) -> &'static str {
         match self {
             Section::Appearance => "sun",
+            Section::Startup => "power",
             Section::Devices => "plug",
             Section::Notifications => "warn",
             Section::Data => "history",
@@ -124,10 +128,11 @@ impl Main {
         self.settings_closing = true;
         self.language_open = false;
         let generation = self.settings_gen;
+        let out_ms = if self.motion() { CLOSE_MS } else { 0 };
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(CLOSE_MS))
+                .timer(Duration::from_millis(out_ms))
                 .await;
             let _ = this.update(cx, |m, cx| {
                 if m.settings_closing && m.settings_gen == generation {
@@ -187,7 +192,7 @@ impl Main {
             .capture_any_mouse_down(
                 cx.listener(|this, _, _, _| this.language_pressed_open = this.language_open),
             )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.language_open = !this.language_pressed_open;
                 cx.notify();
             }))
@@ -237,7 +242,7 @@ impl Main {
                         .cursor_pointer()
                         .when(on, |e| e.bg(t.sel_bg))
                         .hover(|e| e.bg(t.hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        .pick(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.language_open = false;
                             this.set_language(pref, cx);
                             cx.notify();
@@ -247,9 +252,16 @@ impl Main {
                 );
             }
             // Over the sheet, not pushing its rows down.
-            picker = picker.child(div().h(px(0.0)).child(
-                gpui::deferred(gpui::anchored().snap_to_window().child(menu)).with_priority(2),
-            ));
+            picker = picker.child(
+                div().h(px(0.0)).child(
+                    gpui::deferred(
+                        gpui::anchored()
+                            .snap_to_window()
+                            .child(menu_in("language-in", menu)),
+                    )
+                    .with_priority(2),
+                ),
+            );
         }
         picker.into_any_element()
     }
@@ -365,6 +377,62 @@ impl Main {
         self.scan(cx);
     }
 
+    fn set_animations(&mut self, on: Option<bool>, cx: &mut Context<Self>) {
+        self.animations = on;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.animations = on) })
+            .detach();
+        cx.notify();
+    }
+
+    fn set_density(&mut self, d: ui::Density, cx: &mut Context<Self>) {
+        self.density = d;
+        cx.background_executor()
+            .spawn(
+                async move { crate::settings::change(|s| s.density = d.key().map(str::to_string)) },
+            )
+            .detach();
+        cx.notify();
+    }
+
+    fn set_quiet(&mut self, quiet: (bool, u16, u16), cx: &mut Context<Self>) {
+        self.quiet = quiet;
+        cx.background_executor()
+            .spawn(async move {
+                crate::settings::change(|s| (s.quiet, s.quiet_from, s.quiet_to) = quiet)
+            })
+            .detach();
+        cx.notify();
+    }
+
+    fn set_keep_history(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.keep_history = on;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.keep_history = on) })
+            .detach();
+        cx.notify();
+    }
+
+    /// Start Plugged at sign-in, or stop (login.rs). The box shows what the
+    /// system has once it's done.
+    fn set_at_login(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.at_login = Some(on);
+        self.login_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (done, now) = cx
+                .background_executor()
+                .spawn(async move { (crate::login::set(on), crate::login::is_on()) })
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                m.at_login = Some(now);
+                m.login_error = done.err();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn set_notifications(&mut self, on: bool, cx: &mut Context<Self>) {
         self.notifications = on;
         cx.background_executor()
@@ -401,7 +469,7 @@ impl Main {
                     .top(px(to))
                     .rounded(px(8.0))
                     .bg(t.sel_bg)
-                    .with_animation(
+                    .moves(
                         motion_id(
                             "settings-rail",
                             &format!(
@@ -442,9 +510,7 @@ impl Main {
                     .text_size(px(12.5))
                     .text_color(if on { t.text } else { t.muted })
                     .when(!on, |e| e.hover(|e| e.bg(t.hover)))
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.set_section(s, cx)),
-                    )
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_section(s, cx)))
                     .child(ico(s.icon(), 13.0, if on { t.accent } else { t.faint }))
                     .child(div().flex_1().min_w_0().child(s.label()))
                     .when(badge, |e| {
@@ -509,7 +575,7 @@ impl Main {
                                     .cursor_pointer()
                                     .hover(|e| e.bg(t.hover))
                                     .tooltip(tip(t, tr("close-esc")))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                                         this.close_settings(cx)
                                     }))
                                     .child(ico("close", 13.0, t.muted)),
@@ -519,7 +585,7 @@ impl Main {
                         e.px(px(20.0))
                             .pb(px(10.0))
                             // Each section settles in as it's chosen.
-                            .child(body.with_animation(
+                            .child(body.moves(
                                 motion_id("settings-body", &format!("{:?}", self.settings_section)),
                                 settle(160),
                                 |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
@@ -551,7 +617,7 @@ impl Main {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.close_settings(cx)),
             )
-            .child(card.with_animation(
+            .child(card.moves(
                 motion_id("settings-card", &format!("{generation}{closing}")),
                 if closing {
                     settle(CLOSE_MS)
@@ -567,7 +633,7 @@ impl Main {
                     }
                 },
             ))
-            .with_animation(
+            .moves(
                 motion_id("settings-scrim", &format!("{generation}{closing}")),
                 if closing {
                     settle(CLOSE_MS)
@@ -609,7 +675,7 @@ impl Main {
                 .gap(px(8.0))
                 .py(px(6.0))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| f(this, !on, cx)))
+                .press(cx.listener(move |this, _: &ClickEvent, _, cx| f(this, !on, cx)))
                 .child(
                     div()
                         .size(px(14.0))
@@ -640,16 +706,31 @@ impl Main {
                 .child(label)
         };
         let col = div().flex().flex_col().text_size(px(12.5));
+        let group = || {
+            div()
+                .flex()
+                .gap(px(2.0))
+                .p(px(2.0))
+                .rounded(px(7.0))
+                .bg(t.well)
+        };
         match self.settings_section {
-            Section::Appearance => {
-                let group = || {
-                    div()
-                        .flex()
-                        .gap(px(2.0))
-                        .p(px(2.0))
-                        .rounded(px(7.0))
-                        .bg(t.well)
+            Section::Startup => {
+                let Some(on) = self.at_login else {
+                    return col.child(help(tr("startup-store")));
                 };
+                col.child(check("set-login", tr("start-at-login"), on, |m, on, cx| {
+                    m.set_at_login(on, cx)
+                }))
+                .child(help(tr("start-at-login-help")))
+                .children(self.login_error.clone().map(|e| {
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.warn)
+                        .child(msg!("start-at-login-error", error = e))
+                }))
+            }
+            Section::Appearance => {
                 let segment = |id: String, on: bool| {
                     div()
                         .id(SharedString::from(id))
@@ -671,7 +752,7 @@ impl Main {
                     let on = self.theme_pref == pref;
                     seg = seg.child(
                         segment(format!("theme-{label}"), on)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 this.set_theme(pref, cx)
                             }))
                             .child(label),
@@ -693,7 +774,7 @@ impl Main {
                             .border_2()
                             .border_color(if on { t.text } else { t.none })
                             .tooltip(tip(t, a.label()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 this.set_accent(a, cx)
                             }))
                             .child(div().size(px(14.0)).rounded_full().bg(a.swatch(t.mode))),
@@ -706,10 +787,39 @@ impl Main {
                     scale = scale.child(
                         segment(format!("scale-{n}"), on)
                             .px(px(7.0))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            .press(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.set_ui_scale(n, window, cx)
                             }))
                             .child(format!("{n}%")),
+                    );
+                }
+                let mut dens = group();
+                for d in ui::Density::ALL {
+                    let label = match d {
+                        ui::Density::Dense => tr("density-dense"),
+                        ui::Density::Compact => tr("density-compact"),
+                        ui::Density::Standard => tr("density-standard"),
+                    };
+                    dens = dens.child(
+                        segment(format!("density-{d:?}"), self.density == d)
+                            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.set_density(d, cx)
+                            }))
+                            .child(label),
+                    );
+                }
+                let mut anim = group();
+                for (id, label, pref) in [
+                    ("anim-system", tr("system"), None),
+                    ("anim-on", tr("on"), Some(true)),
+                    ("anim-off", tr("off"), Some(false)),
+                ] {
+                    anim = anim.child(
+                        segment(id.into(), self.animations == pref)
+                            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.set_animations(pref, cx)
+                            }))
+                            .child(label),
                     );
                 }
                 col.child(row(tr("theme"), seg.into_any_element()))
@@ -720,6 +830,10 @@ impl Main {
                     .child(help(tr("accent-help")))
                     .child(row(tr("scale"), scale.into_any_element()))
                     .child(help(tr("scale-help")))
+                    .child(row(tr("density"), dens.into_any_element()))
+                    .child(help(tr("density-help")))
+                    .child(row(tr("animations"), anim.into_any_element()))
+                    .child(help(tr("animations-help")))
                     .child(check(
                         "set-panel",
                         tr("settings-panel"),
@@ -738,36 +852,86 @@ impl Main {
             Section::Updates => col
                 .child(self.updates(t, cx))
                 .child(div().pt(px(8.0)).child(help(tr("update-check-help")))),
-            Section::Notifications => col
-                .child(check(
+            Section::Notifications => {
+                let (on, from, to) = self.quiet;
+                // A time with − and +, half an hour a press, round the clock.
+                let time = |id: &'static str, at: u16, set: fn(&mut (bool, u16, u16), u16)| {
+                    let step = |key: String, sign: &'static str, by: u16| {
+                        div()
+                            .id(SharedString::from(key))
+                            .size(px(22.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(5.0))
+                            .cursor_pointer()
+                            .hover(|e| e.bg(t.hover))
+                            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let mut q = this.quiet;
+                                set(&mut q, (at + by) % 1440);
+                                this.set_quiet(q, cx);
+                            }))
+                            .child(sign)
+                    };
+                    group()
+                        .items_center()
+                        .child(step(format!("{id}-less"), "−", 1440 - 30))
+                        .child(
+                            div()
+                                .w(px(44.0))
+                                .text_center()
+                                .font_family(MONO)
+                                .text_size(px(12.0))
+                                .child(format!("{:02}:{:02}", at / 60, at % 60)),
+                        )
+                        .child(step(format!("{id}-more"), "+", 30))
+                };
+                let hours = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(time("quiet-from", from, |q, v| q.1 = v))
+                    .child(div().text_color(t.faint).child("–"))
+                    .child(time("quiet-to", to, |q, v| q.2 = v));
+                col.child(check(
                     "set-notify",
                     tr("notify-problems"),
                     self.notifications,
                     |m, on, cx| m.set_notifications(on, cx),
                 ))
-                .child(help(tr("notify-help"))),
-            Section::Data => col.child(help(tr("settings-data-help"))).child(
-                div()
-                    .flex()
-                    .gap(px(8.0))
-                    .pt(px(4.0))
-                    .child(
-                        button("set-clear-log", tr("clear-history")).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.history.clear();
-                                this.save_history(cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .when_some(crate::settings::dir(), |e, dir| {
-                        e.child(button("set-open-dir", tr("open-folder")).on_click(
-                            move |_, _, cx| {
-                                cx.reveal_path(&dir);
-                            },
+                .child(help(tr("notify-help")))
+                .child(check("set-quiet", tr("quiet-hours"), on, |m, on, cx| {
+                    m.set_quiet((on, m.quiet.1, m.quiet.2), cx)
+                }))
+                .when(on, |e| {
+                    e.child(row(tr("quiet-times"), hours.into_any_element()))
+                })
+                .child(help(tr("quiet-help")))
+            }
+            Section::Data => col
+                .child(check(
+                    "set-history",
+                    tr("keep-history"),
+                    self.keep_history,
+                    |m, on, cx| m.set_keep_history(on, cx),
+                ))
+                .child(help(tr("settings-data-help")))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .pt(px(4.0))
+                        .child(button("set-clear-log", tr("clear-history")).press(
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.clear_history(cx)),
                         ))
-                    }),
-            ),
+                        .when_some(crate::settings::dir(), |e, dir| {
+                            e.child(button("set-open-dir", tr("open-folder")).press(
+                                move |_, _, cx| {
+                                    cx.reveal_path(&dir);
+                                },
+                            ))
+                        }),
+                ),
             Section::Fleet => col
                 .child(help(tr("settings-fleet-help")))
                 .child(
@@ -782,7 +946,7 @@ impl Main {
                         ),
                 )
                 .child(div().flex().pt(px(6.0)).child(
-                    button("set-fleet-open", tr("open-fleet")).on_click(cx.listener(
+                    button("set-fleet-open", tr("open-fleet")).press(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             this.close_settings(cx);
                             this.tab = Tab::Fleet;
@@ -823,7 +987,7 @@ impl Main {
                                     tr("copy")
                                 },
                             )
-                            .on_click(cx.listener(
+                            .press(cx.listener(
                                 move |this, _: &ClickEvent, _, cx| {
                                     this.copy_command(id.to_string(), text.to_string(), cx)
                                 },
@@ -865,7 +1029,7 @@ impl Main {
                             tr("mcp-switch-on")
                         },
                     ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mcp(!on, cx)))
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mcp(!on, cx)))
                     .child(
                         div()
                             .absolute()
@@ -875,23 +1039,24 @@ impl Main {
                             .rounded_full()
                             .bg(if on { t.bg } else { t.muted })
                             .shadow(t.elev())
-                            .with_animation(
+                            .moves(
                                 motion_id("mcp-knob", if on { "on" } else { "off" }),
                                 settle(160),
                                 move |e, d| e.left(px(knob_from + (knob_to - knob_from) * d)),
                             ),
                     );
                 let restart = (!live.is_empty()).then(|| {
-                    div().flex().pt(px(8.0)).child(
-                        button("mcp-restart", tr("mcp-restart")).on_click(cx.listener(
+                    div()
+                        .flex()
+                        .pt(px(8.0))
+                        .child(button("mcp-restart", tr("mcp-restart")).press(cx.listener(
                             |this, _: &ClickEvent, _, cx| {
                                 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                                 super::tray_view::end_mcp_sessions();
                                 this.mcp_live.borrow_mut().take();
                                 cx.notify();
                             },
-                        )),
-                    )
+                        )))
                 });
                 let skill_added = self.copied_cmd.as_deref() == Some("skill-add");
                 col.child(
@@ -950,7 +1115,7 @@ impl Main {
                                     tr("skill-copy")
                                 },
                             )
-                            .on_click(cx.listener(
+                            .press(cx.listener(
                                 |this, _: &ClickEvent, _, cx| {
                                     this.copy_command("skill-copy".into(), SKILL.into(), cx)
                                 },
@@ -966,7 +1131,7 @@ impl Main {
                                 },
                             )
                             .tooltip(tip(t, tr("skill-save")))
-                            .on_click(cx.listener(
+                            .press(cx.listener(
                                 |this, _: &ClickEvent, _, cx| {
                                     if add_skill_to_claude_code().is_ok() {
                                         // Shows "Added" for 2 s, like Copy.

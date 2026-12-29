@@ -124,9 +124,9 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
 | F20 | Bottleneck explainer | For a slow link, names the limit: port, hub, cable (where known), device or slot. One sentence. | ✓ | ✓ | ✓ | M1 |
-| F21 | Best free port | When a faster free port exists on the same machine, names it ("USB-C rear 1 does 10 Gbps"). Uses port capabilities, never guesses. | ✓ | ◐ | ✓ | M2 |
+| F21 | Best free port | When a faster free port exists on the same machine, names it in the issue's advice ("Rear USB · port 3 is free and does 10 Gbps"). Uses port capabilities, never guesses. | ✓ | ◐ | ✓ | M2 |
 | F22 | PCIe lane map | Slots and devices grouped by root port: CPU or chipset, generation, width, shared lanes where the topology shows them. | ✓ | ◐ | ✓ | M2 |
-| F23 | USB power budget | mA drawn (from the configuration descriptor) vs available per port and hub; issue when a bus-powered hub is over budget. | ✓ | ✓ | ✓ | M2 |
+| F23 | USB power budget | mA drawn (from the configuration descriptor) vs available per port and hub; issue when a bus-powered hub is over budget. The hub issue is Linux only: on Windows and macOS, reading it would need a request to the device. | ◐ | ✓ | ◐ | M2 |
 | F24 | USB-C charging details | Charger profiles (V/A/W), negotiated contract, cable e-marker (speed, current) where the OS exposes USB-PD. | ◐ (UCSI is mostly kernel-only; shows what's exposed) | ✓ | ✓ (`/sys/class/typec`, `usb_power_delivery`) | M3 |
 | F25 | Display link check | Whether the monitor gets its best mode (resolution, refresh, bit depth) over this link; names adapter or cable limits where known. | ✓ | ✓ | ◐ | M2 |
 | F26 | Live throughput | Read/write MB/s per drive while the detail panel or card is visible; stops when hidden. | ✓ | ✓ | ✓ | M2 |
@@ -138,7 +138,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F30 | Event log | Every connect, disconnect, dropout, speed change and scan, with time. Kept 30 days in a local file. Log tab. | ✓ | ✓ | ✓ | M1 |
 | F31 | Notifications | OS notifications on connect, disconnect, slow link, dropout. Each type can be turned off; quiet hours. Off for connect/disconnect by default. | ✓ | ✓ | ✓ | M1 |
 | F32 | Drive health (SMART) | NVMe health log and ATA SMART: temperature, % used, spare, media errors, power-on hours, overall verdict. Read-only queries only. "Needs administrator rights" when the OS requires it. | ✓ | ◐ (NVMe via IOKit; external drives often hide SMART) | ◐ (may need permission) | M2 |
-| F33 | Safe eject | Section 3. Button on the drive's card, detail panel and tray. | ✓ | ✓ | ✓ | M1 |
+| F33 | Safe eject | Section 3. In the detail panel, the right-click menu and the tray menu; the panel then says "Safe to unplug". | ✓ | ✓ | ✓ | M1 |
 
 ### 5.4 Identity
 
@@ -147,7 +147,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F40 | Offline ID database | `usb.ids` and `pci.ids` bundled and updated each release. Names for vendor and product when the OS has none. | ✓ | ✓ | ✓ | M1 |
 | F41 | Driver details | Driver name, file, version, date, provider; "No driver" issue with a search link. Read-only. | ✓ | ◐ (kext/dext name) | ✓ (kernel module) | M1 |
 | F42 | Name devices and ports | Rename any device or port ("Dock", "Desk keyboard"). Stored by stable identity (VID/PID + serial or port path). Never written to the OS. | ✓ | ✓ | ✓ | M2 |
-| F43 | Device history | First seen, last seen, total time connected, speeds seen, dropouts. Per device, 30 days. | ✓ | ✓ | ✓ | M2 |
+| F43 | Device history | Connects, disconnects, ejects, dropouts and speed changes per device, in its detail panel. 30 days, on this computer only; on by default, off or cleared in Settings. | ✓ | ✓ | ✓ | M2 |
 
 ### 5.5 Power users
 
@@ -167,7 +167,7 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
 | F60 | Auto-update | Checks at most once a day: `plugged.t21.dev/latest.json`, GitHub's API and the latest-release redirect, newest answer wins (as Kitab does). Installs updates by itself, on by default: the Windows installer, the Windows portable zip, macOS and the AppImage download the new release from GitHub, check it against `SHA256SUMS.txt` and install it when Plugged quits (or Restart now); "Install updates automatically" turns that off and leaves an Install button. Scoop and Homebrew copies never replace themselves and offer their update command; the .deb, .rpm and tarball open the release page. The check can be turned off. Store and Flatpak don't check. | ✓ | ✓ | ◐ (package managers update themselves) | M1 |
-| F61 | Start at login, tray only | Off by default. When on, starts hidden in the tray. | ✓ | ✓ | ✓ | M1 |
+| F61 | Start at login, tray only | Off by default. When on, starts hidden in the tray. A shortcut in the Startup folder (Windows), a LaunchAgent (macOS) or an autostart file (Linux): never the registry. Flatpak and Store copies use the system's own setting. | ✓ | ✓ | ✓ | M1 |
 | F62 | Density | Dense, Compact (default), Standard. | ✓ | ✓ | ✓ | M1 |
 | F63 | Accent colour | Presets plus any hex, adjusted for contrast (as Kitab). | ✓ | ✓ | ✓ | M2 |
 | F64 | Portable build | Windows `.zip` that runs without installing and keeps settings next to the exe. | ✓ | — | ✓ (`.tar.gz`, AppImage) | M1 |

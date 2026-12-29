@@ -17,6 +17,8 @@ pub(super) enum Cmd {
     Panel,
     Search,
     Copy,
+    Details,
+    Shortcuts,
     Export(&'static str),
     Updates,
     About,
@@ -96,6 +98,8 @@ impl Main {
             action(tr("show-details"), "Ctrl+D", Cmd::Panel),
             action(tr("search-selected"), "Ctrl+Shift+G", Cmd::Search),
             action(tr("copy-selected-id"), "Ctrl+Shift+C", Cmd::Copy),
+            action(tr("copy-selected-details"), "Ctrl+C", Cmd::Details),
+            action(tr("shortcuts"), "?", Cmd::Shortcuts),
             action(tr("export-markdown"), "", Cmd::Export("md")),
             action(tr("export-json"), "", Cmd::Export("json")),
             action(tr("export-csv"), "", Cmd::Export("csv")),
@@ -110,6 +114,7 @@ impl Main {
                 tr("settings-appearance"),
                 settings_view::Section::Appearance,
             ),
+            (tr("settings-startup"), settings_view::Section::Startup),
             (tr("settings-devices"), settings_view::Section::Devices),
             (tr("settings-updates"), settings_view::Section::Updates),
             (
@@ -200,6 +205,8 @@ impl Main {
             Cmd::Panel => self.set_panel_hidden(!self.panel_hidden, cx),
             Cmd::Search => self.search(cx),
             Cmd::Copy => self.copy_id(cx),
+            Cmd::Details => self.copy_details(cx),
+            Cmd::Shortcuts => self.shortcuts_open = true,
             Cmd::Export(f) => self.export(f, cx),
             Cmd::Updates => {
                 self.check_for_updates(true, cx);

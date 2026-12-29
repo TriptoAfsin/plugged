@@ -6,6 +6,20 @@ All notable changes to Plugged. Dates are UTC.
 
 ### Added
 - **Scrollbars**: the device list, table, tree, board, details panel, Settings and the command palette show one when there's more below. Drag it, or click the track to jump there.
+- **Port names you can find**: "Rear USB · port 3" instead of an ID, grouped by where they are (F03).
+- **A faster free port**: when a device is slow because of its port, the advice names a free one that's faster (F21).
+- **"Safe to unplug"** fills the details panel after Safe eject, and the tray menu lists the drives you can eject (F33).
+- **Device history** in the details panel: when it was connected, ejected or dropped out in the last 30 days. Kept only on this computer; turn it off in Settings › Log and data (F43).
+- **Right-click menu** on devices, and **Copy details** (Ctrl+C), without serial numbers.
+- **Keyboard**: Tab reaches every control, with a visible ring. `?` lists the shortcuts.
+- **Sort the table** by clicking a column.
+- **Start when I sign in**, hidden in the tray. Off by default (F61).
+- **Quiet hours** for notifications, **density** (Dense, Compact, Standard, F62) and an **Animations** switch that follows your system's reduced-motion setting.
+- **Hub power warning** on Linux, when the devices on a hub without its own power supply may ask for more than it gets (F23).
+
+### Changed
+- An issue opens its advice in place, with Show on the board and Copy details.
+- A device that has just connected flashes once, and one that's gone fades out.
 
 ## [0.9.10] - 2026-12-29
 

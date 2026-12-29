@@ -191,7 +191,7 @@ impl Main {
                     .when(on, |d| d.bg(t.raised).shadow(t.elev()))
                     .when(!on, |d| d.hover(|e| e.text_color(t.text)))
                     .tooltip(tip(t, tipt))
-                    .on_click(
+                    .press(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.set_board_mode(m, cx)),
                     )
                     .child(label),
@@ -1066,7 +1066,7 @@ impl Main {
                             Placement::Board => tr("plugged-board"),
                         },
                     ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.set_placement(&id, p, cx)
                     }))
                     .child(ico(p.icon(), 13.0, if on { t.text } else { t.faint }))

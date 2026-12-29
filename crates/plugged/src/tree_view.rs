@@ -30,15 +30,6 @@ fn parent_of(card: &Card, snap: &Snapshot) -> (String, String) {
     (bus.label().into(), label.into())
 }
 
-/// The port's spec without the group's own name at the end.
-fn port_spec(card: &Card) -> &str {
-    if card.id.starts_with("usb:") {
-        card.spec.rsplit_once(" · ").map_or("", |(speed, _)| speed)
-    } else {
-        &card.spec
-    }
-}
-
 impl Main {
     pub(super) fn tree(&self, t: &Theme, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
         let cols: [(&str, f32); 3] = [
@@ -98,7 +89,7 @@ impl Main {
             body = body.child(
                 div()
                     .id(("tree-g", gi))
-                    .h(px(30.0))
+                    .h(px(ui::density().row()))
                     .px(px(14.0))
                     .flex()
                     .items_center()
@@ -127,7 +118,7 @@ impl Main {
                 let slow = card.devices.iter().any(|d| d.is_slow());
                 body = body.child(
                     div()
-                        .h(px(30.0))
+                        .h(px(ui::density().row()))
                         .pl(px(34.0))
                         .pr(px(14.0))
                         .flex()
@@ -139,7 +130,7 @@ impl Main {
                         .child(ico(card.icon, 13.0, t.muted))
                         .child(
                             line_w(
-                                match port_spec(card) {
+                                match state::port_spec(card) {
                                     "" => card.name.clone(),
                                     spec => format!("{} · {spec}", card.name),
                                 },
@@ -168,62 +159,68 @@ impl Main {
                     let lvl = state::level(d);
                     let (_, fg) = level_colors(t, lvl);
                     let id = d.id.clone();
-                    body = body.child(
-                        div()
-                            .id(("tree-d", gi * 10_000 + ci * 100 + di))
-                            .h(px(30.0))
-                            .pl(px(54.0))
-                            .pr(px(14.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .border_b_1()
-                            .border_color(t.line)
-                            .cursor_pointer()
-                            .when(d.is_slow(), |e| e.bg(t.warn_bg))
-                            .when(on, |e| e.bg(t.sel_bg))
-                            .when(!on, |e| e.hover(|e| e.bg(t.row_hover)))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.select(id.clone(), cx)
-                            }))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .border_l_1()
-                                    .border_color(t.line)
-                                    .pl(px(10.0))
-                                    .child(ico(d.kind.icon(), 13.0, t.muted))
-                                    .child(line_w(d.name.clone(), name_w - 76.0)),
+                    let menu_id = d.id.clone();
+                    let row = div()
+                        .id(("tree-d", gi * 10_000 + ci * 100 + di))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.open_device_menu(menu_id.clone(), e.position, cx)
+                            }),
+                        )
+                        .h(px(ui::density().row()))
+                        .pl(px(54.0))
+                        .pr(px(14.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .border_b_1()
+                        .border_color(t.line)
+                        .cursor_pointer()
+                        .when(d.is_slow(), |e| e.bg(t.warn_bg))
+                        .when(on, |e| e.bg(t.sel_bg))
+                        .when(!on, |e| e.hover(|e| e.bg(t.row_hover)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.select(id.clone(), cx)
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .border_l_1()
+                                .border_color(t.line)
+                                .pl(px(10.0))
+                                .child(ico(d.kind.icon(), 13.0, t.muted))
+                                .child(line_w(d.name.clone(), name_w - 76.0)),
+                        )
+                        .child(
+                            line_w(speed(d.running), 112.0)
+                                .font_family(MONO)
+                                .text_size(px(11.5))
+                                .text_color(if d.is_slow() { t.warn } else { t.text }),
+                        )
+                        .child(
+                            line_w(speed(d.capable), 104.0)
+                                .font_family(MONO)
+                                .text_size(px(11.5))
+                                .text_color(t.faint),
+                        )
+                        .child(
+                            line_w(
+                                match lvl {
+                                    Level::Bad if !d.has_driver => tr("no-driver").to_string(),
+                                    Level::Bad => msg!("problem-code", code = d.problem),
+                                    Level::Warn => tr("slow").to_string(),
+                                    _ => tr("ok").to_string(),
+                                },
+                                90.0,
                             )
-                            .child(
-                                line_w(speed(d.running), 112.0)
-                                    .font_family(MONO)
-                                    .text_size(px(11.5))
-                                    .text_color(if d.is_slow() { t.warn } else { t.text }),
-                            )
-                            .child(
-                                line_w(speed(d.capable), 104.0)
-                                    .font_family(MONO)
-                                    .text_size(px(11.5))
-                                    .text_color(t.faint),
-                            )
-                            .child(
-                                line_w(
-                                    match lvl {
-                                        Level::Bad if !d.has_driver => tr("no-driver").to_string(),
-                                        Level::Bad => msg!("problem-code", code = d.problem),
-                                        Level::Warn => tr("slow").to_string(),
-                                        _ => tr("ok").to_string(),
-                                    },
-                                    90.0,
-                                )
-                                .text_color(fg),
-                            ),
-                    );
+                            .text_color(fg),
+                        );
+                    body = body.child(self.row_motion(t, &d.id, row));
                 }
             }
         }
@@ -258,6 +255,6 @@ mod tests {
             parent_of(&card, &Snapshot::default()),
             ("usb:root".into(), "USB · controlador 1".into())
         );
-        assert_eq!(port_spec(&card), "USB 2.0 · High Speed");
+        assert_eq!(state::port_spec(&card), "USB 2.0 · High Speed");
     }
 }

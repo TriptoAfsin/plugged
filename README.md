@@ -49,9 +49,9 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Fleet**: many computers in one view through a shared folder, worst first. No server, no account.
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines, with an interactive screen (`plugged tui`).
-- **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Scan, Settings and the MCP server's status.
+- **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Safe eject, Scan, Settings and the MCP server's status.
 - **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
-- **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,).
+- **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,). Press `?` for every shortcut.
 
 <table>
   <tr>
@@ -99,9 +99,9 @@ Plugged **only reads**. It never installs, updates or disables drivers, never ch
 
 | | |
 |---|---|
-| **Done** (Windows, macOS, Linux) | Inventory, motherboard, CPU and BIOS details, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill |
+| **Done** (Windows, macOS, Linux) | Inventory, motherboard, CPU and BIOS details, running vs capable speeds, display refresh rate check, speed notes, cards, table and Board views (PCIe lane map), KPI strip and Issues, drive dropouts, bottleneck explainer, Free ports, Search online, Scan and live updates, event log, Safe eject, network link speed, duplex, errors and Wi-Fi, drive health, notifications, Leftovers (Windows), Fleet, device names, raw properties, USB power draw, filter syntax, Markdown/JSON/CSV export, the `plugged` command, dark and light themes, update check, installers for every system plus Homebrew, Scoop, Flatpak and a portable build, tray icon and menu, Settings, accent colours, command palette, tree view, Back and Forward, MCP server and agent skill, best free port, device history, start at sign-in, density |
 | **In progress** | Exact USB top speeds on macOS |
-| **Next** | Best free port (naming the faster port to move a device to), display resolution and bit depth over the link, live throughput, device history, USB-C charging and cable details where the system exposes them |
+| **Next** | Display resolution and bit depth over the link, live throughput, USB-C charging and cable details where the system exposes them |
 
 The full list, with what "done" means for each feature and per-system support, is in [SPECIFICATION.md §5](SPECIFICATION.md#5-features).
 

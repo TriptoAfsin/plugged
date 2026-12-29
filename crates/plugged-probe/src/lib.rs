@@ -15,6 +15,7 @@ use plugged_core::Snapshot;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod bt_common;
 mod common;
+pub mod desktop;
 mod ids;
 mod locale;
 mod smbios;

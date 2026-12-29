@@ -16,7 +16,7 @@ fn event_name(event: &Event) -> &str {
     }
 }
 
-fn event_detail(history: &History, event: &Event) -> String {
+pub(super) fn event_detail(history: &History, event: &Event) -> String {
     // The log records the return time, the tracker records when the device left.
     // Use the measured gap, not a number parsed out of a translated sentence.
     if event.kind == EventKind::Dropout
@@ -38,7 +38,26 @@ fn event_detail(history: &History, event: &Event) -> String {
     event.detail.clone()
 }
 
+/// An event's icon and its colour.
+pub(super) fn event_look(t: &Theme, kind: EventKind) -> (&'static str, Hsla) {
+    match kind {
+        EventKind::Connected => ("plug", t.ok),
+        EventKind::Disconnected => ("plug", t.muted),
+        EventKind::Dropout => ("dropout", t.bad),
+        EventKind::SpeedChange => ("bolt", t.warn),
+        EventKind::Ejected => ("eject", t.muted),
+        EventKind::Scan => ("refresh", t.muted),
+    }
+}
+
 impl Main {
+    /// Add to the log, unless Settings › Log and data turned it off.
+    pub(super) fn record(&mut self, e: Event) {
+        if self.keep_history {
+            self.history.push(e);
+        }
+    }
+
     /// Save the event log off the UI thread.
     pub(super) fn save_history(&self, cx: &mut Context<Self>) {
         let h = self.history.clone();
@@ -47,7 +66,7 @@ impl Main {
             .detach();
     }
 
-    fn clear_history(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn clear_history(&mut self, cx: &mut Context<Self>) {
         self.history.clear();
         // Today's dropout count goes too.
         if let Some(snap) = &self.snap {
@@ -60,7 +79,7 @@ impl Main {
     }
 
     /// "Today", "Yesterday" or "28 Nov 2026" for the day `at` falls on.
-    fn day_label(&self, at: u64) -> String {
+    pub(super) fn day_label(&self, at: u64) -> String {
         let date = |u: u64| {
             let (y, m, d, _, _) = civil(u, self.utc_offset);
             (y, m, d)
@@ -106,7 +125,7 @@ impl Main {
                         .shadow(t.elev())
                         .hover(|e| e.bg(t.hover))
                         .tooltip(tip(t, tr("forget-events")))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_history(cx)))
+                        .press(cx.listener(|this, _: &ClickEvent, _, cx| this.clear_history(cx)))
                         .child(tr("clear-history")),
                 )
             });
@@ -164,19 +183,19 @@ impl Main {
                 day = label;
             }
             let (_, _, _, h, m) = civil(e.at, self.utc_offset);
-            let (fg, bg, glyph) = match e.kind {
-                EventKind::Connected => (t.ok, t.ok_bg, "plug"),
-                EventKind::Disconnected => (t.muted, t.neutral_bg, "plug"),
-                EventKind::Dropout => (t.bad, t.bad_bg, "dropout"),
-                EventKind::SpeedChange => (t.warn, t.warn_bg, "bolt"),
-                EventKind::Scan => (t.muted, t.neutral_bg, "refresh"),
+            let (glyph, fg) = event_look(t, e.kind);
+            let bg = match e.kind {
+                EventKind::Connected => t.ok_bg,
+                EventKind::Dropout => t.bad_bg,
+                EventKind::SpeedChange => t.warn_bg,
+                _ => t.neutral_bg,
             };
             let present = snap.is_some_and(|s| s.device(&e.device).is_some());
             let id = e.device.clone();
             list = list.child(
                 div()
                     .id(("event", i))
-                    .h(px(32.0))
+                    .h(px(ui::density().row() + 2.0))
                     .px(px(8.0))
                     .flex()
                     .items_center()

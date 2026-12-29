@@ -7,6 +7,7 @@
 
 mod assets;
 mod install;
+mod login;
 mod notify;
 mod scrollbar;
 mod settings;
@@ -17,6 +18,7 @@ mod tray;
 #[cfg(target_os = "linux")]
 #[path = "tray_linux.rs"]
 mod tray;
+mod ui;
 mod update;
 mod view;
 
@@ -79,6 +81,7 @@ fn main() {
     }
     // The portable zip keeps its settings beside the exe (F64).
     plugged_core::paths::set_up_portable();
+    let hidden = std::env::args_os().any(|a| a == login::TRAY_ARG);
     let mut saved = settings::load();
     saved.language = plugged_core::i18n::MESSAGES
         .set_language(saved.language.as_deref(), &plugged_probe::ui_languages())
@@ -112,6 +115,9 @@ fn main() {
             KeyBinding::new("secondary-shift-l", view::ToggleTheme, None),
             KeyBinding::new("escape", view::ClearSelection, None),
             KeyBinding::new("secondary-shift-c", view::CopyId, None),
+            KeyBinding::new("secondary-c", view::CopyDetails, None),
+            KeyBinding::new("tab", view::FocusNext, None),
+            KeyBinding::new("shift-tab", view::FocusPrev, None),
             KeyBinding::new("secondary-shift-g", view::SearchOnline, None),
             KeyBinding::new("secondary-f", view::FocusFind, None),
             KeyBinding::new("secondary-q", view::Quit, None),
@@ -192,10 +198,13 @@ fn main() {
             window_background: WindowBackgroundAppearance::Opaque,
             app_id: Some(APP_ID.into()),
             window_min_size: Some(size(px(MIN_W), px(MIN_H))),
+            // Started at sign-in: only the tray icon, until it's opened.
+            show: !hidden,
+            focus: !hidden,
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
-            let view = cx.new(|cx| view::Main::new(window, cx, saved));
+            let view = cx.new(|cx| view::Main::new(window, cx, saved, hidden));
             // Settings › Appearance › UI scale (DESIGN.md › UI scale).
             window.set_ui_zoom(f32::from(view.read(cx).ui_scale) / 100.0);
             window.focus(&view.read(cx).focus_handle_clone());
@@ -203,6 +212,11 @@ fn main() {
         });
         match opened {
             Ok(handle) => {
+                // Linux windows can't open unseen: minimised is the nearest.
+                #[cfg(target_os = "linux")]
+                if hidden {
+                    let _ = handle.update(cx, |_, window, _| window.minimize_window());
+                }
                 // The tray icon and its menu.
                 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 if let Ok(main) = handle.update(cx, |_, _, cx| cx.entity()) {
@@ -213,6 +227,8 @@ fn main() {
             }
             Err(_) => cx.quit(),
         }
-        cx.activate(true);
+        if !hidden {
+            cx.activate(true);
+        }
     });
 }

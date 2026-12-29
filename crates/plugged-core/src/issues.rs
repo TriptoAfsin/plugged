@@ -27,6 +27,8 @@ pub enum IssueKind {
     Network,
     /// A drive's own health report (F32).
     Health,
+    /// A hub whose devices may ask for more power than it gets (F23).
+    Power,
 }
 
 impl IssueKind {
@@ -38,6 +40,7 @@ impl IssueKind {
             IssueKind::Problem => tr("problem"),
             IssueKind::Network => tr("network"),
             IssueKind::Health => tr("health"),
+            IssueKind::Power => tr("power"),
         }
     }
 
@@ -45,6 +48,7 @@ impl IssueKind {
         match self {
             IssueKind::Dropout => "dropout",
             IssueKind::Network => "ethernet",
+            IssueKind::Power => "bolt",
             _ => "warn",
         }
     }
@@ -63,7 +67,7 @@ pub struct Issue {
 
 /// The device's model, never a name the user gave it (a rename, "Sam's
 /// AirPods").
-fn model(d: &Device) -> &str {
+pub fn model(d: &Device) -> &str {
     if d.bus == Bus::Bluetooth {
         return &d.search_query;
     }
@@ -191,8 +195,25 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
                     tr("slow-chipset-help").to_string()
                 }
                 _ if matches!(r, Speed::Pcie { .. }) => tr("slow-pcie-help").to_string(),
-                Some(Limit::Port) => tr("slow-port-help").to_string(),
-                Some(Limit::Hub) => tr("slow-hub-help").to_string(),
+                // Name the free port to move it to, when there is one (F21).
+                Some(l @ (Limit::Port | Limit::Hub)) => {
+                    let here = d
+                        .port
+                        .as_deref()
+                        .and_then(|p| snap.port(p))
+                        .map(|p| p.name.as_str());
+                    match (crate::ports::faster_free(snap, r, c), here) {
+                        (Some(free), Some(here)) => msg!(
+                            "faster-port-help",
+                            here = here,
+                            running = r.short(),
+                            free = &free.name,
+                            speed = free.capable.map(|s| s.short()).unwrap_or_default()
+                        ),
+                        _ if l == Limit::Hub => tr("slow-hub-help").to_string(),
+                        _ => tr("slow-port-help").to_string(),
+                    }
+                }
                 Some(Limit::CableOrAdapter) => tr("slow-cable-help").to_string(),
                 _ => tr("slow-other-help").to_string(),
             };
@@ -208,6 +229,22 @@ pub fn issues(snap: &Snapshot, dropouts: &DropoutLog, today: u64) -> Vec<Issue> 
     for d in snap.connected() {
         out.extend(crate::netlink::issues(d));
         out.extend(crate::health::issues(d));
+    }
+    for d in &snap.devices {
+        if let Some(p) = d.hub_power {
+            out.push(Issue {
+                device: d.id.clone(),
+                kind: IssueKind::Power,
+                severity: Severity::Warn,
+                title: msg!(
+                    "issue-hub-power",
+                    device = &d.name,
+                    asks = p.asks,
+                    gets = p.gets
+                ),
+                advice: tr("hub-power-help").into(),
+            });
+        }
     }
     out.sort_by_key(|i| i.severity);
     out
@@ -304,6 +341,65 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].kind, IssueKind::Driver);
         assert_eq!(list[1].title, "Tripto++ Ultra (M:) runs at 5 of 10 Gbps");
+    }
+
+    #[test]
+    fn slow_drive_is_told_which_free_port_is_faster() {
+        let mut ssd = Device::new("ssd", "Samsung T7", Kind::Storage, Bus::Usb);
+        ssd.running = Some(Speed::USB_HIGH);
+        ssd.capable = Some(Speed::USB_10G);
+        ssd.limit = Some(Limit::Port);
+        ssd.port = Some("a".into());
+        let port = |id: &str, capable, place: &str, n: &str| {
+            let mut p = crate::model::Port {
+                id: id.into(),
+                name: String::new(),
+                kind: crate::model::PortKind::UsbA,
+                bus: Bus::Usb,
+                capable: Some(capable),
+                user_visible: true,
+                on_usb2_hub: false,
+                spec: String::new(),
+                place: None,
+                number: None,
+            };
+            p.put(place, n);
+            p
+        };
+        let mut snap = Snapshot {
+            devices: vec![ssd],
+            ports: vec![port("a", Speed::USB_HIGH, "Rear USB", "1")],
+            ..Default::default()
+        };
+        let advice = |s: &Snapshot| issues(s, &DropoutLog::default(), 0)[0].advice.clone();
+        assert_eq!(advice(&snap), tr("slow-port-help"));
+        snap.ports
+            .push(port("b", Speed::USB_5G, "USB controller 2", "3"));
+        assert_eq!(
+            advice(&snap),
+            "Rear USB · port 1 runs it at 480 Mbps. USB controller 2 · port 3 is free and does \
+             5 Gbps: move it there. If it's a drive, eject it first."
+        );
+    }
+
+    #[test]
+    fn hub_over_its_power_budget() {
+        let mut hub = Device::new("hub", "USB hub", Kind::Hub, Bus::Usb);
+        hub.hidden = true;
+        hub.hub_power = Some(crate::model::HubPower {
+            gets: 500,
+            asks: 1_400,
+        });
+        let snap = Snapshot {
+            devices: vec![hub],
+            ..Default::default()
+        };
+        let list = issues(&snap, &DropoutLog::default(), 0);
+        assert_eq!(list[0].kind, IssueKind::Power);
+        assert_eq!(
+            list[0].title,
+            "USB hub: its devices may ask for 1400 mA, but it gets 500 mA"
+        );
     }
 
     #[test]

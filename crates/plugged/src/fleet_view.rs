@@ -172,7 +172,7 @@ impl Main {
                         )
                         .child(div().text_color(t.muted).child(tr("fleet-help")))
                         .child(div().flex().child(
-                            button("fleet-choose", tr("choose-folder"), true).on_click(
+                            button("fleet-choose", tr("choose-folder"), true).press(
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.choose_fleet_dir(cx)
                                 }),
@@ -206,14 +206,16 @@ impl Main {
                         },
                         false,
                     )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.fleet = None;
                         this.load_fleet(cx)
                     })),
                 )
-                .child(button("fleet-change", tr("change-folder"), false).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.choose_fleet_dir(cx)),
-                )),
+                .child(
+                    button("fleet-change", tr("change-folder"), false).press(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.choose_fleet_dir(cx)),
+                    ),
+                ),
         );
         list = list.child(
             div()
@@ -225,7 +227,7 @@ impl Main {
                 .pb(px(8.0))
                 .cursor_pointer()
                 .text_color(t.muted)
-                .on_click(
+                .press(
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.set_fleet_share(!on, cx)),
                 )
                 .child(
@@ -284,7 +286,7 @@ impl Main {
                     .cursor_pointer()
                     .when(open, |e| e.bg(t.sel_bg))
                     .when(!open, |e| e.hover(|e| e.bg(t.hover)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.fleet_open = if this.fleet_open.as_deref() == Some(host.as_str()) {
                             None
                         } else {

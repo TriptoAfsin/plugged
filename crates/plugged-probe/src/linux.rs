@@ -269,6 +269,15 @@ fn mounted_parts(
     found
 }
 
+/// What a USB device may draw from its port, from its configuration
+/// descriptor as the kernel read it (sysfs, read-only).
+fn max_power(p: &Path) -> Option<u32> {
+    read(p.join("bMaxPower"))?
+        .trim_end_matches("mA")
+        .parse()
+        .ok()
+}
+
 pub fn snapshot() -> Snapshot {
     let mut snap = Snapshot::default();
     // A USB 3 device whose top speed had to be estimated (no access to its
@@ -306,6 +315,32 @@ pub fn snapshot() -> Snapshot {
     let mut usb_by_name: HashMap<String, usize> = HashMap::new();
     let mut usb_devices: Vec<Device> = Vec::new();
     let mut bt_port: Option<String> = None;
+    // Each hub's name, as its ports' heading (DESIGN.md › Port names). The
+    // folders' order isn't fixed; the names' numbers must be.
+    let mut hubs: Vec<(String, String)> = usb
+        .iter()
+        .filter(|p| hex(p.join("bDeviceClass")) == Some(9))
+        .map(|p| {
+            let n = name_of(p);
+            let name = match n.strip_prefix("usb") {
+                Some(bus) => msg!("usb-bus-number", number = bus),
+                None => tr("usb-hub").into(),
+            };
+            (n, name)
+        })
+        .collect();
+    hubs.sort();
+    let hub_places = plugged_core::ports::number_places(&hubs);
+    // What the devices on each hub may ask for (F23).
+    let mut asked: HashMap<String, Vec<u32>> = HashMap::new();
+    for p in &usb {
+        let n = name_of(p);
+        if let Some((hub, _)) = n.rsplit_once('.').or_else(|| n.split_once('-'))
+            && let Some(ma) = max_power(p)
+        {
+            asked.entry(hub.to_string()).or_default().push(ma);
+        }
+    }
     for p in &usb {
         let n = name_of(p);
         if n.starts_with("usb") {
@@ -370,15 +405,17 @@ pub fn snapshot() -> Snapshot {
                 user_visible: false,
                 on_usb2_hub: false,
                 spec: msg!("radio-on", transport = "USB"),
+                place: None,
+                number: None,
             });
             bt_port.get_or_insert(id);
         }
         if !snap.ports.iter().any(|x| x.id == port_id) {
             let on_usb2_hub =
                 !parent.starts_with("usb") && parent_speed.is_some_and(|s| s.mbps() <= 480);
-            snap.ports.push(Port {
+            let mut port = Port {
                 id: port_id.clone(),
-                name: msg!("port-name", bus = "USB", number = n.replace('-', ".")),
+                name: String::new(),
                 kind: PortKind::UsbA,
                 bus: Bus::Usb,
                 capable: parent_speed,
@@ -395,7 +432,13 @@ pub fn snapshot() -> Snapshot {
                         tr("hub").into()
                     }
                 ),
-            });
+                place: None,
+                number: None,
+            };
+            // Straight on the computer: the kernel's bus. On a hub: the hub.
+            let place = hub_places.get(&parent).map_or("USB", String::as_str);
+            port.put(place, &port_no);
+            snap.ports.push(port);
         }
         let mut d = Device::new(format!("usb:{n}"), name.clone(), kind, Bus::Usb);
         d.port = Some(port_id);
@@ -408,7 +451,20 @@ pub fn snapshot() -> Snapshot {
         d.bus_label = running
             .map(|r| r.standard())
             .unwrap_or_else(|| "USB".into());
-        d.power_ma = read(p.join("bMaxPower")).and_then(|s| s.trim_end_matches("mA").parse().ok());
+        d.power_ma = max_power(p);
+        // A hub with no power supply of its own (bit 6 of bmAttributes is
+        // clear) shares what its port gives.
+        if kind == Kind::Hub && hex(p.join("bmAttributes")).is_some_and(|a| a & 0x40 == 0) {
+            let gets = if running.is_some_and(|s| s.mbps() >= 5_000) {
+                900
+            } else {
+                500
+            };
+            d.hub_power = asked
+                .get(&n)
+                .and_then(|a| plugged_core::ports::hub_overload(gets, a))
+                .map(|asks| plugged_core::HubPower { gets, asks });
+        }
         if let (Some(r), Some(c)) = (running, capable)
             && r.mbps() < c.mbps()
         {
@@ -508,6 +564,8 @@ pub fn snapshot() -> Snapshot {
                     user_visible: true,
                     on_usb2_hub: false,
                     spec: slot_cap.or(max).map(|c| c.standard()).unwrap_or_default(),
+                    place: None,
+                    number: None,
                 });
             }
             id
@@ -684,6 +742,8 @@ pub fn snapshot() -> Snapshot {
                     user_visible: true,
                     on_usb2_hub: false,
                     spec: "SATA · AHCI".into(),
+                    place: None,
+                    number: None,
                 });
             }
             d.port = Some(id);
@@ -771,6 +831,8 @@ pub fn snapshot() -> Snapshot {
                     user_visible: true,
                     on_usb2_hub: false,
                     spec: tr("display-outputs").into(),
+                    place: None,
+                    number: None,
                 });
             }
             d.port = Some(id);
@@ -793,6 +855,8 @@ pub fn snapshot() -> Snapshot {
             user_visible: false,
             on_usb2_hub: false,
             spec: tr("radio").into(),
+            place: None,
+            number: None,
         });
         bt_port = Some("bt:hci0".into());
     }
