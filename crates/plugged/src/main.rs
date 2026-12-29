@@ -8,6 +8,7 @@
 mod assets;
 mod install;
 mod notify;
+mod scrollbar;
 mod settings;
 mod state;
 mod theme;

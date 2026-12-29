@@ -515,21 +515,16 @@ impl Main {
                                     .child(ico("close", 13.0, t.muted)),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("settings-body")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .px(px(20.0))
+                    .child(self.scrolls(t, "settings-body", |e| {
+                        e.px(px(20.0))
                             .pb(px(10.0))
                             // Each section settles in as it's chosen.
                             .child(body.with_animation(
                                 motion_id("settings-body", &format!("{:?}", self.settings_section)),
                                 settle(160),
                                 |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
-                            )),
-                    )
+                            ))
+                    }))
                     .child(
                         div()
                             .px(px(20.0))

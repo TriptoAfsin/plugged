@@ -230,12 +230,8 @@ impl Main {
             BoardMode::Placement => self.placement_view(t, snap, inner, cx),
             BoardMode::Drawing => self.drawing(t, snap, inner, cx),
         };
-        div()
-            .id("board-view")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(
+        self.scrolls(t, "board-view", |e| {
+            e.child(
                 div()
                     .px(px(16.0))
                     .py(px(14.0))
@@ -245,7 +241,8 @@ impl Main {
                     .child(header)
                     .child(body),
             )
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     /// A bar of lane segments `w` wide: (lanes, colour, tooltip) each.

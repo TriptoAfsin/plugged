@@ -166,6 +166,10 @@ Every interactive component has **default, hover, pressed, focus-visible, disabl
 - **States:** reading, nothing found, nothing matches the filter, scanning, not live (F5 to scan again) and a window that's too small each say so.
 - It draws only on a key, a resize or a new snapshot.
 
+## Scrollbars
+
+Every area that can scroll goes through `Main::scrolls` or `Bar` (`scrollbar.rs`), so it always shows a bar when it holds more than fits, and none when everything does. The thumb is 4 px wide, 7 px while pointed at or dragged, at least 28 px long, in `thumb` and `thumb_hot` (3:1 against the surface). It lies over the content's right padding and takes no width. Dragging moves the content; pressing the track jumps there. It never fades out: a bar that hides doesn't tell you there's more.
+
 ## Motion
 
 - Hover and press: 80 ms colour fades only.

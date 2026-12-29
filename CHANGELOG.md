@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Scrollbars**: the device list, table, tree, board, details panel, Settings and the command palette show one when there's more below. Drag it, or click the track to jump there.
+
 ## [0.9.10] - 2026-12-29
 
 ### Added

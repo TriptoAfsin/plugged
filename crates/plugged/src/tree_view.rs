@@ -234,14 +234,7 @@ impl Main {
             .flex()
             .flex_col()
             .child(head)
-            .child(
-                div()
-                    .id("tree-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
+            .child(self.scrolls(t, "tree-rows", |e| e.child(body)))
             .into_any_element()
     }
 }

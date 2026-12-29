@@ -348,14 +348,7 @@ impl Main {
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(input)
-            .child(
-                div()
-                    .id("palette-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(list),
-            )
+            .child(self.scrolls(t, "palette-list", |e| e.child(list)))
             .child(
                 div()
                     .flex()

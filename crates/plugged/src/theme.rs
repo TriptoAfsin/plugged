@@ -164,6 +164,9 @@ pub struct Theme {
     pub bad_bg: Hsla,
     pub neutral_bg: Hsla,
     pub lane_off: Hsla,
+    /// A scrollbar's thumb, and the same while pointed at or dragged.
+    pub thumb: Hsla,
+    pub thumb_hot: Hsla,
     /// Lanes and traces from the CPU, and from the chipset (Board view).
     pub lane_cpu: Hsla,
     pub lane_chip: Hsla,
@@ -206,6 +209,8 @@ impl Theme {
             bad_bg: rgba(0xf07a7a21).into(),
             neutral_bg: rgb(0x25262c).into(),
             lane_off: rgb(0x2a2b31).into(),
+            thumb: rgb(0x62656f).into(),
+            thumb_hot: rgb(0x868993).into(),
             lane_cpu: rgb(0x7aa2f7).into(),
             lane_chip: rgb(0xb49cf2).into(),
             scrim: rgba(0x0000008c).into(),
@@ -242,6 +247,8 @@ impl Theme {
             bad_bg: rgb(0xfde9e9).into(),
             neutral_bg: rgb(0xeef0f3).into(),
             lane_off: rgb(0xe6e8ec).into(),
+            thumb: rgb(0x8d909a).into(),
+            thumb_hot: rgb(0x686b74).into(),
             lane_cpu: rgb(0x2456c9).into(),
             lane_chip: rgb(0x6b4fc8).into(),
             scrim: rgba(0x14142840).into(),

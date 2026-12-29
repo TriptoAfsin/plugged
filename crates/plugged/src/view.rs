@@ -4,6 +4,7 @@
 //! cards / table / issues, detail panel, status bar.
 
 use crate::assets::icon;
+use crate::scrollbar::Bar;
 use crate::state::{self, Card, Level, Tab};
 use crate::theme::{Mode, Theme};
 use gpui::{Animation, AnimationExt, ElementId};
@@ -388,6 +389,8 @@ pub struct Main {
     live: bool,
     /// Width of the list area, set each frame from the window.
     list_w: f32,
+    /// Each scrolling area's position, by its element ID.
+    bars: std::cell::RefCell<std::collections::HashMap<&'static str, Bar>>,
     focus: FocusHandle,
     /// The find box: its text and focus (Ctrl+F).
     find: String,
@@ -682,6 +685,7 @@ impl Main {
             changes: None,
             live,
             list_w: 790.0,
+            bars: Default::default(),
             focus: cx.focus_handle(),
             // PLUGGED_FIND: start with this in the find box (screenshots, testing).
             find: std::env::var("PLUGGED_FIND").unwrap_or_default(),
@@ -905,6 +909,37 @@ impl Main {
 
     pub fn focus_handle_clone(&self) -> FocusHandle {
         self.focus.clone()
+    }
+
+    /// The scrollbar of the area with this element ID.
+    fn bar(&self, id: &'static str) -> Bar {
+        self.bars.borrow_mut().entry(id).or_default().clone()
+    }
+
+    /// A scrolling area in its own frame, with its scrollbar. The frame
+    /// fills what's left of a column.
+    fn scrolls(
+        &self,
+        t: &Theme,
+        id: &'static str,
+        area: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>,
+    ) -> gpui::Div {
+        let bar = self.bar(id);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(area(
+                div()
+                    .id(id)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&bar.handle),
+            ))
+            .child(bar.draw(t))
     }
 
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
@@ -2520,36 +2555,30 @@ impl Main {
         let table_view = matches!(self.view, ViewMode::Table | ViewMode::Tree)
             && matches!(self.tab, Tab::All | Tab::Bus(_))
             && self.snap.is_some();
+        // A new tab or view settles in (DESIGN.md › Motion); a rescan of the
+        // same one doesn't.
+        let inner = div()
+            .flex()
+            .flex_col()
+            .when(table_view, |e| e.flex_1().min_h_0())
+            .child(inner)
+            .with_animation(
+                motion_id("list", &format!("{:?}{:?}", self.tab, self.view)),
+                settle(140),
+                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
+            );
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .child(self.find_bar(t, window, shown, total, cx))
-            .child(
-                div()
-                    .id("content")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    // The table scrolls its own rows under a fixed header.
-                    .when(!table_view, |e| e.overflow_y_scroll())
-                    // A new tab or view settles in (DESIGN.md › Motion); a
-                    // rescan of the same one doesn't.
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .when(table_view, |e| e.flex_1().min_h_0())
-                            .child(inner)
-                            .with_animation(
-                                motion_id("list", &format!("{:?}{:?}", self.tab, self.view)),
-                                settle(140),
-                                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
-                            ),
-                    ),
-            )
+            // The table scrolls its own rows under a fixed header.
+            .child(if table_view {
+                div().flex_1().min_h_0().flex().flex_col().child(inner)
+            } else {
+                self.scrolls(t, "content", |e| e.child(inner))
+            })
             .into_any_element()
     }
 
@@ -3735,14 +3764,7 @@ impl Main {
             .flex()
             .flex_col()
             .child(head)
-            .child(
-                div()
-                    .id("table-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
+            .child(self.scrolls(t, "table-rows", |e| e.child(body)))
             .into_any_element()
     }
 
@@ -3924,6 +3946,7 @@ impl Main {
                     .w(px(PANEL_W))
                     .h_full()
                     .flex_none()
+                    .relative()
                     .child(
                         div()
                             .w(px(PANEL_W))
@@ -3933,6 +3956,7 @@ impl Main {
                                 e.opacity(d).mt(px(6.0 * (1.0 - d)))
                             }),
                     )
+                    .child(self.bar("panel").draw(t))
                     .with_animation(
                         motion_id("panel-slide", &format!("{}{closing}", self.panel_gen)),
                         settle(if closing { PANEL_OUT_MS } else { 200 }),
@@ -3953,7 +3977,8 @@ impl Main {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.bar("panel").handle);
         let (Some(d), Some(snap)) = (self.selected_device(), self.snap.as_ref()) else {
             return p
                 .child(div().text_color(t.faint).child(tr("select-device")))
