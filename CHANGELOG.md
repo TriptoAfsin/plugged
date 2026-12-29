@@ -18,6 +18,7 @@ All notable changes to Plugged. Dates are UTC.
 - **Hub power warning** on Linux, when the devices on a hub without its own power supply may ask for more than it gets (F23).
 
 ### Changed
+- While Plugged starts, and while Leftovers and Fleet load, the logo fills with colour instead of a line of text. With animations off you still get the text.
 - An issue opens its advice in place, with Show on the board and Copy details.
 - A device that has just connected flashes once, and one that's gone fades out.
 

@@ -189,6 +189,7 @@ Tab and Shift+Tab go through every control, from the tiles down and the title ba
 - A new tab, view or view mode fades and lifts the list 4 px (140 ms); a rescan of the same one doesn't.
 - Popovers and menus: 120 ms fade + 4 px slide.
 - Busy: while a scan, the Leftovers read or an update check runs, its button shows the refresh icon turning once every 0.9 s, and its label says so (Scanning, Reading, Checking).
+- Nothing to show yet (the first scan, Leftovers, Fleet): the logo, 56 px, fills with the accent colour from its plug down to its three devices in 0.9 s, holds and fades, every 1.4 s. It fades in after 150 ms, so a quick read doesn't flash it. With animations off, the still logo with its words ("Reading devices…").
 - Closing Settings: it fades and sinks 6 px over 160 ms before it goes.
 - A device that just connected flashes its row once with `sel_bg` (300 ms). A removed device fades out over 200 ms.
 - Never animated: the command palette, moving the selection with the arrow keys, sorting, live numbers.

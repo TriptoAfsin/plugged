@@ -246,7 +246,13 @@ impl Main {
         );
         let Some(hosts) = &self.fleet else {
             return list
-                .child(div().p(px(8.0)).text_color(t.faint).child(tr("reading")))
+                .child(
+                    div()
+                        .py(px(72.0))
+                        .flex()
+                        .justify_center()
+                        .child(super::loader("fleet-loading", t, tr("reading"))),
+                )
                 .into_any_element();
         };
         if hosts.is_empty() {

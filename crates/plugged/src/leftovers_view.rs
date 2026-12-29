@@ -285,9 +285,10 @@ impl Main {
             return list
                 .child(
                     div()
-                        .p(px(16.0))
-                        .text_color(t.faint)
-                        .child(tr("reading-busy")),
+                        .py(px(72.0))
+                        .flex()
+                        .justify_center()
+                        .child(super::loader("left-loading", t, tr("reading-busy"))),
                 )
                 .into_any_element();
         };

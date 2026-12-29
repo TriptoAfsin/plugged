@@ -1414,6 +1414,66 @@ fn spinner(size: f32, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
+/// Nothing to show yet: the logo fills with the accent colour from its plug
+/// down to its three devices, over and over. It fades in after 150 ms, so a
+/// quick read doesn't flash it. With animations off, the still logo and
+/// `text` (DESIGN.md › Motion).
+fn loader(id: &'static str, t: &Theme, text: impl Into<SharedString>) -> AnyElement {
+    const SIZE: f32 = 56.0;
+    let glyph = |color: Hsla| {
+        svg()
+            .path("brand/glyph.svg")
+            .size(px(SIZE))
+            .flex_none()
+            .text_color(color)
+    };
+    if !ui::motion() {
+        return div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .text_color(t.faint)
+            .child(glyph(t.faint))
+            .child(text.into())
+            .into_any_element();
+    }
+    let fill = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(SIZE))
+        .overflow_hidden()
+        .child(glyph(t.accent))
+        .with_animation(
+            "fill",
+            Animation::new(Duration::from_millis(1400)).repeat(),
+            |e, d| {
+                let (filled, opacity) = loader_step(d);
+                e.h(px(SIZE * filled)).opacity(opacity)
+            },
+        );
+    div()
+        .id(id)
+        .relative()
+        .size(px(SIZE))
+        .flex_none()
+        .child(glyph(t.faint).opacity(0.45))
+        .child(fill)
+        .with_animation("in", Animation::new(Duration::from_millis(400)), |e, d| {
+            e.opacity(((d - 0.375) / 0.625).clamp(0.0, 1.0))
+        })
+        .into_any_element()
+}
+
+/// Where the loader is at `d` (0 to 1) of its loop: how much of the logo is
+/// filled, and how opaque the fill is. It fills, holds, then fades.
+fn loader_step(d: f32) -> (f32, f32) {
+    let filled = gpui::ease_in_out((d / 0.65).clamp(0.0, 1.0));
+    let opacity = 1.0 - ((d - 0.78) / 0.22).clamp(0.0, 1.0);
+    (filled, opacity)
+}
+
 /// The heading over a place's ports (DESIGN.md › Port names).
 fn place_heading(t: &Theme, name: String, w: f32) -> gpui::Div {
     div()
@@ -1769,8 +1829,7 @@ impl Render for Main {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(t.faint)
-                .child(tr("reading-devices"))
+                .child(loader("loading", &t, tr("reading-devices")))
                 .into_any_element(),
             // A system the probe can't read yet (macOS, Linux before M3).
             Some(snap) if snap.devices.is_empty() && !snap.notes.is_empty() => div()
