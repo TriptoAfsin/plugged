@@ -110,8 +110,9 @@ fn mentions(name: &str, pat: &str) -> bool {
 
 /// The fastest a wired adapter is likely to go, from its name ("Intel(R)
 /// Ethernet Controller I226-V" says nothing; "Realtek Gaming 2.5GbE" does).
-/// Every wired adapter sold since about 2010 does at least 1 Gbps, so that's
-/// the floor. Returns (Mbps, whether the name said so).
+/// Most wired adapters sold since about 2010 do at least 1 Gbps, so that's
+/// the floor, unless the name says Fast Ethernet. Returns (Mbps, whether the
+/// name said so).
 pub fn expected_mbps(name: &str) -> (u64, bool) {
     let n = name.to_lowercase();
     for (pat, mbps) in [
@@ -146,12 +147,22 @@ pub fn expected_mbps(name: &str) -> (u64, bool) {
             return (mbps, true);
         }
     }
-    (
-        1_000,
-        ["gigabit", "gbe", "1000"]
-            .iter()
-            .any(|pat| mentions(&n, pat)),
-    )
+    let says = |pats: &[&str]| pats.iter().any(|pat| mentions(&n, pat));
+    if says(&["gigabit", "gbe", "1000"]) {
+        return (1_000, true);
+    }
+    // Realtek writes Fast Ethernet as "FE": "Realtek PCIe FE Family Controller".
+    if says(&[
+        "fastethernet",
+        "fefamily",
+        "10/100",
+        "100mbps",
+        "100base",
+        "pro/100",
+    ]) {
+        return (100, true);
+    }
+    (1_000, false)
 }
 
 /// Issues for one adapter's link.
@@ -318,6 +329,26 @@ mod tests {
         let silicom = "Dual Port 25 Gigabit Ethernet PCI Express Server Adapter (PE325G2I71)";
         assert_eq!(expected_mbps(silicom), (25_000, true));
         assert_eq!(expected_mbps("40-Gigabit Ethernet"), (40_000, true));
+    }
+
+    #[test]
+    fn fast_ethernet_at_100_is_full_speed() {
+        for name in [
+            "Realtek PCIe FE Family Controller",
+            // The wired port of a Raspberry Pi 2 or 3 B.
+            "SMSC9512/9514 Fast Ethernet Adapter",
+            "Intel(R) PRO/100 VE Network Connection",
+        ] {
+            assert!(issues(&nic(name, wired(100))).is_empty(), "{name}");
+            let i = issues(&nic(name, wired(10)));
+            assert!(i[0].title.contains("it can do 100 Mbps"), "{name}");
+        }
+        for name in [
+            "LAN7500 Ethernet 10/100/1000 Adapter",
+            "Intel(R) PRO/1000 MT Network Connection",
+        ] {
+            assert_eq!(expected_mbps(name), (1_000, true), "{name}");
+        }
     }
 
     #[test]

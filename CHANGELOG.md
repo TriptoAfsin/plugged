@@ -22,6 +22,9 @@ All notable changes to Plugged. Dates are UTC.
 - An issue opens its advice in place, with Show on the board and Copy details.
 - A device that has just connected flashes once, and one that's gone fades out.
 
+### Fixed
+- **100 Mbps network adapters**, like "Realtek PCIe FE Family Controller", got a warning about a slow link and a bad cable even when running at their full speed.
+
 ## [0.9.10] - 2026-12-29
 
 ### Added
