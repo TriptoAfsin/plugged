@@ -698,6 +698,7 @@ network-lanes-note = Đang chạy { $running }, thấp hơn mức { $capable } h
 laptop-link-note = Đang chạy { $running }; bản thân thiết bị hỗ trợ tối đa { $capable }. Trên laptop, đường truyền này do hãng đi dây cố định nên không có khe khác để chuyển. Không cần sửa gì.
 older-slot-note = Đang chạy { $running }; thiết bị hỗ trợ tối đa { $capable }. Điều này là bình thường với khe PCIe { $slot }.0. Nếu bo mạch chủ có khe PCIe { $best }.0, hãy xem sách hướng dẫn để biết vị trí.
 idle-note = Hiện chạy ở PCIe { $running }.0 và có thể lên tới { $capable }.0. { $devices } tự hạ tốc độ liên kết khi nhàn rỗi để tiết kiệm điện và tăng lại khi có tải. Không cần sửa gì.
+idle-lanes-note = Hiện chạy ở { $running } và có thể lên tới { $capable }. Card đồ họa có thể hạ tốc độ liên kết và dùng ít làn hơn khi nhàn rỗi, rồi tăng lại khi có tải. Để kiểm tra, nhấn F5 khi đang chạy trò chơi hoặc ứng dụng 3D: nếu vẫn là x{ $lanes } thì khe cắm cấp ít làn hơn mức card dùng được.
 memory-rated-note = Đang chạy ở { $running } MT/s (tốc độ cơ bản của { $generation }), nhưng mã linh kiện ({ $part }) cho thấy RAM đạt định mức { $rated } MT/s. Hãy bật cấu hình RAM trong BIOS (XMP, hoặc EXPO trên bo mạch AMD) để chạy đúng tốc độ.
 memory-base-note = Đang chạy ở { $running } MT/s, tốc độ cơ bản của { $generation }. Nhiều bộ RAM có mức xung cao hơn ghi trên tem (ví dụ { $generation }-{ $example }). Nếu RAM của bạn hỗ trợ, hãy bật XMP/EXPO trong BIOS. Laptop và một số bo mạch không có tùy chọn này.
 usb-low = USB 1.1 · Tốc độ thấp

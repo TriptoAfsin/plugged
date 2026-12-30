@@ -751,6 +751,7 @@ network-lanes-note = 対応する{ $capable }より低い{ $running }で動作�
 laptop-link-note = { $running }で動作しています。デバイス自体は{ $capable }まで対応しています。ノートPCではこのリンクの配線はメーカーが決めるため、移せる別のスロットはありません。対処は不要です。
 older-slot-note = { $running }で動作しています。対応は{ $capable }までです。スロットがPCIe { $slot }.0なら正常です。マザーボードにPCIe { $best }.0のスロットもある場合は、マニュアルで確認できます。
 idle-note = 現在はPCIe { $running }.0で動作しており、最大{ $capable }.0まで上がります。{ $devices }は処理が少ないときに省電力のためリンク速度を下げ、負荷がかかると再び上げます。対処は不要です。
+idle-lanes-note = 現在は{ $running }で動作しており、最大{ $capable }まで上がります。グラフィックスカードは処理が少ないときにリンク速度を下げ、使うレーンを減らすことがあり、負荷がかかると元に戻ります。確認するには、ゲームや3Dアプリの実行中にF5を押してください。それでもx{ $lanes }のままなら、スロットのレーン数がカードの対応数より少ない状態です。
 memory-rated-note = { $generation }の基本速度である{ $running } MT/sで動作していますが、型番（{ $part }）によると{ $rated } MT/sに対応しています。定格速度で動かすには、BIOSでメモリプロファイル（XMP、AMDのボードではEXPO）を有効にしてください。
 memory-base-note = { $generation }の基本速度である{ $running } MT/sで動作しています。多くのキットはより高速に対応し、{ $generation }-{ $example }のようにラベルに記載されています。お使いのものが対応していれば、BIOSでメモリプロファイル（XMP、AMDのボードではEXPO）を有効にしてください。ノートPCや一部のボードにはありません。
 usb-low = USB 1.1 · Low Speed

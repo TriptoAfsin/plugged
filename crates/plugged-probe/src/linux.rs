@@ -599,6 +599,13 @@ pub fn snapshot() -> Snapshot {
         d.running = running;
         d.capable = max;
         d.idles_down = matches!(kind, Kind::Graphics | Kind::Network);
+        // Known before is_slow: a narrow slot is no graphics card at rest.
+        if let (Some(Speed::Pcie { width: sw, .. }), Some(Speed::Pcie { width: dw, .. })) =
+            (slot_cap, max)
+            && sw < dw
+        {
+            d.limit = Some(Limit::Port);
+        }
         d.port = port_id;
         d.bus_label = if running.is_some() {
             "PCI Express".into()

@@ -751,6 +751,7 @@ network-lanes-note = 速度為 { $running }，低於它支援的 { $capable }。
 laptop-link-note = 速度為 { $running }；裝置本身最高支援 { $capable }。筆記型電腦中這條連結的接法由製造商決定，沒有其他插槽可換。無需處理。
 older-slot-note = 速度為 { $running }；最高支援 { $capable }。插槽為 PCIe { $slot }.0 時這是正常的。如果主機板也有 PCIe { $best }.0 插槽，手冊會說明是哪一個。
 idle-note = 目前以 PCIe { $running }.0 運作，最高可達 { $capable }.0。{ $devices }在工作量少時會調低連結速度以省電，負載增加時再提高。無需處理。
+idle-lanes-note = 目前以 { $running } 運作，最高可達 { $capable }。顯示卡在工作量少時可能會調低連結速度並減少使用的通道，負載增加時再恢復。若要確認，請在執行遊戲或 3D 應用程式時按 F5：如果仍是 x{ $lanes }，表示插槽提供的通道少於顯示卡可用的通道。
 memory-rated-note = 速度為 { $running } MT/s，即 { $generation } 的基本速度，但料號（{ $part }）顯示其額定速度為 { $rated } MT/s。在 BIOS 中開啟記憶體設定檔（XMP，AMD 主機板為 EXPO）即可以額定速度運作。
 memory-base-note = 速度為 { $running } MT/s，即 { $generation } 的基本速度。許多套裝的額定速度更高：標籤上會註明，例如 { $generation }-{ $example }。如果你的是這樣，請在 BIOS 中開啟記憶體設定檔（XMP，AMD 主機板為 EXPO）。筆記型電腦和部分主機板沒有此選項。
 usb-low = USB 1.1 · Low Speed

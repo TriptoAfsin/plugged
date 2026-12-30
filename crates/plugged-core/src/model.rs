@@ -245,7 +245,8 @@ pub struct Device {
     /// Set when `running` is below `capable`.
     pub limit: Option<Limit>,
     /// The link drops its PCIe generation when idle (GPUs, network
-    /// adapters): only fewer lanes count as slow.
+    /// adapters): only fewer lanes count as slow, and not even those while
+    /// a graphics card rests (`lanes_at_rest`).
     pub idles_down: bool,
     /// Its PCIe link is wired by the computer's maker, with no other slot to
     /// move it to (inside a laptop): running below its best isn't a fault.
@@ -434,6 +435,31 @@ impl Device {
         !self.idles_down && self.kind != Kind::SoundCard && running < 3 && running < capable
     }
 
+    /// A graphics card (or its sound function) at rest: a link slowed to
+    /// PCIe 1.0 or 2.0 may have fewer lanes too, and gets them back under
+    /// load. NVIDIA documents both. At PCIe 3.0 or newer the card isn't
+    /// resting, and a slot known to have fewer lanes is a real limit.
+    pub fn lanes_at_rest(&self) -> bool {
+        let (
+            Some(Speed::Pcie {
+                generation: rg,
+                width: rw,
+            }),
+            Some(Speed::Pcie {
+                generation: cg,
+                width: cw,
+            }),
+        ) = (self.running, self.capable)
+        else {
+            return false;
+        };
+        matches!(self.kind, Kind::Graphics | Kind::SoundCard)
+            && self.limit != Some(Limit::Port)
+            && rw < cw
+            && rg < 3
+            && rg < cg
+    }
+
     /// Below the device's own best, beyond normal idling, in a way that may
     /// be worth doing something about.
     pub fn is_slow(&self) -> bool {
@@ -449,7 +475,10 @@ impl Device {
                 }),
             ) => {
                 !self.fixed
-                    && ((rw < cw && !self.wifi_lanes_enough() && !self.network_lanes_enough())
+                    && ((rw < cw
+                        && !self.wifi_lanes_enough()
+                        && !self.network_lanes_enough()
+                        && !self.lanes_at_rest())
                         || self.old_generation(rg, cg))
             }
             (Some(r), Some(c)) => r.mbps() < c.mbps(),

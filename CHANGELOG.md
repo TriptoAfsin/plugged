@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- **Graphics cards at rest on fewer PCIe lanes shown as slow**: some drop from x16 to x8 as well as to an older PCIe generation when there's little to do, and go back up in a game. That's a note now, which says how to check. A card that isn't at rest, or in a slot known to have fewer lanes (Linux and macOS), is still reported. Thanks to StreetDogArg on Reddit.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

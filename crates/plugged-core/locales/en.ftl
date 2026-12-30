@@ -773,6 +773,7 @@ network-lanes-note = Runs at { $running }, below the { $capable } it supports. T
 laptop-link-note = Runs at { $running }; the device itself supports up to { $capable }. In a laptop the maker sets how this link is wired, so there's no other slot to move it to. Nothing to fix.
 older-slot-note = Runs at { $running }; it supports up to { $capable }. That's normal when the slot is PCIe { $slot }.0. If the motherboard also has a PCIe { $best }.0 slot, its manual says which one.
 idle-note = Runs at PCIe { $running }.0 now and can go up to { $capable }.0. { $devices } lower their link speed when there's little to do, to save power, and raise it again under load. Nothing to fix.
+idle-lanes-note = Runs at { $running } now and can go up to { $capable }. Graphics cards can lower their link speed and use fewer lanes when there's little to do, and go back up under load. To check, press F5 while a game or 3D app is running: if it's still x{ $lanes }, the slot gives it fewer lanes than it can use.
 memory-rated-note = Runs at { $running } MT/s, the base speed of { $generation }, but its part number ({ $part }) says it's rated for { $rated } MT/s. Turn on the memory profile in the BIOS (XMP, or EXPO on AMD boards) to run it at its rated speed.
 memory-base-note = Runs at { $running } MT/s, the base speed of { $generation }. Many kits are rated faster: the label says, as in { $generation }-{ $example }. If yours is, turn on the memory profile in the BIOS (XMP, or EXPO on AMD boards). Laptops and some boards don't offer one.
 usb-low = USB 1.1 · Low Speed

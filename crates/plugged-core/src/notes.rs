@@ -105,6 +105,14 @@ fn idle_link(d: &Device) -> Option<String> {
     else {
         return None;
     };
+    if d.kind == Kind::Graphics && !d.fixed && d.lanes_at_rest() {
+        return Some(msg!(
+            "idle-lanes-note",
+            running = d.running?.short(),
+            capable = d.capable?.short(),
+            lanes = rw
+        ));
+    }
     if !d.idles_down || rg >= cg || rw < cw {
         return None;
     }
@@ -226,6 +234,36 @@ mod tests {
         // At its best there's nothing to say.
         gpu.running = gpu.capable;
         assert!(notes(&gpu).is_empty());
+    }
+
+    #[test]
+    fn a_graphics_card_at_rest_on_fewer_lanes() {
+        // From Reddit: x8 at 5 GT/s on the desktop, x16 at 16 GT/s in a game.
+        let mut gpu = Device::new("g", "GPU", Kind::Graphics, Bus::Pcie);
+        gpu.idles_down = true;
+        (gpu.running, gpu.capable) = (pcie(2, 8), pcie(4, 16));
+        assert!(!gpu.is_slow());
+        let n = notes(&gpu);
+        assert_eq!(n.len(), 1);
+        assert!(n[0].contains("PCIe 2.0 x8"), "{}", n[0]);
+        assert!(n[0].contains("still x8"), "{}", n[0]);
+        // A slot known to have fewer lanes is a real limit, even at rest.
+        gpu.limit = Some(crate::model::Limit::Port);
+        assert!(gpu.is_slow() && notes(&gpu).is_empty());
+        gpu.limit = None;
+        // Awake and still short of lanes.
+        for generation in [3, 4] {
+            gpu.running = pcie(generation, 8);
+            assert!(gpu.is_slow() && notes(&gpu).is_empty());
+        }
+        // In a laptop the maker's wiring note says it, once.
+        gpu.running = pcie(1, 8);
+        gpu.fixed = true;
+        assert_eq!(notes(&gpu).len(), 1);
+        // Drives don't rest this way.
+        let mut ssd = Device::new("s", "SSD", Kind::Storage, Bus::Storage);
+        (ssd.running, ssd.capable) = (pcie(1, 2), pcie(4, 4));
+        assert!(ssd.is_slow());
     }
 
     #[test]
