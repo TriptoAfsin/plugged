@@ -41,6 +41,7 @@ cask "plugged" do
   zap trash: [
     "~/Library/Application Support/io.github.TriptoAfsin.Plugged",
     "~/Library/Caches/io.github.TriptoAfsin.Plugged",
+    "~/Library/LaunchAgents/io.github.TriptoAfsin.Plugged.plist",
     "~/Library/Preferences/io.github.TriptoAfsin.Plugged.plist",
     "~/Library/Saved Application State/io.github.TriptoAfsin.Plugged.savedState",
   ]

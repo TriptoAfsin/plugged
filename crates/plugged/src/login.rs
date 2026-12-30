@@ -109,6 +109,8 @@ fn launch_agent(exe: &str) -> String {
 /// An autostart entry that runs `exe --tray`. The path is quoted the way
 /// the Desktop Entry Specification asks: its Exec quoting, then the
 /// string's own backslashes; `%` starts a field code, so it's doubled.
+/// TryExec, a plain string, has the desktop skip the entry once Plugged is
+/// uninstalled.
 #[cfg(any(not(any(windows, target_os = "macos")), test))]
 fn desktop_entry(exe: &str) -> String {
     let mut quoted = String::new();
@@ -125,8 +127,10 @@ fn desktop_entry(exe: &str) -> String {
             c => quoted.push(c),
         }
     }
+    let plain: String = exe.chars().filter(|c| !c.is_control()).collect();
+    let plain = plain.replace('\\', r"\\");
     format!(
-        "[Desktop Entry]\nType=Application\nName=Plugged\nExec=\"{quoted}\" {TRAY_ARG}\nIcon={}\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Plugged\nTryExec={plain}\nExec=\"{quoted}\" {TRAY_ARG}\nIcon={}\nX-GNOME-Autostart-enabled=true\n",
         crate::APP_ID
     )
 }
@@ -142,6 +146,11 @@ mod tests {
             e.lines().find(|l| l.starts_with("Exec=")),
             Some(r#"Exec="/home/a b/50%% \\"x\\" \\$HOME/pluggedHidden=true" --tray"#)
         );
+        assert!(
+            e.lines()
+                .any(|l| l == r#"TryExec=/home/a b/50% "x" $HOME/pluggedHidden=true"#)
+        );
+        assert!(desktop_entry(r"/a\b").contains("TryExec=/a\\\\b\n"));
         assert!(!e.lines().any(|l| l == "Hidden=true"));
         let p = launch_agent("/Applications/<A&B>.app/x");
         assert!(p.contains("<string>/Applications/&lt;A&amp;B&gt;.app/x</string>"));

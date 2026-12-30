@@ -23,6 +23,13 @@
             "Plugged"
         ]
     ],
+    "pre_uninstall": [
+        "$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Plugged.lnk'",
+        "if (($cmd -eq 'uninstall') -and (Test-Path -LiteralPath $lnk)) {",
+        "    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath",
+        "    if ($target -like '*\\apps\\plugged\\*') { Remove-Item -LiteralPath $lnk }",
+        "}"
+    ],
     "checkver": {
         "github": "https://github.com/TriptoAfsin/plugged"
     },
