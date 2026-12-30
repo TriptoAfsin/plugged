@@ -26,6 +26,9 @@ All notable changes to Plugged. Dates are UTC.
 - **100 Mbps network adapters**, like "Realtek PCIe FE Family Controller", got a warning about a slow link and a bad cable even when running at their full speed.
 - Windows: the install script no longer deletes a folder given with `-Dir` unless it's empty or holds only Plugged.
 
+### Security
+- Updated `zbus`, which Plugged uses to talk to other programs on Linux (RUSTSEC-2026-0740).
+
 ## [0.9.10] - 2026-12-29
 
 ### Added
