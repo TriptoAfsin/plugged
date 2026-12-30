@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-30
+
 ### Added
 - **Scrollbars**: the device list, table, tree, board, details panel, Settings and the command palette show one when there's more below. Drag it, or click the track to jump there.
 - **Port names you can find**: "Rear USB · port 3" instead of an ID, grouped by where they are (F03).
@@ -13,7 +15,7 @@ All notable changes to Plugged. Dates are UTC.
 - **Right-click menu** on devices, and **Copy details** (Ctrl+C), without serial numbers.
 - **Keyboard**: Tab reaches every control, with a visible ring. `?` lists the shortcuts.
 - **Sort the table** by clicking a column.
-- **Start when I sign in**, hidden in the tray. Off by default (F61).
+- **Start when I sign in**, hidden in the tray. Off by default (F61). If you uninstall Plugged while it's on, the Windows uninstaller tells you how to remove the startup shortcut; the install scripts and Scoop remove it for you.
 - **Quiet hours** for notifications, **density** (Dense, Compact, Standard, F62) and an **Animations** switch that follows your system's reduced-motion setting.
 - **Hub power warning** on Linux, when the devices on a hub without its own power supply may ask for more than it gets (F23).
 
