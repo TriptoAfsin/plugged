@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Fixed
+- **100 Mbps network adapters**, like "Realtek PCIe FE Family Controller", got a warning about a slow link and a bad cable even when running at their full speed.
+
 ## [0.9.10] - 2026-12-29
 
 ### Added
