@@ -62,7 +62,13 @@ if [ "$UNINSTALL" = 1 ]; then
     rm -f "$PREFIX/bin/plugged" "$PREFIX/share/applications/$ID.desktop" \
         "$PREFIX/share/metainfo/$ID.metainfo.xml"
     rm -f "$PREFIX"/share/icons/hicolor/*/apps/"$ID".* 2>/dev/null || true
-    [ "$OS" = Darwin ] && rm -rf "$HOME/Applications/Plugged.app"
+    # Settings > Startup > Start when I sign in.
+    if [ "$OS" = Darwin ]; then
+        rm -rf "$HOME/Applications/Plugged.app"
+        rm -f "$HOME/Library/LaunchAgents/$ID.plist"
+    else
+        rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$ID.desktop"
+    fi
     say "Plugged removed. Your settings stay; delete them by hand if you like:"
     if [ "$OS" = Darwin ]; then
         say "  ~/Library/Application Support/$ID"

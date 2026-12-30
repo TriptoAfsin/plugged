@@ -159,7 +159,6 @@ fn is_bt_device(n: &Node) -> bool {
     u.starts_with(r"BTHENUM\DEV_") || u.starts_with(r"BTHLE\DEV_")
 }
 
-/// Names Windows gives generic drivers; a better one is usually nearby.
 /// A hub that only says it's a hub: "USB2.0 Hub", "USB 2.0 Hub", "4-Port USB
 /// 3.0 Hub". They all read "USB hub", so they're counted together.
 fn plain_hub(name: &str) -> bool {
@@ -174,6 +173,7 @@ fn plain_hub(name: &str) -> bool {
         })
 }
 
+/// Names Windows gives generic drivers; a better one is usually nearby.
 fn generic(name: &str) -> bool {
     let n = name.to_lowercase();
     // Bare product strings some chips report (a board's Realtek codec says

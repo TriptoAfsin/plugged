@@ -155,24 +155,26 @@ function Test-PluggedDir([string]$path, [string]$current) {
     if ($binItems.Count -gt 1) { return "its bin folder holds two things named plugged.exe" }
 }
 
-# Removes the Start menu shortcut $lnk if it starts something inside $dir.
+# Removes the shortcut $lnk ($what says which one) if it starts something inside $dir.
 # Returns a sentence saying what happened, or nothing if there is none.
-function Remove-PluggedShortcut([string]$lnk, [string]$dir) {
+function Remove-PluggedShortcut([string]$lnk, [string]$dir, [string]$what) {
     try { if (-not (Test-PluggedThere $lnk)) { return } }
-    catch { return " The Start menu shortcut couldn't be checked: $lnk." }
+    catch { return " The $what shortcut couldn't be checked: $lnk." }
     $target = $null
     try { $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath } catch { }
-    if (-not $target) { return " The Start menu shortcut couldn't be read, so it was left: $lnk." }
-    if (-not (Test-PluggedInside $target $dir)) { return " The Start menu shortcut was left: it points outside $dir." }
+    if (-not $target) { return " The $what shortcut couldn't be read, so it was left: $lnk." }
+    if (-not (Test-PluggedInside $target $dir)) { return " The $what shortcut was left: it points outside $dir." }
     try { Remove-Item -LiteralPath $lnk -Force -ErrorAction Stop }
-    catch { return " The Start menu shortcut couldn't be removed: $lnk." }
-    return " The Start menu shortcut was removed."
+    catch { return " The $what shortcut couldn't be removed: $lnk." }
+    return " The $what shortcut was removed."
 }
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $repo = 'TriptoAfsin/plugged'
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Plugged (portable).lnk'
+# Settings > Startup > Start when I sign in.
+$startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Plugged.lnk'
 $Dir = Resolve-PluggedDir $Dir
 $bin = Join-Path $Dir 'bin'
 
@@ -199,7 +201,7 @@ if ($Uninstall) {
         # A failure shows below: the folder is still there.
         try { Remove-Item -LiteralPath $Dir -Recurse -Force } catch { Write-Warning $_.Exception.Message }
     }
-    $shortcut = Remove-PluggedShortcut $lnk $Dir
+    $shortcut = "$(Remove-PluggedShortcut $lnk $Dir 'Start menu')$(Remove-PluggedShortcut $startupLnk $Dir 'startup')"
     $hadPath = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $bin
     Set-UserPath $bin $true
     $pathNote = ""
@@ -207,7 +209,7 @@ if ($Uninstall) {
     if (Test-PluggedThere $Dir) {
         # Only a shortcut that couldn't be dealt with is worth a second run.
         $again = ""
-        if ($shortcut -like " The Start menu shortcut couldn't*") { $again = " Then run the script again to remove the shortcut." }
+        if ($shortcut -like "* shortcut couldn't*") { $again = " Then run the script again to remove the shortcut." }
         throw "Couldn't remove all of $Dir (a file may be in use). Close whatever is using it and delete the folder yourself.$again$pathNote$shortcut"
     }
     $stay = " Settings in $env:APPDATA\Plugged, if any, stay."

@@ -41,6 +41,7 @@ No telemetry, no analytics, no accounts. Network calls: the update check, downlo
 
 - Conventional, short commit subjects: `feat(probe-windows): read PCIe link width`. Reference the feature ID (F02) when there is one.
 - `CHANGELOG.md` gets an entry for every user-visible change, under `## [Unreleased]`.
+- Every release's changelog section names all the issues and pull requests in it, with their numbers and authors, under `### Issues and pull requests`. Before tagging, compare it with the issues closed and pull requests merged since the last tag. The GitHub release notes are made from this section.
 - Releases: bump the workspace version, move the changelog section, tag `vX.Y.Z`. `.github/workflows/release.yml` does the rest (SPECIFICATION.md §8). Never publish a release by hand.
 
 ## 6. Build artifact cleanup (disk space)

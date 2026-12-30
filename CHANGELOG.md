@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-30
+
 ### Added
 - **Scrollbars**: the device list, table, tree, board, details panel, Settings and the command palette show one when there's more below. Drag it, or click the track to jump there.
 - **Port names you can find**: "Rear USB · port 3" instead of an ID, grouped by where they are (F03).
@@ -13,7 +15,7 @@ All notable changes to Plugged. Dates are UTC.
 - **Right-click menu** on devices, and **Copy details** (Ctrl+C), without serial numbers.
 - **Keyboard**: Tab reaches every control, with a visible ring. `?` lists the shortcuts.
 - **Sort the table** by clicking a column.
-- **Start when I sign in**, hidden in the tray. Off by default (F61).
+- **Start when I sign in**, hidden in the tray. Off by default (F61). If you uninstall Plugged while it's on, the Windows uninstaller tells you how to remove the startup shortcut; the install scripts and Scoop remove it for you.
 - **Quiet hours** for notifications, **density** (Dense, Compact, Standard, F62) and an **Animations** switch that follows your system's reduced-motion setting.
 - **Hub power warning** on Linux, when the devices on a hub without its own power supply may ask for more than it gets (F23).
 
@@ -23,11 +25,35 @@ All notable changes to Plugged. Dates are UTC.
 - A device that has just connected flashes once, and one that's gone fades out.
 
 ### Fixed
-- **100 Mbps network adapters**, like "Realtek PCIe FE Family Controller", got a warning about a slow link and a bad cable even when running at their full speed.
-- Windows: the install script no longer deletes a folder given with `-Dir` unless it's empty or holds only Plugged.
+- **100 Mbps network adapters**, like "Realtek PCIe FE Family Controller", got a warning about a slow link and a bad cable even when running at their full speed. Thanks to @juno-kyojin (PR #27).
+- Windows: the install script no longer deletes a folder given with `-Dir` unless it's empty or holds only Plugged. Thanks to @HoneyBearTech (PR #28).
 
 ### Security
 - Updated `zbus`, which Plugged uses to talk to other programs on Linux (RUSTSEC-2026-0740).
+
+### Issues and pull requests
+
+In this release:
+
+- #26: interface work for 1.0.0
+- #27: 100 Mbps adapters no longer count as slow, by @juno-kyojin
+- #28: the install script only deletes an empty folder or Plugged's own, by @HoneyBearTech
+- #29: the 1.0.0 release, and startup shortcuts left behind after uninstalling
+
+On the way to 1.0:
+
+- **0.9.10**: a terminal version (#19, asked for by @mbartsch), private security reports (#18, @HoneyBearTech), Vietnamese (#20, @hoangdiep99), the find box crash (#21, @HoneyBearTech), gigabit adapters shown as 10 or 5 Gbps (#22, @juno-kyojin), USB drives behind a hub on Linux (#23, @juno-kyojin), owners' names in Bluetooth searches (#24, @HoneyBearTech), Safe eject and other drives' partitions on Linux (#25, @HoneyBearTech)
+- **0.9.9**: Bluetooth devices on Linux (#16, @saxill)
+- **0.9.8**: languages and Brazilian Portuguese (#12 and #13, @alanhoff)
+- **0.9.7**: false slow-link warnings (#8, @Fasteddie315; #11, @lucamarza; #15, @erico-ngadianto), window buttons on GNOME (#9, @mbennette68), portable settings (#10, @dtoxic47)
+- **0.9.5**: 2.5 Gbps adapters and gaming mice (#6, @soakillixlego-sys)
+- **0.9.4**: copying an issue (#3 and #4, @marcd35), memory speed reported in MHz (#5, @marcd35)
+- **0.9.1**: the crash on Scan on macOS (#2, @wmorgue)
+- **0.8.3**: bigger text with UI scale (#1, @noph34r)
+
+Still open: Windows Defender's false alarm (#7, @Busbar2297), which needs signed downloads, and Remote view (#17, @alanhoff), planned for after 1.0.0.
+
+Thank you to everyone who reported a problem, asked for a feature or sent a fix.
 
 ## [0.9.10] - 2026-12-29
 

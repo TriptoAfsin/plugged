@@ -51,6 +51,8 @@ CloseApplications=yes
 ; The plugged command task changes the PATH: tell Explorer, so new terminals
 ; see it (after uninstalling too).
 ChangesEnvironment=yes
+; The uninstaller looks in the user's Startup folder, and only looks.
+UsedUserAreasWarning=no
 RestartApplications=no
 
 [Languages]
@@ -267,8 +269,26 @@ begin
     MentionOldCopy;
 end;
 
+{ Settings > Startup > Start when I sign in puts a shortcut in the user's
+  Startup folder. The uninstaller runs as administrator and any program can
+  write to that folder, so deleting there could be redirected to another
+  file: say it's there, and leave it to the user. }
+procedure MentionStartup;
+begin
+  if FileExists(ExpandConstant('{userstartup}\Plugged.lnk')) then
+  begin
+    Log('A shortcut is still in the Startup folder; left alone.');
+    SuppressibleMsgBox('Plugged is still set to start when you sign in. To stop that, press Windows+R, ' +
+      'enter shell:startup, and delete the Plugged shortcut in the folder that opens.',
+      mbInformation, MB_OK, IDOK);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
+  begin
     RemoveFromPath(ExpandConstant('{app}\bin'));
+    MentionStartup;
+  end;
 end;
