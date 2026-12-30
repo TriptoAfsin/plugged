@@ -725,24 +725,33 @@ pub fn snapshot() -> Snapshot {
                 user_visible: false,
                 on_usb2_hub: false,
                 spec: tr("radio").into(),
+                place: None,
+                number: None,
             });
             bt_port.get_or_insert(id);
         }
         if !snap.ports.iter().any(|p| p.id == port_id) {
-            snap.ports.push(Port {
+            let mut port = Port {
                 id: port_id.clone(),
-                name: msg!(
-                    "port-name",
-                    bus = "USB",
-                    number = format!("{bus}-{}", path.join("."))
-                ),
+                name: String::new(),
                 kind: PortKind::UsbA,
                 bus: Bus::Usb,
                 capable: None,
                 user_visible: true,
                 on_usb2_hub: false,
                 spec: msg!("usb-bus-number", number = bus),
-            });
+                place: None,
+                number: None,
+            };
+            // Straight on the Mac: the USB bus. On a hub: that hub.
+            let hub = path[..path.len().saturating_sub(1)].join(".");
+            let place = if hub.is_empty() {
+                msg!("usb-bus-number", number = bus)
+            } else {
+                format!("{} {bus}-{hub}", tr("usb-hub"))
+            };
+            port.put(&place, path.last().map_or("1", String::as_str));
+            snap.ports.push(port);
         }
         let mut d = Device::new(format!("usb:{loc:08x}"), name.clone(), kind, Bus::Usb);
         d.port = Some(port_id);
@@ -803,6 +812,8 @@ pub fn snapshot() -> Snapshot {
                     user_visible: true,
                     on_usb2_hub: false,
                     spec: slot_cap.or(max).map(|c| c.standard()).unwrap_or_default(),
+                    place: None,
+                    number: None,
                 });
             }
             id

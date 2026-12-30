@@ -696,6 +696,9 @@ front-count = Front panel: { $count }
 ## Issues
 
 dropout = Dropout
+faster-port-help = { $here } runs it at { $running }. { $free } is free and does { $speed }: move it there. If it's a drive, eject it first.
+issue-hub-power = { $device }: its devices may ask for { $asks } mA, but it gets { $gets } mA
+hub-power-help = This hub has no power supply of its own, so everything on it shares what one port gives. Devices can drop out when they all draw power at once. Use a hub with its own power supply, or move a drive or charger to the computer.
 speed = Speed
 missing-driver-help = No driver installed. Search the hardware ID to find one.
 slow-memory-help = The memory runs below its rated speed. Some boards lower it with more modules installed; otherwise check the memory settings in the BIOS (XMP or EXPO).
@@ -818,6 +821,11 @@ memory-channels = { $count ->
 ## Ports and devices
 
 usb-hub = USB hub
+rear-usb = Rear USB
+front-usb = Front USB
+port-name-c = { $bus } · USB-C port { $number }
+port-short = Port { $number }
+port-short-c = USB-C port { $number }
 internal-usb = Internal USB
 usb2-hub = USB 2.0 hub
 serial-part = its serial port
@@ -875,3 +883,60 @@ usb-root = USB devices' top speeds are estimated from their USB version: reading
 health-root = The drive's health report needs root: sudo smartctl -a
 mac-no-bluetooth = Bluetooth devices: System Information gave no Bluetooth report.
 mac-unreported = Not reported by macOS
+
+## Settings: startup, density, animations, quiet hours, history
+
+startup = Startup
+settings-startup = Settings: Startup
+start-at-login = Start when I sign in
+start-at-login-help = Opens in the tray, without a window: click its icon to see the window. Closing the window quits Plugged.
+start-at-login-error = Couldn't change this: { $error }
+startup-store = This copy can't add itself to your sign-in apps. Turn it on in your system's startup settings instead.
+on = On
+density = Density
+density-dense = Dense
+density-compact = Compact
+density-standard = Standard
+density-help = How tall rows and cards are.
+animations = Animations
+animations-help = System follows your computer's own reduced-motion setting.
+quiet-hours = Quiet hours
+quiet-times = From and until
+quiet-help = No notifications during these hours, by this computer's clock. Issues still show in Plugged.
+keep-history = Keep a history of devices
+
+## Device menu, issues, history, safe to unplug
+
+menu-show = Show details
+menu-board = Show on the board
+menu-search = Search online
+copy-details = Copy details
+copy-details-tip = Copy everything shown here, without serial numbers  Ctrl+C
+copy-selected-details = Copy the selected device's details
+unplug-title = Safe to unplug
+done = Done
+ejected-event = Ejected safely
+history-title = History, last 30 days
+history-note = Kept only on this computer. Turn it off or clear it in Settings.
+other-ports = Other connections
+sort-tip = Sort by this column. Click again to reverse, a third time for the usual order.
+find-or-run = Find or run a command
+
+## Keyboard shortcuts
+
+shortcuts = Keyboard shortcuts
+shortcuts-short = Shortcuts
+shortcuts-tip = Keyboard shortcuts  ?
+sc-palette = Commands and devices
+sc-find = Find
+sc-scan = Scan again
+sc-views = Cards, table, board, tree
+sc-step = Previous or next device
+sc-controls = Move between controls
+sc-panel = Details panel
+sc-copy-details = Copy details
+sc-copy-id = Copy ID
+sc-search = Search online
+sc-settings = Settings
+sc-close = Close a menu or sheet
+sc-list = Show this list

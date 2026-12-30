@@ -160,6 +160,20 @@ fn is_bt_device(n: &Node) -> bool {
 }
 
 /// Names Windows gives generic drivers; a better one is usually nearby.
+/// A hub that only says it's a hub: "USB2.0 Hub", "USB 2.0 Hub", "4-Port USB
+/// 3.0 Hub". They all read "USB hub", so they're counted together.
+fn plain_hub(name: &str) -> bool {
+    name.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty())
+        .all(|w| {
+            matches!(
+                w,
+                "usb" | "hub" | "port" | "generic" | "standard" | "superspeed"
+            )
+        })
+}
+
 fn generic(name: &str) -> bool {
     let n = name.to_lowercase();
     // Bare product strings some chips report (a board's Realtek codec says
@@ -377,31 +391,54 @@ pub fn snapshot() -> Snapshot {
     // USB ports.
     let mut usb_links: HashMap<String, UsbLink> = HashMap::new();
     let mut controllers: Vec<String> = Vec::new();
-    for hub in usb::hubs() {
-        let hub_node = by_id.get(hub.instance_id.as_str());
-        let is_root = hub.kind == usb::HubType::Root
-            || hub_node.is_some_and(|n| n.name.to_lowercase().contains("root hub"));
-        let usb2_hub = hub.kind == usb::HubType::Usb2;
-        let owner = if is_root {
-            let ctrl = hub_node
-                .and_then(|n| n.parent.clone())
-                .unwrap_or_else(|| hub.instance_id.clone());
-            if !controllers.contains(&ctrl) {
-                controllers.push(ctrl.clone());
+    let hubs = usb::hubs();
+    // Each hub's name, for the card's line and as its ports' heading
+    // (DESIGN.md › Port names).
+    let owners: Vec<(String, bool)> = hubs
+        .iter()
+        .map(|hub| {
+            let hub_node = by_id.get(hub.instance_id.as_str());
+            let is_root = hub.kind == usb::HubType::Root
+                || hub_node.is_some_and(|n| n.name.to_lowercase().contains("root hub"));
+            if is_root {
+                let ctrl = hub_node
+                    .and_then(|n| n.parent.clone())
+                    .unwrap_or_else(|| hub.instance_id.clone());
+                if !controllers.contains(&ctrl) {
+                    controllers.push(ctrl.clone());
+                }
+                let i = controllers.iter().position(|c| *c == ctrl).unwrap_or(0) + 1;
+                return (msg!("controller-number", number = i), true);
             }
-            let i = controllers.iter().position(|c| *c == ctrl).unwrap_or(0) + 1;
-            msg!("controller-number", number = i)
-        } else {
-            hub_node
-                .map(|n| {
+            let name = hub_node
+                .and_then(|n| {
                     n.bus_desc
                         .as_deref()
-                        .filter(|d| !generic(d))
+                        .filter(|d| !generic(d) && !plain_hub(d))
                         .map(tidy)
-                        .unwrap_or_else(|| tr("usb-hub").into())
                 })
-                .unwrap_or_else(|| tr("usb-hub").into())
-        };
+                .unwrap_or_else(|| tr("usb-hub").into());
+            (name, false)
+        })
+        .collect();
+    let places = plugged_core::ports::number_places(
+        &hubs
+            .iter()
+            .zip(&owners)
+            .map(|(hub, (owner, root))| {
+                let name = match root {
+                    // One controller needs no number.
+                    true if controllers.len() < 2 => "USB".to_string(),
+                    true => format!("USB {owner}"),
+                    false => owner.clone(),
+                };
+                (hub.instance_id.clone(), name)
+            })
+            .collect::<Vec<_>>(),
+    );
+    for (hub, (owner, _)) in hubs.iter().zip(&owners) {
+        let usb2_hub = hub.kind == usb::HubType::Usb2;
+        let place = places.get(&hub.instance_id).map_or("USB", String::as_str);
         for p in &hub.ports {
             let port_id = format!("usb:{}:{}", hub.instance_id, p.index);
             let usb3 = p.protocols & 0x4 != 0;
@@ -437,11 +474,6 @@ pub fn snapshot() -> Snapshot {
             } else {
                 PortKind::UsbInternal
             };
-            let label = match kind {
-                PortKind::UsbC => "USB-C",
-                PortKind::UsbInternal => tr("internal-usb"),
-                _ => "USB",
-            };
             let spec = format!(
                 "{} · {}",
                 capable
@@ -453,16 +485,20 @@ pub fn snapshot() -> Snapshot {
                     owner.clone()
                 }
             );
-            snap.ports.push(Port {
+            let mut port = Port {
                 id: port_id.clone(),
-                name: msg!("port-name", bus = label, number = p.index),
+                name: String::new(),
                 kind,
                 bus: plugged_core::Bus::Usb,
                 capable,
                 user_visible: p.user_connectable,
                 on_usb2_hub: usb2_hub,
                 spec,
-            });
+                place: None,
+                number: None,
+            };
+            port.put(place, &p.index.to_string());
+            snap.ports.push(port);
             if let (Some(child), Some(conn)) = (connected_child, p.connection.clone()) {
                 usb_links.insert(
                     child.to_string(),
@@ -496,6 +532,8 @@ pub fn snapshot() -> Snapshot {
                 "radio-on",
                 transport = if n.enumerator == "USB" { "USB" } else { "PCIe" }
             ),
+            place: None,
+            number: None,
         });
         bt_port.get_or_insert(id);
     }
@@ -785,6 +823,8 @@ pub fn snapshot() -> Snapshot {
                             user_visible: true,
                             on_usb2_hub: false,
                             spec: format!("{} · AHCI", tidy(&c.name)),
+                            place: None,
+                            number: None,
                         });
                     }
                     d.port = Some(id);
@@ -805,6 +845,8 @@ pub fn snapshot() -> Snapshot {
                             user_visible: true,
                             on_usb2_hub: false,
                             spec: tr("display-outputs").into(),
+                            place: None,
+                            number: None,
                         });
                     }
                     d.port = Some(id);
@@ -921,6 +963,8 @@ fn pcie_port(snap: &mut Snapshot, dev: &Node) -> Option<String> {
             user_visible: true,
             on_usb2_hub: false,
             spec: cap.map(|c| c.standard()).unwrap_or_default(),
+            place: None,
+            number: None,
         });
     }
     Some(id)
@@ -1204,6 +1248,21 @@ mod tests {
     }
 
     /// What Windows reports for an RTX 5060 Ti at full speed (issue #8).
+    #[test]
+    fn hubs_that_only_say_hub() {
+        for n in [
+            "USB2.0 Hub",
+            "USB 2.0 Hub",
+            "4-Port USB 3.0 Hub",
+            "USB2.1 Hub",
+        ] {
+            assert!(super::plain_hub(n), "{n}");
+        }
+        for n in ["CalDigit TS4 Hub", "Dell Monitor Hub"] {
+            assert!(!super::plain_hub(n), "{n}");
+        }
+    }
+
     #[test]
     fn a_nameless_device_never_shows_its_serial() {
         assert_eq!(

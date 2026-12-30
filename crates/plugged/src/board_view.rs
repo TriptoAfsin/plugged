@@ -191,7 +191,7 @@ impl Main {
                     .when(on, |d| d.bg(t.raised).shadow(t.elev()))
                     .when(!on, |d| d.hover(|e| e.text_color(t.text)))
                     .tooltip(tip(t, tipt))
-                    .on_click(
+                    .press(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.set_board_mode(m, cx)),
                     )
                     .child(label),
@@ -230,12 +230,8 @@ impl Main {
             BoardMode::Placement => self.placement_view(t, snap, inner, cx),
             BoardMode::Drawing => self.drawing(t, snap, inner, cx),
         };
-        div()
-            .id("board-view")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(
+        self.scrolls(t, "board-view", |e| {
+            e.child(
                 div()
                     .px(px(16.0))
                     .py(px(14.0))
@@ -245,7 +241,8 @@ impl Main {
                     .child(header)
                     .child(body),
             )
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     /// A bar of lane segments `w` wide: (lanes, colour, tooltip) each.
@@ -1069,7 +1066,7 @@ impl Main {
                             Placement::Board => tr("plugged-board"),
                         },
                     ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.set_placement(&id, p, cx)
                     }))
                     .child(ico(p.icon(), 13.0, if on { t.text } else { t.faint }))

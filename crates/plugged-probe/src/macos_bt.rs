@@ -145,6 +145,8 @@ pub fn parse(json: &str) -> Report {
             } else {
                 msg!("radio-on", transport = transport)
             },
+            place: None,
+            number: None,
         });
     }
     for (key, connected) in [("device_connected", true), ("device_not_connected", false)] {

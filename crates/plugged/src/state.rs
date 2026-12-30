@@ -89,10 +89,10 @@ pub struct Card {
 
 impl Card {
     /// Rough height, for packing cards into columns (masonry).
-    pub fn height(&self) -> f32 {
+    pub fn height(&self, line: f32) -> f32 {
         44.0 + if self.lanes.is_some() { 13.0 } else { 0.0 }
             + 18.0
-            + 28.0 * self.devices.len() as f32
+            + line * self.devices.len() as f32
     }
 }
 
@@ -220,6 +220,142 @@ pub fn cards(snap: &Snapshot, tab: Tab) -> Vec<Card> {
         la.cmp(&lb).then(a.name.cmp(&b.name))
     });
     out
+}
+
+/// The port's spec without the group's own name at the end.
+pub fn port_spec(card: &Card) -> &str {
+    if card.id.starts_with("usb:") {
+        card.spec.rsplit_once(" · ").map_or("", |(speed, _)| speed)
+    } else {
+        &card.spec
+    }
+}
+
+/// Cards under one heading; none for the ones that aren't grouped.
+pub struct Group {
+    pub heading: Option<String>,
+    pub cards: Vec<Card>,
+}
+
+/// The cards in reading order: what needs a look first, then the USB ports
+/// under the place they belong to with their short names ("Port 1"), then
+/// the rest. A place with a single port in use isn't worth a heading: its
+/// card keeps its full name ("Rear USB · port 1").
+pub fn grouped(snap: &Snapshot, cards: Vec<Card>) -> Vec<Group> {
+    let mut first = Vec::new();
+    let mut places: BTreeMap<(String, u32), (String, Vec<Card>)> = BTreeMap::new();
+    let mut rest = Vec::new();
+    for c in cards {
+        let level = c.pill.as_ref().map_or(Level::Neutral, |p| p.1);
+        let place = snap.port(&c.id).and_then(|p| p.place.clone());
+        match place {
+            _ if level <= Level::Warn => first.push(c),
+            Some(p) => {
+                let (name, cards) = places.entry(natural(&p)).or_default();
+                *name = p;
+                cards.push(c);
+            }
+            None => rest.push(c),
+        }
+    }
+    let mut out = vec![Group {
+        heading: None,
+        cards: first,
+    }];
+    let mut single = Vec::new();
+    for (place, mut cards) in places.into_values() {
+        if cards.len() < 2 {
+            single.append(&mut cards);
+            continue;
+        }
+        cards.sort_by_key(|c| port_order(snap, &c.id));
+        for c in &mut cards {
+            if let Some(p) = snap.port(&c.id) {
+                c.name = p.short_name();
+                c.spec = port_spec(c).to_string();
+            }
+        }
+        out.push(Group {
+            heading: Some(place),
+            cards,
+        });
+    }
+    single.append(&mut rest);
+    out.push(Group {
+        heading: None,
+        cards: single,
+    });
+    out.retain(|g| !g.cards.is_empty());
+    out
+}
+
+/// A name and the number at its end, so "USB hub 3" comes before "USB hub
+/// 10".
+fn natural(s: &str) -> (String, u32) {
+    let name = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    (name.to_string(), s[name.len()..].parse().unwrap_or(0))
+}
+
+/// Where a port comes in its place: 2 before 10. Ports without a place
+/// come after those with one, by name.
+pub fn port_order(snap: &Snapshot, id: &str) -> (bool, (String, u32), Vec<u32>, String) {
+    let Some(p) = snap.port(id) else {
+        return (true, ("\u{10ffff}".into(), 0), Vec::new(), String::new());
+    };
+    let number = p
+        .number
+        .as_deref()
+        .unwrap_or("")
+        .split('.')
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    (
+        p.place.is_none(),
+        natural(p.place.as_deref().unwrap_or_default()),
+        number,
+        p.name.clone(),
+    )
+}
+
+/// A column the table can be sorted by (F03).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortBy {
+    Device,
+    Bus,
+    Running,
+    Capable,
+    Port,
+    Status,
+}
+
+/// Put devices in the table's order: by a column, or what needs a look
+/// first. Equal ones stay in name order.
+pub fn sort_devices(devs: &mut [&Device], snap: &Snapshot, by: Option<(SortBy, bool)>) {
+    let speed = |s: Option<Speed>| s.map_or(0, |s| s.mbps());
+    devs.sort_by(|a, b| {
+        let name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
+        let Some((col, down)) = by else {
+            return level(a)
+                .cmp(&level(b))
+                .then(b.connected.cmp(&a.connected))
+                .then(a.bus.cmp(&b.bus))
+                .then(a.name.cmp(&b.name));
+        };
+        let port = |d: &Device| port_order(snap, d.port.as_deref().unwrap_or(""));
+        let o = match col {
+            SortBy::Device => name,
+            SortBy::Bus => label(&a.bus_short()).cmp(label(&b.bus_short())),
+            // The fastest first; what's off runs at nothing.
+            SortBy::Running => {
+                let run = |d: &Device| speed(d.running.filter(|_| d.connected));
+                run(b).cmp(&run(a))
+            }
+            SortBy::Capable => speed(b.capable).cmp(&speed(a.capable)),
+            SortBy::Port => port(a).cmp(&port(b)),
+            SortBy::Status => level(a).cmp(&level(b)).then(b.connected.cmp(&a.connected)),
+        };
+        if down { o.reverse() } else { o }.then(name)
+    });
 }
 
 fn pill_speed(s: Speed) -> String {
@@ -402,7 +538,7 @@ pub fn kpis(snap: &Snapshot, issues: &[Issue]) -> Kpis {
 
 /// Spread cards over `cols` columns, each card into the shortest column,
 /// so nothing leaves a gap (DESIGN.md: masonry).
-pub fn masonry(cards: Vec<Card>, cols: usize) -> Vec<Vec<Card>> {
+pub fn masonry(cards: Vec<Card>, cols: usize, line: f32) -> Vec<Vec<Card>> {
     let cols = cols.max(1);
     let mut out: Vec<Vec<Card>> = (0..cols).map(|_| Vec::new()).collect();
     let mut heights = vec![0.0f32; cols];
@@ -413,7 +549,7 @@ pub fn masonry(cards: Vec<Card>, cols: usize) -> Vec<Vec<Card>> {
             .min_by(|a, b| a.1.total_cmp(b.1))
             .map(|(i, _)| i)
             .unwrap_or(0);
-        heights[i] += c.height() + 10.0;
+        heights[i] += c.height(line) + 10.0;
         out[i].push(c);
     }
     out
@@ -437,6 +573,90 @@ mod tests {
     use super::*;
 
     #[test]
+    fn usb_ports_go_under_their_place() {
+        let mut snap = Snapshot::default();
+        let mut add = |hub: &str, n: &str, place: &str, slow: bool| {
+            let mut p = plugged_core::Port {
+                id: format!("usb:{hub}:{n}"),
+                name: String::new(),
+                kind: PortKind::UsbA,
+                bus: Bus::Usb,
+                capable: Some(Speed::USB_5G),
+                user_visible: true,
+                on_usb2_hub: false,
+                spec: format!("USB 3.2 Gen 1 · {place}"),
+                place: None,
+                number: None,
+            };
+            p.put(place, n);
+            let mut d = Device::new(
+                format!("d{hub}{n}"),
+                "Stick",
+                plugged_core::Kind::Storage,
+                Bus::Usb,
+            );
+            d.port = Some(p.id.clone());
+            d.capable = Some(Speed::USB_5G);
+            d.running = Some(if slow { Speed::USB_HIGH } else { Speed::USB_5G });
+            snap.ports.push(p);
+            snap.devices.push(d);
+        };
+        add("a", "10", "Rear USB", false);
+        add("a", "2", "Rear USB", false);
+        add("a", "3", "Rear USB", true);
+        add("b", "1", "USB hub", false);
+        let out: Vec<(Option<String>, Vec<String>)> = grouped(&snap, cards(&snap, Tab::All))
+            .into_iter()
+            .map(|g| (g.heading, g.cards.into_iter().map(|c| c.name).collect()))
+            .collect();
+        let s = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            out,
+            [
+                // Slow ones stay on top, with their whole name.
+                (None, s(&["Rear USB · port 3"])),
+                (Some("Rear USB".into()), s(&["Port 2", "Port 10"])),
+                // One port in a place needs no heading.
+                (None, s(&["USB hub · port 1"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn hub_3_before_hub_10() {
+        let mut v = ["USB hub 10", "USB hub 3", "Rear USB", "USB hub"];
+        v.sort_by_key(|s| natural(s));
+        assert_eq!(v, ["Rear USB", "USB hub", "USB hub 3", "USB hub 10"]);
+    }
+
+    #[test]
+    fn sorts_by_a_column() {
+        let dev = |id: &str, name: &str, mbps: u64| {
+            let mut d = Device::new(id, name, plugged_core::Kind::Other, Bus::Usb);
+            d.running = Some(Speed::Usb { mbps: mbps as _ });
+            d.capable = d.running;
+            d
+        };
+        let snap = Snapshot {
+            devices: vec![
+                dev("1", "beta", 480),
+                dev("2", "Alpha", 12),
+                dev("3", "gamma", 5_000),
+            ],
+            ..Default::default()
+        };
+        let order = |by| {
+            let mut v: Vec<&Device> = snap.devices.iter().collect();
+            sort_devices(&mut v, &snap, by);
+            v.iter().map(|d| d.id.as_str()).collect::<String>()
+        };
+        assert_eq!(order(Some((SortBy::Device, false))), "213");
+        assert_eq!(order(Some((SortBy::Device, true))), "312");
+        assert_eq!(order(Some((SortBy::Running, false))), "312");
+        assert_eq!(order(Some((SortBy::Running, true))), "213");
+    }
+
+    #[test]
     fn encodes_queries() {
         assert_eq!(url_encode("PD100X mic & co"), "PD100X+mic+%26+co");
     }
@@ -452,7 +672,7 @@ mod tests {
             lanes: None,
             devices: Vec::new(),
         };
-        let cols = masonry((0..7).map(card).collect(), 3);
+        let cols = masonry((0..7).map(card).collect(), 3, 28.0);
         assert_eq!(cols.iter().map(Vec::len).collect::<Vec<_>>(), vec![3, 2, 2]);
     }
 }

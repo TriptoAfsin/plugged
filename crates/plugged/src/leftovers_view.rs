@@ -74,7 +74,7 @@ impl Main {
             .shadow(t.elev())
             .hover(|e| e.bg(t.hover))
             .text_size(px(11.5))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.copy_command(key.clone(), text.clone(), cx)
             }))
             .child(ico(if copied { "check" } else { "copy" }, 11.0, t.muted))
@@ -153,7 +153,7 @@ impl Main {
                         .text_size(px(11.5))
                         .child(tr("bluetooth-settings"))
                         // Opens the Settings page. Nothing is changed.
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                        .press(cx.listener(|_, _: &ClickEvent, _, cx| {
                             cx.open_url("ms-settings:bluetooth")
                         })),
                 ),
@@ -264,7 +264,7 @@ impl Main {
                 )
                 .child(
                     button("left-devmgr", tr("device-manager"))
-                        .on_click(|_, _, cx| super::open_device_manager(cx)),
+                        .press(|_, _, cx| super::open_device_manager(cx)),
                 )
                 .child(
                     button(
@@ -278,16 +278,17 @@ impl Main {
                     .when(self.leftovers_loading, |e| {
                         e.child(super::spinner(12.0, t.muted))
                     })
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_leftovers(cx))),
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| this.load_leftovers(cx))),
                 ),
         );
         let Some(l) = self.leftovers.clone() else {
             return list
                 .child(
                     div()
-                        .p(px(16.0))
-                        .text_color(t.faint)
-                        .child(tr("reading-busy")),
+                        .py(px(72.0))
+                        .flex()
+                        .justify_center()
+                        .child(super::loader("left-loading", t, tr("reading-busy"))),
                 )
                 .into_any_element();
         };

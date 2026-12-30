@@ -524,6 +524,8 @@ mod tests {
             user_visible: true,
             on_usb2_hub: false,
             spec: String::new(),
+            place: None,
+            number: None,
         });
         let mut kb = Device::new("kb", "USB Keyboard", Kind::Keyboard, Bus::Usb);
         kb.port = Some("u1".into());

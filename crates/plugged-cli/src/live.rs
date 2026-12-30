@@ -196,6 +196,8 @@ pub mod tests {
                 user_visible: true,
                 on_usb2_hub: false,
                 spec: "USB 3.2 Gen 2".into(),
+                place: None,
+                number: None,
             }],
             ..Snapshot::default()
         }

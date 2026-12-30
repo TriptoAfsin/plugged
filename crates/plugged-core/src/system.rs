@@ -145,6 +145,8 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
             user_visible: false,
             on_usb2_hub: false,
             spec: c.spec(),
+            place: None,
+            number: None,
         });
         let mut d = Device::new("sys:cpu", c.name.clone(), Kind::Processor, Bus::System);
         d.port = Some(port_id);
@@ -206,6 +208,8 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
             } else {
                 format!("{} · {}", f.label, f.date)
             },
+            place: None,
+            number: None,
         });
         let mut d = Device::new(
             "sys:firmware",
@@ -298,6 +302,8 @@ pub fn add_motherboard(snap: &mut Snapshot, board: Option<&crate::Board>) {
         } else {
             spec.join(" · ")
         },
+        place: None,
+        number: None,
     });
     let mut d = Device::new("sys:board", name.clone(), Kind::Motherboard, Bus::System);
     d.port = Some(port_id);

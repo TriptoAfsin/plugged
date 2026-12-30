@@ -4,8 +4,10 @@
 //! cards / table / issues, detail panel, status bar.
 
 use crate::assets::icon;
+use crate::scrollbar::Bar;
 use crate::state::{self, Card, Level, Tab};
 use crate::theme::{Mode, Theme};
+use crate::ui::{self, Moves, Press, menu_in, settle};
 use gpui::{Animation, AnimationExt, ElementId};
 use gpui::{
     AnyElement, AnyView, App, AppContext, ClickEvent, ClipboardItem, Context, FocusHandle,
@@ -30,6 +32,7 @@ actions!(
         ToggleTheme,
         ClearSelection,
         CopyId,
+        CopyDetails,
         SearchOnline,
         FocusFind,
         ClearFind,
@@ -53,7 +56,9 @@ actions!(
         ShowAbout,
         TogglePanel,
         GoBack,
-        GoForward
+        GoForward,
+        FocusNext,
+        FocusPrev
     ]
 );
 
@@ -234,6 +239,9 @@ impl BoardMode {
 #[path = "board_view.rs"]
 mod board_view;
 
+#[path = "device_view.rs"]
+mod device_view;
+
 #[path = "about_view.rs"]
 mod about_view;
 
@@ -371,6 +379,34 @@ pub struct Main {
     /// (device ID, message, worked).
     ejecting: Option<String>,
     eject_note: Option<(String, String, bool)>,
+    /// "Safe to unplug" shows in the detail panel.
+    unplug: Option<device_view::Unplug>,
+    /// Settings › Appearance › Animations: on, off, or as the system asks.
+    animations: Option<bool>,
+    /// The system asks apps for less motion.
+    reduce_motion: bool,
+    pub(crate) density: ui::Density,
+    /// Tab was pressed last, not the mouse: controls show their focus.
+    keys_used: bool,
+    /// Settings › Notifications › Quiet hours: on, from, to (minutes).
+    quiet: (bool, u16, u16),
+    /// Settings › Log and data › Keep the device history.
+    keep_history: bool,
+    /// Settings › Startup: Plugged starts at sign-in; none until it's read.
+    at_login: Option<bool>,
+    login_error: Option<String>,
+    /// The keyboard shortcuts show.
+    shortcuts_open: bool,
+    /// A device's right-click menu: where it opened, and for which device.
+    device_menu: Option<(gpui::Point<gpui::Pixels>, String)>,
+    /// The column the table is sorted by, and whether it's reversed.
+    sort: Option<(state::SortBy, bool)>,
+    /// Devices that have just connected (their rows flash) or gone (their
+    /// rows fade), and what's drawn while they fade.
+    arrived: std::collections::HashSet<String>,
+    gone: std::collections::HashSet<String>,
+    going: Option<std::rc::Rc<Snapshot>>,
+    motion_gen: u64,
     /// The status bar's Export menu is open.
     export_open: bool,
     /// "Include serial numbers" is ticked in it (F51). Off again each time
@@ -388,6 +424,8 @@ pub struct Main {
     live: bool,
     /// Width of the list area, set each frame from the window.
     list_w: f32,
+    /// Each scrolling area's position, by its element ID.
+    bars: std::cell::RefCell<std::collections::HashMap<&'static str, Bar>>,
     focus: FocusHandle,
     /// The find box: its text and focus (Ctrl+F).
     find: String,
@@ -398,6 +436,7 @@ pub struct Main {
     _appearance: Subscription,
     _moved: Subscription,
     _activation: Subscription,
+    _focus_lost: Subscription,
     /// The window is the one in front: no notifications then (F31).
     window_active: bool,
     /// System notifications on (Settings, F31).
@@ -487,6 +526,7 @@ impl Main {
         window: &mut Window,
         cx: &mut Context<Self>,
         saved: crate::settings::Settings,
+        hidden: bool,
     ) -> Self {
         // Plug events arrive on an OS thread; a channel wakes the UI, which
         // re-reads off the UI thread. Bursts (a dock with five devices) are
@@ -517,9 +557,33 @@ impl Main {
         })
         .detach();
         let appearance = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
-        let activation = cx.observe_window_activation(window, |this, window, _| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.window_active = window.is_window_active();
+            // The system's reduced-motion setting may have changed meanwhile.
+            if this.window_active {
+                this.read_motion(cx);
+            }
         });
+        // A control that had the focus is gone (a menu closed): back to the
+        // window, so its shortcuts keep working.
+        let focus_lost = cx.on_focus_lost(window, |this, window, _| window.focus(&this.focus));
+        cx.spawn(async move |this, cx| {
+            let (reduce, login) = cx
+                .background_executor()
+                .spawn(async {
+                    (
+                        plugged_probe::desktop::reduce_motion(),
+                        crate::login::available().then(crate::login::is_on),
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                m.reduce_motion = reduce;
+                m.at_login = login;
+                cx.notify();
+            });
+        })
+        .detach();
         // Remember where the window is, 600 ms after it stops moving.
         let moved = cx.observe_window_bounds(window, |this, window, cx| {
             this.place_gen += 1;
@@ -669,6 +733,36 @@ impl Main {
             fleet_open: None,
             ejecting: None,
             eject_note: None,
+            // PLUGGED_UNPLUG=name: start with "Safe to unplug" (screenshots).
+            unplug: std::env::var("PLUGGED_UNPLUG")
+                .ok()
+                .map(|name| device_view::Unplug {
+                    id: String::new(),
+                    name,
+                    port: None,
+                }),
+            animations: saved.animations,
+            reduce_motion: false,
+            density: ui::Density::from_key(
+                // PLUGGED_DENSITY=dense|standard (screenshots, testing).
+                std::env::var("PLUGGED_DENSITY")
+                    .ok()
+                    .or(saved.density.clone())
+                    .as_deref(),
+            ),
+            keys_used: false,
+            quiet: (saved.quiet, saved.quiet_from, saved.quiet_to),
+            keep_history: saved.keep_history,
+            at_login: None,
+            login_error: None,
+            // PLUGGED_SHORTCUTS: start with the list open (screenshots).
+            shortcuts_open: std::env::var("PLUGGED_SHORTCUTS").is_ok(),
+            device_menu: None,
+            sort: None,
+            arrived: Default::default(),
+            gone: Default::default(),
+            going: None,
+            motion_gen: 0,
             export_open: false,
             export_ids: false,
             export_note: None,
@@ -682,6 +776,7 @@ impl Main {
             changes: None,
             live,
             list_w: 790.0,
+            bars: Default::default(),
             focus: cx.focus_handle(),
             // PLUGGED_FIND: start with this in the find box (screenshots, testing).
             find: std::env::var("PLUGGED_FIND").unwrap_or_default(),
@@ -704,7 +799,8 @@ impl Main {
             _appearance: appearance,
             _moved: moved,
             _activation: activation,
-            window_active: true,
+            _focus_lost: focus_lost,
+            window_active: !hidden,
             notifications: saved.notifications,
             // PLUGGED_SETTINGS / PLUGGED_ABOUT: start with Settings open.
             settings_open: std::env::var("PLUGGED_SETTINGS").is_ok()
@@ -755,18 +851,19 @@ impl Main {
                 d.placement = Some(*p);
             }
         }
+        plugged_core::ports::apply_placements(&mut snap, &self.placements);
         let now = unix_now();
         let (h, m, s) = plugged_probe::local_clock();
         let today = now.saturating_sub(u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s));
         let before = self.history.events.len();
         if let Some(old) = &self.snap {
             for e in plugged_core::events::diff(old, &snap, now) {
-                self.history.push(e);
+                self.record(e);
             }
         }
         for id in self.tracker.observe(&snap, now, &mut self.history.dropouts) {
             let e = plugged_core::events::dropout_event(&snap, &id, &self.history.dropouts, now);
-            self.history.push(e);
+            self.record(e);
         }
         self.history.prune(now);
         if self.history.events.len() != before {
@@ -787,7 +884,13 @@ impl Main {
         let had_snapshot = self.snap.is_some();
         self.issues = issues(&snap, &self.history.dropouts, today);
         // New problems while the window isn't in front: a notification (F31).
-        if had_snapshot && self.notifications && !self.window_active {
+        let quiet = self.quiet.0
+            && crate::settings::is_quiet(
+                u16::from(h) * 60 + u16::from(m),
+                self.quiet.1,
+                self.quiet.2,
+            );
+        if had_snapshot && self.notifications && !quiet && !self.window_active {
             let new: Vec<&Issue> = self
                 .issues
                 .iter()
@@ -825,6 +928,15 @@ impl Main {
             }
             .or_else(|| self.issues.first().map(|i| i.device.clone()));
         }
+        self.start_motion(&snap, cx);
+        // The drive is back: "Safe to unplug" no longer holds.
+        if self
+            .unplug
+            .as_ref()
+            .is_some_and(|u| self.arrived_since(&snap, &u.id))
+        {
+            self.unplug = None;
+        }
         self.snap = Some(snap);
         self.snap_gen += 1;
         // The tray icon: its dot (problems or warnings exist) and its menu.
@@ -835,6 +947,67 @@ impl Main {
         self.scanning = false;
         self.last_scan = Some((h, m));
         cx.notify();
+    }
+
+    /// A device is connected now and wasn't before.
+    fn arrived_since(&self, new: &Snapshot, id: &str) -> bool {
+        let on = |s: &Snapshot| s.device(id).is_some_and(|d| d.connected);
+        on(new) && self.snap.as_ref().is_some_and(|old| !on(old))
+    }
+
+    /// Rows of devices that have just connected flash, rows of removed ones
+    /// fade (DESIGN.md › Motion). `new` is about to replace the snapshot.
+    fn start_motion(&mut self, new: &Snapshot, cx: &mut Context<Self>) {
+        let Some(old) = self.snap.as_ref().filter(|_| self.motion()) else {
+            return;
+        };
+        let arrived: std::collections::HashSet<String> = new
+            .visible()
+            .filter(|d| d.connected && !old.device(&d.id).is_some_and(|o| o.connected))
+            .map(|d| d.id.clone())
+            .collect();
+        let gone: Vec<&Device> = old
+            .visible()
+            .filter(|d| new.device(&d.id).is_none())
+            .collect();
+        if arrived.is_empty() && gone.is_empty() {
+            return;
+        }
+        let gone_ids = gone.iter().map(|d| d.id.clone()).collect();
+        let going = (!gone.is_empty()).then(|| {
+            let mut both = new.clone();
+            both.devices.extend(gone.into_iter().cloned());
+            // A hub that went took its ports along.
+            for p in &old.ports {
+                if new.port(&p.id).is_none() {
+                    both.ports.push(p.clone());
+                }
+            }
+            std::rc::Rc::new(both)
+        });
+        self.arrived = arrived;
+        self.gone = gone_ids;
+        self.going = going;
+        self.motion_gen += 1;
+        let seq = self.motion_gen;
+        cx.spawn(async move |this, cx| {
+            for ms in [200, 100] {
+                cx.background_executor()
+                    .timer(Duration::from_millis(ms))
+                    .await;
+                let _ = this.update(cx, |m, cx| {
+                    if m.motion_gen == seq {
+                        m.gone.clear();
+                        m.going = None;
+                        if ms == 100 {
+                            m.arrived.clear();
+                        }
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// The user says where a device is plugged in; remembered by port.
@@ -857,6 +1030,8 @@ impl Main {
         cx.background_executor()
             .spawn(async move { crate::settings::change(|s| s.placements = placements) })
             .detach();
+        // The port's name says where it is: read it again.
+        let _ = self.refresh.try_send(());
         cx.notify();
     }
 
@@ -873,7 +1048,7 @@ impl Main {
             return;
         }
         self.scanning = true;
-        self.history.push(Event {
+        self.record(Event {
             at: unix_now(),
             kind: EventKind::Scan,
             device: String::new(),
@@ -907,8 +1082,40 @@ impl Main {
         self.focus.clone()
     }
 
+    /// The scrollbar of the area with this element ID.
+    fn bar(&self, id: &'static str) -> Bar {
+        self.bars.borrow_mut().entry(id).or_default().clone()
+    }
+
+    /// A scrolling area in its own frame, with its scrollbar. The frame
+    /// fills what's left of a column.
+    fn scrolls(
+        &self,
+        t: &Theme,
+        id: &'static str,
+        area: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>,
+    ) -> gpui::Div {
+        let bar = self.bar(id);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(area(
+                div()
+                    .id(id)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&bar.handle),
+            ))
+            .child(bar.draw(t))
+    }
+
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
         self.renaming = None;
+        self.unplug = None;
         self.selected = Some(id);
         self.engines_open = false;
         // Picking a device shows its details.
@@ -970,17 +1177,24 @@ impl Main {
         let Some(snap) = self.snap.as_ref() else {
             return;
         };
-        let mut devs: Vec<&Device> = snap
-            .visible()
-            .filter(|d| self.tab.shows(d) && (!self.narrowed() || self.matches(d, snap)))
-            .collect();
-        devs.sort_by(|a, b| {
-            state::level(a)
-                .cmp(&state::level(b))
-                .then(b.connected.cmp(&a.connected))
-                .then(a.bus.cmp(&b.bus))
-                .then(a.name.cmp(&b.name))
-        });
+        let devs: Vec<&Device> = if self.tab == Tab::Issues {
+            // The issues' own order, each device once.
+            let mut seen = std::collections::HashSet::new();
+            self.issues
+                .iter()
+                .filter(|i| seen.insert(i.device.as_str()))
+                .filter_map(|i| snap.device(&i.device))
+                .filter(|d| !self.narrowed() || self.matches(d, snap))
+                .collect()
+        } else {
+            let mut devs: Vec<&Device> = snap
+                .visible()
+                .filter(|d| self.tab.shows(d) && (!self.narrowed() || self.matches(d, snap)))
+                .collect();
+            let by = self.sort.filter(|_| self.view == ViewMode::Table);
+            state::sort_devices(&mut devs, snap, by);
+            devs
+        };
         if devs.is_empty() {
             return;
         }
@@ -1080,18 +1294,32 @@ impl Main {
     /// Safe eject (F33) through the system's own eject. Its absence
     /// afterwards isn't a dropout.
     fn eject(&mut self, cx: &mut Context<Self>) {
-        let Some(d) = self.selected_device() else {
+        if let Some(id) = self.selected.clone() {
+            self.eject_device(&id, false, cx);
+        }
+    }
+
+    /// Eject one drive. From the tray (`tell`) the window may be out of
+    /// sight: the answer comes as a notification then.
+    fn eject_device(&mut self, id: &str, tell: bool, cx: &mut Context<Self>) {
+        let Some((d, snap)) = self.snap.as_ref().and_then(|s| Some((s.device(id)?, s))) else {
             return;
         };
         let (Some(target), id, name) = (d.eject.clone(), d.id.clone(), d.name.clone()) else {
             return;
         };
+        let port = d
+            .port
+            .as_deref()
+            .and_then(|p| snap.port(p))
+            .map(|p| p.name.clone());
         if self.ejecting.is_some() {
             return;
         }
         self.tracker.ejected(&id);
         self.ejecting = Some(id.clone());
         self.eject_note = None;
+        self.unplug = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let r = cx
@@ -1100,13 +1328,32 @@ impl Main {
                 .await;
             let _ = this.update(cx, |m, cx| {
                 m.ejecting = None;
-                if r.is_err() {
-                    m.tracker.eject_failed(&id);
+                let text = match &r {
+                    Ok(()) => msg!("safe-to-unplug", name = &name),
+                    Err(e) => e.clone(),
+                };
+                if tell && !m.window_active {
+                    crate::notify::show(&name, &text);
                 }
-                m.eject_note = Some(match r {
-                    Ok(()) => (id, msg!("safe-to-unplug", name = name), true),
-                    Err(e) => (id, e, false),
-                });
+                match r {
+                    Ok(()) => {
+                        m.record(Event {
+                            at: unix_now(),
+                            kind: EventKind::Ejected,
+                            device: id.clone(),
+                            name: name.clone(),
+                            detail: port.clone().unwrap_or_default(),
+                        });
+                        m.save_history(cx);
+                        m.unplug = Some(device_view::Unplug { id, name, port });
+                        m.set_panel_hidden(false, cx);
+                    }
+                    Err(_) => {
+                        m.tracker.eject_failed(&id);
+                        m.selected = Some(id.clone());
+                        m.eject_note = Some((id, text, false));
+                    }
+                }
                 cx.notify();
             });
         })
@@ -1150,7 +1397,10 @@ fn level_colors(t: &Theme, l: Level) -> (Hsla, Hsla) {
 
 /// Busy: the refresh icon turning once every 0.9 s, while a scan, a read or
 /// an update check runs (DESIGN.md › Motion).
-fn spinner(size: f32, color: Hsla) -> impl IntoElement {
+fn spinner(size: f32, color: Hsla) -> AnyElement {
+    if !ui::motion() {
+        return ico("refresh", size, color).into_any_element();
+    }
     svg()
         .path(icon("refresh"))
         .size(px(size))
@@ -1161,6 +1411,80 @@ fn spinner(size: f32, color: Hsla) -> impl IntoElement {
             Animation::new(Duration::from_millis(900)).repeat(),
             |s, d| s.with_transformation(gpui::Transformation::rotate(gpui::percentage(d))),
         )
+        .into_any_element()
+}
+
+/// Nothing to show yet: the logo fills with the accent colour from its plug
+/// down to its three devices, over and over. It fades in after 150 ms, so a
+/// quick read doesn't flash it. With animations off, the still logo and
+/// `text` (DESIGN.md › Motion).
+fn loader(id: &'static str, t: &Theme, text: impl Into<SharedString>) -> AnyElement {
+    const SIZE: f32 = 56.0;
+    let glyph = |color: Hsla| {
+        svg()
+            .path("brand/glyph.svg")
+            .size(px(SIZE))
+            .flex_none()
+            .text_color(color)
+    };
+    if !ui::motion() {
+        return div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .text_color(t.faint)
+            .child(glyph(t.faint))
+            .child(text.into())
+            .into_any_element();
+    }
+    let fill = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(SIZE))
+        .overflow_hidden()
+        .child(glyph(t.accent))
+        .with_animation(
+            "fill",
+            Animation::new(Duration::from_millis(1400)).repeat(),
+            |e, d| {
+                let (filled, opacity) = loader_step(d);
+                e.h(px(SIZE * filled)).opacity(opacity)
+            },
+        );
+    div()
+        .id(id)
+        .relative()
+        .size(px(SIZE))
+        .flex_none()
+        .child(glyph(t.faint).opacity(0.45))
+        .child(fill)
+        .with_animation("in", Animation::new(Duration::from_millis(400)), |e, d| {
+            e.opacity(((d - 0.375) / 0.625).clamp(0.0, 1.0))
+        })
+        .into_any_element()
+}
+
+/// Where the loader is at `d` (0 to 1) of its loop: how much of the logo is
+/// filled, and how opaque the fill is. It fills, holds, then fades.
+fn loader_step(d: f32) -> (f32, f32) {
+    let filled = gpui::ease_in_out((d / 0.65).clamp(0.0, 1.0));
+    let opacity = 1.0 - ((d - 0.78) / 0.22).clamp(0.0, 1.0);
+    (filled, opacity)
+}
+
+/// The heading over a place's ports (DESIGN.md › Port names).
+fn place_heading(t: &Theme, name: String, w: f32) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(7.0))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.muted)
+        .child(ico("usb", 14.0, t.faint))
+        .child(cut_w(name, w - 21.0))
 }
 
 fn ico(name: &str, size: f32, color: Hsla) -> impl IntoElement {
@@ -1363,11 +1687,6 @@ pub(super) fn motion_id(kind: &'static str, key: &str) -> ElementId {
     ElementId::Name(format!("{kind}-{:x}", h.finish()).into())
 }
 
-/// DESIGN.md › Motion: a short ease-out, so things settle rather than slide.
-pub(super) fn settle(ms: u64) -> Animation {
-    Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint())
-}
-
 /// The tooltip of a device row: what it is, how it's connected, its issue.
 fn device_tip(d: &Device, issues: &[Issue]) -> String {
     let mut parts = vec![d.name.clone(), i18n::label(&d.bus_label).to_string()];
@@ -1487,7 +1806,21 @@ impl Render for Main {
         if self.tab == Tab::Fleet && self.fleet.is_none() && !self.fleet_loading {
             self.load_fleet(cx);
         }
+        if self.tab == Tab::Issues || self.settings_open || self.palette_open {
+            self.device_menu = None;
+        }
         let t = self.theme(window);
+        ui::begin(self.motion(), self.density, self.keys_used, &t, &self.focus);
+        // Tab stays in what's on top: a sheet, or an open menu.
+        let sheet = self.settings_open || self.palette_open || self.shortcuts_open;
+        let menu = self.issue_menu.is_some()
+            || self.device_menu.is_some()
+            || self.filter_open
+            || self.more_open
+            || self.views_open
+            || self.engines_open
+            || self.export_open;
+        ui::set_tabs(!sheet && !menu);
         TIP_THEME.with(|c| *c.borrow_mut() = Some(t.clone()));
         self.list_w = f32::from(window.viewport_size().width) - self.panel_w();
         let body: AnyElement = match &self.snap {
@@ -1496,8 +1829,7 @@ impl Render for Main {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(t.faint)
-                .child(tr("reading-devices"))
+                .child(loader("loading", &t, tr("reading-devices")))
                 .into_any_element(),
             // A system the probe can't read yet (macOS, Linux before M3).
             Some(snap) if snap.devices.is_empty() && !snap.notes.is_empty() => div()
@@ -1555,8 +1887,28 @@ impl Render for Main {
         let status = self.status_bar(&t, cx);
         let main = div()
             .id("main")
-            .key_context("Plugged")
             .track_focus(&self.focus)
+            // The mouse's side buttons.
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.go(false, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.go(true, cx)),
+            )
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(body)
+            .child(status);
+        ui::set_tabs(true);
+        div()
+            .id("root")
+            .key_context("Plugged")
+            // The shortcuts work wherever the focus is: a button in the
+            // title bar or on a sheet too.
             .on_action(cx.listener(|this, _: &Scan, _, cx| this.scan(cx)))
             .on_action(cx.listener(|this, _: &ShowCards, _, cx| {
                 this.view = ViewMode::Cards;
@@ -1577,13 +1929,19 @@ impl Render for Main {
                 cx.listener(|this, _: &ToggleTheme, window, cx| this.toggle_theme(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
-                if this.issue_menu.take().is_some() {
+                if std::mem::take(&mut this.shortcuts_open) {
                     cx.notify();
                     return;
                 }
-                if this.more_open || this.views_open {
+                if this.issue_menu.take().is_some() | this.device_menu.take().is_some() {
+                    cx.notify();
+                    return;
+                }
+                if this.more_open || this.views_open || this.engines_open || this.export_open {
                     this.more_open = false;
                     this.views_open = false;
+                    this.engines_open = false;
+                    this.export_open = false;
                     cx.notify();
                     return;
                 }
@@ -1607,11 +1965,31 @@ impl Render for Main {
                     cx.notify();
                     return;
                 }
-                this.selected = None;
-                this.engines_open = false;
+                if this.unplug.take().is_none() {
+                    this.selected = None;
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CopyId, _, cx| this.copy_id(cx)))
+            .on_action(cx.listener(|this, _: &CopyDetails, _, cx| this.copy_details(cx)))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.keys_used = true;
+                window.focus_next();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
+                this.keys_used = true;
+                window.focus_prev();
+                cx.notify();
+            }))
+            // `?` shows the shortcuts, on any keyboard layout. The find box
+            // and the rename box take their keys before it gets here.
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key_char.as_deref() == Some("?") && !this.palette_open {
+                    this.shortcuts_open = true;
+                    cx.notify();
+                }
+            }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step_selection(-1, cx)))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
@@ -1622,15 +2000,6 @@ impl Render for Main {
             )
             .on_action(cx.listener(|this, _: &GoBack, _, cx| this.go(false, cx)))
             .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
-            // The mouse's side buttons.
-            .on_mouse_down(
-                MouseButton::Navigate(gpui::NavigationDirection::Back),
-                cx.listener(|this, _, _, cx| this.go(false, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(gpui::NavigationDirection::Forward),
-                cx.listener(|this, _, _, cx| this.go(true, cx)),
-            )
             .on_action(cx.listener(|this, _: &ShowTree, _, cx| {
                 this.view = ViewMode::Tree;
                 cx.notify();
@@ -1644,14 +2013,11 @@ impl Render for Main {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SearchOnline, _, cx| this.search(cx)))
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(body)
-            .child(status);
-        div()
-            .id("root")
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if std::mem::take(&mut this.keys_used) {
+                    cx.notify();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -1662,7 +2028,11 @@ impl Render for Main {
             .child(title)
             .child(main)
             .children(resize_edges(window))
+            .children(self.device_menu(&t, cx))
             .when(self.settings_open, |e| e.child(self.settings_sheet(&t, cx)))
+            .when(self.shortcuts_open, |e| {
+                e.child(self.shortcuts_sheet(&t, cx))
+            })
             .when(self.palette_open, |e| e.child(self.palette(&t, cx)))
     }
 }
@@ -1818,7 +2188,7 @@ impl Main {
                 })
             })
             .flex_none()
-            .h(px(42.0))
+            .h(px(ui::density().title_bar()))
             .flex()
             .items_center()
             .gap(px(2.0))
@@ -1894,7 +2264,7 @@ impl Main {
                         .cursor_pointer()
                         .when(on, |e| e.bg(t.sel_bg))
                         .hover(|e| e.bg(t.hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        .pick(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.tab = tab;
                             // The Board view has no tabs: a tab opens its list.
                             if this.view == ViewMode::Board {
@@ -1933,7 +2303,7 @@ impl Main {
                             .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
                             .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
                             .tooltip(tip(t, tr("more-connections")))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.more_open = !this.more_open;
                                 cx.notify();
                             }))
@@ -1942,12 +2312,16 @@ impl Main {
                     )
                     .when(self.more_open, |e| {
                         e.child(gpui::deferred(
-                            gpui::anchored().snap_to_window().child(menu),
+                            gpui::anchored()
+                                .snap_to_window()
+                                .child(menu_in("more-in", menu)),
                         ))
                     })
                     .into_any_element(),
             )
         };
+        let tabs_w: f32 =
+            tabs.iter().map(|t| tab_w(*t)).sum::<f32>() + if more.is_empty() { 0.0 } else { 80.0 };
         for tab in tabs {
             // A view (Issues, Log…) opens inside the connection tab, which
             // stays lit: clicking it goes back.
@@ -1968,7 +2342,7 @@ impl Main {
                     .text_color(if on { t.text } else { t.muted })
                     .when(on, |d| d.bg(t.raised).shadow(t.elev()))
                     .when(!on, |d| d.hover(|d| d.bg(t.hover)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.tab = tab;
                         // The Board view has no tabs: a tab opens its list.
                         if this.view == ViewMode::Board {
@@ -2001,6 +2375,7 @@ impl Main {
         // Empty bar between the tabs and the buttons (part of the drag area).
         bar = bar
             .child(row.child(div().flex_1().min_w(px(24.0)).h_full()))
+            .children(self.command_button(t, avail - tabs_w, cx))
             .child(div().w(px(16.0)).flex_none().h_full());
 
         let seg = |id: &'static str,
@@ -2021,7 +2396,7 @@ impl Main {
                 .cursor_pointer()
                 .when(on, |d| d.bg(t.raised).shadow(t.elev()))
                 .tooltip(tip(t, tipt))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.view = mode;
                     cx.notify();
                 }))
@@ -2095,7 +2470,7 @@ impl Main {
                     .text_color(if self.scanning { t.faint } else { t.muted })
                     .hover(|d| d.bg(t.hover))
                     .tooltip(tip(t, tr("scan-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| this.scan(cx)))
                     .child(if self.scanning {
                         spinner(14.0, t.muted).into_any_element()
                     } else {
@@ -2134,7 +2509,7 @@ impl Main {
                                 msg!("update-out-tip", version = &v)
                             },
                         ))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             if ready {
                                 this.restart_to_update(cx)
                             } else {
@@ -2162,9 +2537,7 @@ impl Main {
                     .cursor_pointer()
                     .hover(|d| d.bg(t.hover))
                     .tooltip(tip(t, keys(tr("settings-tip"))))
-                    .on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)),
-                    )
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)))
                     .child(ico("settings", 15.0, t.muted)),
             )
             .child(
@@ -2187,7 +2560,7 @@ impl Main {
                             tr("theme-tip")
                         }),
                     ))
-                    .on_click(
+                    .press(
                         cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.toggle_theme(window, cx)
                         }),
@@ -2240,6 +2613,50 @@ impl Main {
             }
         }
         bar.into_any_element()
+    }
+
+    /// "Find or run a command  Ctrl+K", in what room the tabs leave: the
+    /// whole of it, the shortcut alone, or nothing.
+    fn command_button(&self, t: &Theme, room: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let label = tr("find-or-run");
+        let full = text_w(label, 12.0, false) + 95.0;
+        let long = room > full + 40.0;
+        if !long && room < 130.0 {
+            return None;
+        }
+        Some(
+            div()
+                .id("commands")
+                .occlude()
+                .flex_none()
+                .h(px(26.0))
+                .px(px(9.0))
+                .mr(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .rounded(px(7.0))
+                .bg(t.well)
+                .border_1()
+                .border_color(t.line)
+                .text_size(px(12.0))
+                .text_color(t.faint)
+                .cursor_pointer()
+                .hover(|e| e.text_color(t.text))
+                .tooltip(tip(t, label))
+                .press(
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)),
+                )
+                .child(ico("search", 12.0, t.faint))
+                .when(long, |e| e.child(label))
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .text_size(px(10.5))
+                        .child(keys("Ctrl+K")),
+                )
+                .into_any_element(),
+        )
     }
 
     fn kpi_strip(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -2366,7 +2783,7 @@ impl Main {
                     })
                     .tooltip(tip(t, kpi_tip(label, &self.issues)))
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.tab = tab;
                         // The Board view has no tabs: a tab opens its list.
                         if this.view == ViewMode::Board {
@@ -2432,6 +2849,11 @@ impl Main {
             filtered = self.filtered_snapshot(full);
             &*filtered
         };
+        // For 200 ms after a device goes, its row is still drawn, fading.
+        let snap = match &self.going {
+            Some(both) if !self.narrowed() => both,
+            _ => snap,
+        };
         let shown = snap.visible().filter(|d| self.tab.shows(d)).count();
         let total = full.visible().filter(|d| self.tab.shows(d)).count();
         let inner: AnyElement = if self.tab == Tab::Issues {
@@ -2481,21 +2903,29 @@ impl Main {
                 });
             }
             let col_w = (self.list_w - 28.0 - 10.0 * (cols as f32 - 1.0)) / cols as f32;
-            let mut grid = div()
+            let line = ui::density().card_line();
+            let mut page = div()
                 .flex()
+                .flex_col()
                 .gap(px(10.0))
                 .px(px(14.0))
                 .pt(px(12.0))
-                .pb(px(12.0))
-                .items_start();
-            for col in state::masonry(cards, cols) {
-                let mut c = div().flex_1().min_w_0().flex().flex_col().gap(px(10.0));
-                for card in col {
-                    c = c.child(self.card(t, &card, &free, col_w, cx));
+                .pb(px(12.0));
+            for group in state::grouped(snap, cards) {
+                if let Some(h) = group.heading {
+                    page = page.child(place_heading(t, h, self.list_w - 28.0).pt(px(4.0)));
                 }
-                grid = grid.child(c);
+                let mut grid = div().flex().gap(px(10.0)).items_start();
+                for col in state::masonry(group.cards, cols, line) {
+                    let mut c = div().flex_1().min_w_0().flex().flex_col().gap(px(10.0));
+                    for card in col {
+                        c = c.child(self.card(t, &card, &free, col_w, cx));
+                    }
+                    grid = grid.child(c);
+                }
+                page = page.child(grid);
             }
-            grid.into_any_element()
+            page.into_any_element()
         };
         // Issues, Log, Leftovers and Fleet list other things and filter
         // them themselves; the device count says nothing about them.
@@ -2520,36 +2950,30 @@ impl Main {
         let table_view = matches!(self.view, ViewMode::Table | ViewMode::Tree)
             && matches!(self.tab, Tab::All | Tab::Bus(_))
             && self.snap.is_some();
+        // A new tab or view settles in (DESIGN.md › Motion); a rescan of the
+        // same one doesn't.
+        let inner = div()
+            .flex()
+            .flex_col()
+            .when(table_view, |e| e.flex_1().min_h_0())
+            .child(inner)
+            .moves(
+                motion_id("list", &format!("{:?}{:?}", self.tab, self.view)),
+                settle(140),
+                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
+            );
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .child(self.find_bar(t, window, shown, total, cx))
-            .child(
-                div()
-                    .id("content")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    // The table scrolls its own rows under a fixed header.
-                    .when(!table_view, |e| e.overflow_y_scroll())
-                    // A new tab or view settles in (DESIGN.md › Motion); a
-                    // rescan of the same one doesn't.
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .when(table_view, |e| e.flex_1().min_h_0())
-                            .child(inner)
-                            .with_animation(
-                                motion_id("list", &format!("{:?}{:?}", self.tab, self.view)),
-                                settle(140),
-                                |e, d| e.opacity(d).mt(px(4.0 * (1.0 - d))),
-                            ),
-                    ),
-            )
+            // The table scrolls its own rows under a fixed header.
+            .child(if table_view {
+                div().flex_1().min_h_0().flex().flex_col().child(inner)
+            } else {
+                self.scrolls(t, "content", |e| e.child(inner))
+            })
             .into_any_element()
     }
 
@@ -2811,8 +3235,9 @@ impl Main {
                         .cursor_pointer()
                         .hover(|e| e.bg(t.hover))
                         .tooltip(tip(t, tr("clear-esc")))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        .press(cx.listener(|this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
+                            window.focus(&this.find_focus);
                             this.find.clear();
                             cx.notify();
                         }))
@@ -2886,7 +3311,7 @@ impl Main {
                                 tr("hide-panel")
                             }),
                         ))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.set_panel_hidden(!this.panel_hidden, cx)
                         }))
                         .child(ico("info", 13.0, t.muted))
@@ -3032,7 +3457,7 @@ impl Main {
                             msg!("show-view", view = tab.label())
                         },
                     ))
-                    .on_click(
+                    .press(
                         cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_view(tab, cx)),
                     )
                     .child(tab.label())
@@ -3086,7 +3511,7 @@ impl Main {
                             .cursor_pointer()
                             .when(on, |e| e.bg(t.sel_bg))
                             .hover(|e| e.bg(t.hover))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            .pick(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 this.toggle_view(tab, cx)
                             }))
                             .child(tab.label())
@@ -3121,7 +3546,7 @@ impl Main {
                             .when(hidden_on, |d| d.bg(t.raised).shadow(t.elev()))
                             .when(!hidden_on, |d| d.hover(|d| d.bg(t.hover)))
                             .tooltip(tip(t, tr("more-views")))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.views_open = !this.views_open;
                                 cx.notify();
                             }))
@@ -3129,7 +3554,9 @@ impl Main {
                     )
                     .when(self.views_open, |e| {
                         e.child(gpui::deferred(
-                            gpui::anchored().snap_to_window().child(menu),
+                            gpui::anchored()
+                                .snap_to_window()
+                                .child(menu_in("views-in", menu)),
                         ))
                     }),
             );
@@ -3170,10 +3597,11 @@ impl Main {
         self.panel_closing = true;
         self.panel_gen += 1;
         let generation = self.panel_gen;
+        let out_ms = if self.motion() { PANEL_OUT_MS } else { 0 };
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(PANEL_OUT_MS))
+                .timer(Duration::from_millis(out_ms))
                 .await;
             let _ = this.update(cx, |m, cx| {
                 if m.panel_closing && m.panel_gen == generation {
@@ -3211,7 +3639,7 @@ impl Main {
             .text_size(px(12.0))
             .text_color(if on { t.text } else { t.muted })
             .tooltip(tip(t, tr("filter-tip")))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.filter_open = !this.filter_open;
                 cx.notify();
             }))
@@ -3244,7 +3672,7 @@ impl Main {
                 .rounded(px(6.0))
                 .cursor_pointer()
                 .hover(|e| e.bg(t.row_hover))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)))
+                .pick(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)))
                 .child(
                     div()
                         .size(px(16.0))
@@ -3332,7 +3760,7 @@ impl Main {
                     .cursor_pointer()
                     .text_color(if on { t.accent } else { t.faint })
                     .when(on, |e| e.hover(|e| e.bg(t.row_hover)))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .pick(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.filters.clear();
                         cx.notify();
                     }))
@@ -3374,7 +3802,7 @@ impl Main {
                             .cursor_pointer()
                             .hover(|e| e.bg(t.row_hover))
                             .tooltip(tip(t, msg!("remove-filter", filter = f.label())))
-                            .on_click(
+                            .press(
                                 cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle(f, cx)),
                             )
                             .child(ico("close", 9.0, t.muted)),
@@ -3390,7 +3818,10 @@ impl Main {
             .items_center()
             .gap(px(8.0))
             .child(div().flex_none().child(button).when(self.filter_open, |e| {
-                e.child(gpui::deferred(gpui::anchored().child(menu)).with_priority(1))
+                e.child(
+                    gpui::deferred(gpui::anchored().child(menu_in("filter-in", menu)))
+                        .with_priority(1),
+                )
             }))
             .child(active)
             .into_any_element()
@@ -3532,88 +3963,105 @@ impl Main {
                         .iter()
                         .any(|i| i.device == d.id && i.severity == plugged_core::Severity::Info));
             let id = d.id.clone();
-            rows = rows.child(
-                div()
-                    .id(SharedString::from(format!("dev-{}", d.id)))
-                    .h(px(28.0))
-                    .px(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .border_1()
-                    .border_color(t.none)
-                    .when(on, |e| e.bg(t.sel_bg).border_color(t.sel_ring))
-                    .when(!on, |e| {
-                        e.hover(|e| e.bg(t.row_hover).border_color(t.hover_ring))
-                    })
-                    .tooltip(tip(t, device_tip(d, &self.issues)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.select(id.clone(), cx);
-                    }))
-                    .child(ico(
-                        d.kind.icon(),
-                        15.0,
-                        if on { t.accent } else { t.muted },
-                    ))
-                    .child({
-                        let right = match d.battery {
-                            Some(_) => {
-                                22.0 + 6.0
-                                    + text_w("100 %", 11.0, true)
-                                    + if d.connected { 0.0 } else { 34.0 }
-                            }
-                            None => {
-                                text_w(&state::speed_text(d), 11.0, true)
-                                    + if noted { 16.0 } else { 0.0 }
-                            }
-                        };
-                        line_w(d.name.clone(), inner - 31.0 - right - 8.0)
-                            .flex_1()
-                            .text_color(if d.connected { t.text } else { t.faint })
-                    })
-                    .child(match d.battery {
-                        Some(b) => div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(battery(t, b, !d.connected, 22.0))
-                            .when(!d.connected, |e| {
-                                e.child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(t.faint)
-                                        .child(tr("off-short")),
-                                )
-                            }),
-                        None => div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(5.0))
-                            .font_family(MONO)
-                            .text_size(px(11.0))
-                            .text_color(if d.connected { speed_fg } else { t.faint })
-                            // A note on the speed (DESIGN.md: info, not an issue).
-                            .when(noted, |e| e.child(ico("info", 11.0, t.faint)))
-                            .child(state::speed_text(d)),
+            let menu_id = d.id.clone();
+            let row = div()
+                .id(SharedString::from(format!("dev-{}", d.id)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.open_device_menu(menu_id.clone(), e.position, cx)
                     }),
-            );
+                )
+                .h(px(ui::density().card_line()))
+                .px(px(6.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(7.0))
+                .cursor_pointer()
+                .border_1()
+                .border_color(t.none)
+                .when(on, |e| e.bg(t.sel_bg).border_color(t.sel_ring))
+                .when(!on, |e| {
+                    e.hover(|e| e.bg(t.row_hover).border_color(t.hover_ring))
+                })
+                .tooltip(tip(t, device_tip(d, &self.issues)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.select(id.clone(), cx);
+                }))
+                .child(ico(
+                    d.kind.icon(),
+                    15.0,
+                    if on { t.accent } else { t.muted },
+                ))
+                .child({
+                    let right = match d.battery {
+                        Some(_) => {
+                            22.0 + 6.0
+                                + text_w("100 %", 11.0, true)
+                                + if d.connected { 0.0 } else { 34.0 }
+                        }
+                        None => {
+                            text_w(&state::speed_text(d), 11.0, true)
+                                + if noted { 16.0 } else { 0.0 }
+                        }
+                    };
+                    line_w(d.name.clone(), inner - 31.0 - right - 8.0)
+                        .flex_1()
+                        .text_color(if d.connected { t.text } else { t.faint })
+                })
+                .child(match d.battery {
+                    Some(b) => div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(battery(t, b, !d.connected, 22.0))
+                        .when(!d.connected, |e| {
+                            e.child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(t.faint)
+                                    .child(tr("off-short")),
+                            )
+                        }),
+                    None => div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .font_family(MONO)
+                        .text_size(px(11.0))
+                        .text_color(if d.connected { speed_fg } else { t.faint })
+                        // A note on the speed (DESIGN.md: info, not an issue).
+                        .when(noted, |e| e.child(ico("info", 11.0, t.faint)))
+                        .child(state::speed_text(d)),
+                });
+            rows = rows.child(self.row_motion(t, &d.id, row));
         }
-        el.child(rows).into_any_element()
+        let el = el.child(rows);
+        // Everything on it has gone: the card fades with its rows.
+        if !card.devices.is_empty() && card.devices.iter().all(|d| self.gone.contains(&d.id)) {
+            return el.moves(motion_id("gone-card", &card.id), settle(200), |e, d| {
+                e.opacity(1.0 - d)
+            });
+        }
+        el.into_any_element()
     }
 
     fn table(&self, t: &Theme, snap: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
-        let cols: [(&str, f32); 5] = [
-            (tr("bus"), 104.0),
-            (tr("running-at"), 112.0),
-            (tr("capable-of"), 104.0),
-            (tr("port"), 130.0),
-            (tr("status"), 86.0),
+        use state::SortBy as S;
+        const PORT_W: f32 = 168.0;
+        let cols: [(&str, f32, S); 5] = [
+            (tr("bus"), 104.0, S::Bus),
+            (tr("running-at"), 112.0, S::Running),
+            (tr("capable-of"), 104.0, S::Capable),
+            (tr("port"), PORT_W, S::Port),
+            (tr("status"), 86.0, S::Status),
         ];
+        // List width less the fixed columns, gaps, padding, icon, scrollbar.
+        let name_w = self.list_w - 406.0 - PORT_W - 50.0 - 28.0 - 23.0 - 10.0;
         let mut head = div()
             .flex()
             .items_center()
@@ -3623,22 +4071,20 @@ impl Main {
             .border_b_1()
             .border_color(t.line)
             .text_size(px(10.5))
-            .text_color(t.faint)
-            .child(line(tr("device").to_uppercase()).flex_1());
-        for (name, w) in cols {
-            head = head.child(line_w(name.to_uppercase(), w));
+            .child(
+                self.table_head(t, tr("device"), name_w, S::Device, cx)
+                    .flex_1(),
+            );
+        for (name, w, by) in cols {
+            head = head.child(self.table_head(t, name, w, by, cx));
         }
         let mut devs: Vec<&Device> = snap.visible().filter(|d| self.tab.shows(d)).collect();
-        devs.sort_by(|a, b| {
-            state::level(a)
-                .cmp(&state::level(b))
-                .then(b.connected.cmp(&a.connected))
-                .then(a.bus.cmp(&b.bus))
-                .then(a.name.cmp(&b.name))
-        });
+        state::sort_devices(&mut devs, snap, self.sort);
+        // Sorted by port, the ports sit under their places' headings.
+        let by_place = matches!(self.sort, Some((S::Port, _)));
+        let mut place: Option<String> = None;
         let mut body = div().flex().flex_col();
-        // List width less the fixed columns, gaps, padding, icon, scrollbar.
-        let name_w = self.list_w - 536.0 - 50.0 - 28.0 - 23.0 - 10.0;
+        let row_h = ui::density().row();
         for d in devs {
             let on = self.selected.as_deref() == Some(d.id.as_str());
             let lvl = state::level(d);
@@ -3649,13 +4095,33 @@ impl Main {
                 _ if !d.connected => (tr("off").to_string(), t.faint),
                 _ => (tr("ok").to_string(), t.ok),
             };
-            let port = d
-                .port
-                .as_deref()
-                .and_then(|p| snap.port(p))
-                .map(|p| p.name.clone())
+            let on_port = d.port.as_deref().and_then(|p| snap.port(p));
+            if by_place {
+                let here = on_port
+                    .and_then(|p| p.place.clone())
+                    .unwrap_or_else(|| tr("other-ports").into());
+                if place.as_ref() != Some(&here) {
+                    body = body.child(
+                        place_heading(t, here.clone(), self.list_w - 28.0)
+                            .h(px(row_h))
+                            .px(px(14.0))
+                            .border_b_1()
+                            .border_color(t.line),
+                    );
+                    place = Some(here);
+                }
+            }
+            let port = on_port
+                .map(|p| {
+                    if by_place {
+                        p.short_name()
+                    } else {
+                        p.name.clone()
+                    }
+                })
                 .unwrap_or_else(|| "—".into());
             let id = d.id.clone();
+            let menu_id = d.id.clone();
             let speed =
                 |s: Option<plugged_core::Speed>| s.map(|s| s.short()).unwrap_or_else(|| "—".into());
             let running = if d.connected {
@@ -3663,70 +4129,75 @@ impl Main {
             } else {
                 "—".into()
             };
-            body = body.child(
-                div()
-                    .id(SharedString::from(format!("row-{}", d.id)))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .h(px(30.0))
-                    .px(px(14.0))
-                    .border_b_1()
-                    .border_color(t.line)
-                    .cursor_pointer()
-                    .when(on, |e| e.bg(t.sel_bg))
-                    .when(!on, |e| e.hover(|e| e.bg(t.hover)))
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("name-{}", d.id)))
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .tooltip(tip(t, d.name.clone()))
-                            .child(ico(
-                                d.kind.icon(),
-                                15.0,
-                                if on { t.accent } else { t.muted },
-                            ))
-                            .child(line_w(d.name.clone(), name_w).text_color(if d.connected {
-                                t.text
-                            } else {
-                                t.faint
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("bus-{}", d.id)))
-                            .w(px(104.0))
-                            .flex_none()
-                            .tooltip(tip(t, i18n::label(&d.bus_label).to_string()))
-                            .child(
-                                line_w(i18n::label(&d.bus_short()).to_string(), 104.0)
-                                    .text_color(t.muted),
-                            ),
-                    )
-                    .child(
-                        line_w(running, 112.0)
-                            .flex_none()
-                            .font_family(MONO)
-                            .text_size(px(11.0))
-                            .text_color(if lvl == Level::Warn { t.warn } else { t.text }),
-                    )
-                    .child(
-                        line_w(speed(d.capable), 104.0)
-                            .flex_none()
-                            .font_family(MONO)
-                            .text_size(px(11.0))
-                            .text_color(t.faint),
-                    )
-                    .child(line_w(port, 130.0).flex_none().text_color(t.muted))
-                    .child(line_w(status, 86.0).flex_none().text_color(status_fg)),
-            );
+            let row = div()
+                .id(SharedString::from(format!("row-{}", d.id)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.open_device_menu(menu_id.clone(), e.position, cx)
+                    }),
+                )
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .h(px(row_h))
+                .px(px(14.0))
+                .border_b_1()
+                .border_color(t.line)
+                .cursor_pointer()
+                .when(on, |e| e.bg(t.sel_bg))
+                .when(!on, |e| e.hover(|e| e.bg(t.hover)))
+                .on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.select(id.clone(), cx)),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("name-{}", d.id)))
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .tooltip(tip(t, d.name.clone()))
+                        .child(ico(
+                            d.kind.icon(),
+                            15.0,
+                            if on { t.accent } else { t.muted },
+                        ))
+                        .child(line_w(d.name.clone(), name_w).text_color(if d.connected {
+                            t.text
+                        } else {
+                            t.faint
+                        })),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("bus-{}", d.id)))
+                        .w(px(104.0))
+                        .flex_none()
+                        .tooltip(tip(t, i18n::label(&d.bus_label).to_string()))
+                        .child(
+                            line_w(i18n::label(&d.bus_short()).to_string(), 104.0)
+                                .text_color(t.muted),
+                        ),
+                )
+                .child(
+                    line_w(running, 112.0)
+                        .flex_none()
+                        .font_family(MONO)
+                        .text_size(px(11.0))
+                        .text_color(if lvl == Level::Warn { t.warn } else { t.text }),
+                )
+                .child(
+                    line_w(speed(d.capable), 104.0)
+                        .flex_none()
+                        .font_family(MONO)
+                        .text_size(px(11.0))
+                        .text_color(t.faint),
+                )
+                .child(line_w(port, PORT_W).flex_none().text_color(t.muted))
+                .child(line_w(status, 86.0).flex_none().text_color(status_fg));
+            body = body.child(self.row_motion(t, &d.id, row));
         }
         // The header stays put; only the rows scroll.
         div()
@@ -3735,15 +4206,50 @@ impl Main {
             .flex()
             .flex_col()
             .child(head)
+            .child(self.scrolls(t, "table-rows", |e| e.child(body)))
+            .into_any_element()
+    }
+
+    /// A column's head: a click sorts by it, a second one reverses that, a
+    /// third goes back to what needs a look first.
+    fn table_head(
+        &self,
+        t: &Theme,
+        name: &'static str,
+        w: f32,
+        by: state::SortBy,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let on = self.sort.filter(|s| s.0 == by).map(|s| s.1);
+        div()
+            .id(SharedString::from(format!("sort-{by:?}")))
+            .w(px(w))
+            .flex_none()
+            .h(px(22.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .rounded(px(4.0))
+            .cursor_pointer()
+            .text_color(if on.is_some() { t.text } else { t.faint })
+            .hover(|e| e.text_color(t.text))
+            .tooltip(tip(t, tr("sort-tip")))
+            .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.sort = match this.sort {
+                    Some((s, false)) if s == by => Some((by, true)),
+                    Some((s, true)) if s == by => None,
+                    _ => Some((by, false)),
+                };
+                cx.notify();
+            }))
             .child(
                 div()
-                    .id("table-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .truncate()
+                    .child(name.to_uppercase()),
             )
-            .into_any_element()
+            .children(on.map(|down| div().flex_none().child(if down { "↓" } else { "↑" })))
     }
 
     fn issues_list(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -3788,12 +4294,13 @@ impl Main {
             list = list.child(
                 div()
                     .id(("issue", i))
-                    .h(px(34.0))
+                    .h(px(ui::density().row() + 4.0))
                     .px(px(8.0))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .border_b_1()
+                    // Selected, it's one block with its advice below.
+                    .when(!on, |e| e.border_b_1())
                     .border_color(t.line)
                     .cursor_pointer()
                     .when(on, |e| e.bg(t.sel_bg))
@@ -3810,13 +4317,18 @@ impl Main {
                         }),
                     )
                     .child(ico(issue.kind.icon(), 14.0, fg))
-                    .child(cell(&issue.title, text_room * 0.45))
-                    // What to try, beside the title (SPECIFICATION.md F04).
-                    .child(
-                        cell(&issue.advice, text_room * 0.55)
-                            .text_size(px(11.5))
-                            .text_color(t.muted),
-                    )
+                    // What to try, beside the title (SPECIFICATION.md F04),
+                    // or in full below it once it's selected.
+                    .map(|e| {
+                        if on {
+                            return e.child(cell(&issue.title, text_room + 10.0));
+                        }
+                        e.child(cell(&issue.title, text_room * 0.45)).child(
+                            cell(&issue.advice, text_room * 0.55)
+                                .text_size(px(11.5))
+                                .text_color(t.muted),
+                        )
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -3825,6 +4337,9 @@ impl Main {
                             .child(issue.kind.label()),
                     ),
             );
+            if on {
+                list = list.child(self.issue_details(t, issue, cx));
+            }
         }
         if !any {
             list = list.child(
@@ -3889,7 +4404,7 @@ impl Main {
                     .rounded(px(6.0))
                     .cursor_pointer()
                     .hover(|e| e.bg(t.hover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .pick(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                         this.issue_menu = None;
                         cx.notify();
@@ -3898,15 +4413,23 @@ impl Main {
                     .child(label),
             );
         }
-        gpui::deferred(gpui::anchored().position(at).snap_to_window().child(menu))
-            .with_priority(1)
-            .into_any_element()
+        gpui::deferred(
+            gpui::anchored()
+                .position(at)
+                .snap_to_window()
+                .child(menu_in("issue-in", menu)),
+        )
+        .with_priority(1)
+        .into_any_element()
     }
 
     /// The detail panel: a fixed frame whose content settles in when the
     /// selection changes (DESIGN.md › Motion).
     fn panel(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let key = self.selected.clone().unwrap_or_default();
+        let key = match &self.unplug {
+            Some(u) => format!("unplug {}", u.id),
+            None => self.selected.clone().unwrap_or_default(),
+        };
         let closing = self.panel_closing;
         div()
             .w(px(PANEL_W))
@@ -3924,16 +4447,18 @@ impl Main {
                     .w(px(PANEL_W))
                     .h_full()
                     .flex_none()
+                    .relative()
                     .child(
                         div()
                             .w(px(PANEL_W))
                             .h_full()
                             .child(self.panel_content(t, cx))
-                            .with_animation(motion_id("panel", &key), settle(160), |e, d| {
+                            .moves(motion_id("panel", &key), settle(160), |e, d| {
                                 e.opacity(d).mt(px(6.0 * (1.0 - d)))
                             }),
                     )
-                    .with_animation(
+                    .child(self.bar("panel").draw(t))
+                    .moves(
                         motion_id("panel-slide", &format!("{}{closing}", self.panel_gen)),
                         settle(if closing { PANEL_OUT_MS } else { 200 }),
                         move |e, d| {
@@ -3946,6 +4471,9 @@ impl Main {
     }
 
     fn panel_content(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(u) = &self.unplug {
+            return self.unplug_panel(t, u, cx);
+        }
         let mut p = div()
             .id("panel")
             .size_full()
@@ -3953,7 +4481,8 @@ impl Main {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.bar("panel").handle);
         let (Some(d), Some(snap)) = (self.selected_device(), self.snap.as_ref()) else {
             return p
                 .child(div().text_color(t.faint).child(tr("select-device")))
@@ -4033,7 +4562,7 @@ impl Main {
                                 .id("name")
                                 .cursor_pointer()
                                 .tooltip(tip(t, tr("rename-tip")))
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                .press(cx.listener(|this, _: &ClickEvent, window, cx| {
                                     this.start_rename(window, cx)
                                 }))
                                 .child(
@@ -4087,6 +4616,299 @@ impl Main {
             p = p.child(div().text_color(t.faint).child(tr("paired-not-connected")));
         }
 
+        let mut grid = div().flex().flex_col().gap(px(6.0)).text_size(px(12.0));
+        for (k, v, mono) in self.facts(d, snap) {
+            grid = grid.child(
+                div()
+                    .flex()
+                    .gap(px(10.0))
+                    .child(line_w(k, 76.0).text_color(t.faint))
+                    .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
+            );
+        }
+        p = p.child(grid);
+        if let Some(note) = d.health.as_ref().and_then(|h| h.note.clone()) {
+            p = p.child(div().text_size(px(11.0)).text_color(t.faint).child(note));
+        }
+        if let Some(b) = d.battery {
+            p = p.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .text_size(px(12.0))
+                    .child(
+                        div()
+                            .w(px(76.0))
+                            .flex_none()
+                            .text_color(t.faint)
+                            .child(tr("battery")),
+                    )
+                    .child(battery(
+                        t,
+                        b,
+                        !d.connected,
+                        if d.connected { 110.0 } else { 56.0 },
+                    ))
+                    .when(!d.connected, |e| {
+                        e.child(
+                            div()
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .text_color(t.faint)
+                                .child(tr("last-known")),
+                        )
+                    }),
+            );
+        }
+        if let Some(place) = d.placement
+            && self.desktop_board()
+        {
+            p = p.child(self.placement_switch(t, &d.id, place, cx));
+        }
+        p = p.child(div().h(px(1.0)).flex_none().bg(t.line));
+
+        // Search online: split button, engine menu, what it searches for.
+        let engine = ENGINES[self.engine];
+        p = p.child(
+            div()
+                .flex()
+                .child(
+                    div()
+                        .id("search")
+                        .flex_1()
+                        .h(px(30.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .rounded_l(px(8.0))
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .cursor_pointer()
+                        .hover(|e| e.bg(t.hover))
+                        .tooltip(tip(t, keys(tr("search-online-tip"))))
+                        .press(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
+                        .child(engine_icon(engine.3, 15.0))
+                        .child(line_w(
+                            msg!("search-online", engine = i18n::label(engine.0)),
+                            PANEL_W - 28.0 - 30.0 - 44.0,
+                        )),
+                )
+                .child(
+                    div()
+                        .id("engines")
+                        .w(px(30.0))
+                        .h(px(30.0))
+                        .ml(px(1.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_r(px(8.0))
+                        .bg(t.raised)
+                        .shadow(t.elev())
+                        .cursor_pointer()
+                        .hover(|e| e.bg(t.hover))
+                        .tooltip(tip(t, tr("choose-engine")))
+                        .press(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.engines_open = !this.engines_open;
+                            cx.notify();
+                        }))
+                        .child(ico("chevron", 12.0, t.muted)),
+                ),
+        );
+        if self.engines_open {
+            let mut menu = div()
+                .id("engine-menu")
+                .w(px(PANEL_W - 28.0))
+                .mt(px(4.0))
+                .flex()
+                .flex_col()
+                .p(px(4.0))
+                .rounded(px(10.0))
+                .bg(t.menu)
+                .border_1()
+                .border_color(t.menu_edge)
+                .shadow(t.float())
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.engines_open = false;
+                    cx.notify();
+                }));
+            for (i, (name, host, _, icon)) in ENGINES.iter().enumerate() {
+                menu = menu.child(
+                    div()
+                        .id(("engine", i))
+                        .h(px(28.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .when(i == self.engine, |e| e.bg(t.sel_bg))
+                        .hover(|e| e.bg(t.hover))
+                        .pick(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.engine = i;
+                            let name = ENGINES[i].0.to_string();
+                            cx.background_executor()
+                                .spawn(async move {
+                                    crate::settings::change(|s| s.engine = Some(name))
+                                })
+                                .detach();
+                            this.engines_open = false;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(engine_icon(icon, 14.0))
+                                .child(i18n::label(name)),
+                        )
+                        .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
+                );
+            }
+            // Floats over the panel instead of pushing it down.
+            p = p.child(
+                div().h(px(0.0)).child(gpui::deferred(
+                    gpui::anchored()
+                        .snap_to_window()
+                        .child(menu_in("engine-in", menu)),
+                )),
+            );
+        }
+        p = p.child(
+            div()
+                .text_size(px(11.0))
+                .text_color(t.faint)
+                .child(msg!("searches-for", query = &d.search_query)),
+        );
+        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(28.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .rounded(px(8.0))
+                .bg(t.raised)
+                .shadow(t.elev())
+                .cursor_pointer()
+                .hover(|e| e.bg(t.hover))
+                .child(ico(glyph, 13.0, t.muted))
+                .child(label)
+        };
+        if Self::can_eject(d) {
+            let busy = self.ejecting.as_deref() == Some(d.id.as_str());
+            p = p.child(
+                div()
+                    .id("eject")
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.0))
+                    .rounded(px(8.0))
+                    .bg(t.accent)
+                    .text_color(t.bg)
+                    .cursor_pointer()
+                    .when(busy, |e| e.opacity(0.6))
+                    .hover(|e| e.opacity(0.9))
+                    .tooltip(tip(t, tr("eject-tip")))
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
+                    .child(ico("eject", 14.0, t.bg))
+                    .child(if busy {
+                        tr("ejecting")
+                    } else {
+                        tr("safe-eject")
+                    }),
+            );
+        }
+        if let Some((id, msg, ok)) = &self.eject_note
+            && *id == d.id
+        {
+            p = p.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(if *ok { t.ok } else { t.warn })
+                    .child(msg.clone()),
+            );
+        }
+        let mut actions = div().flex().gap(px(6.0)).child(
+            button(
+                "copy",
+                if self.id_copied { "check" } else { "copy" },
+                if self.id_copied {
+                    tr("copied")
+                } else {
+                    tr("copy-id")
+                },
+            )
+            .tooltip(tip(
+                t,
+                keys(Self::copy_target(d).map_or(tr("copy-id-tip"), |c| c.0)),
+            ))
+            .press(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
+        );
+        // The system's own tool for this device. Plugged only opens it;
+        // anything changed there is the user's doing in the OS's tool.
+        if cfg!(windows) && d.bus == Bus::System {
+            // The board, CPU and BIOS have no Device Manager entry of their
+            // own: Windows' System Information lists all three.
+            actions = actions.child(
+                button("msinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("windows-system-tip")))
+                    .press(|_, _, _| {
+                        let _ = std::process::Command::new(system32("msinfo32.exe")).spawn();
+                    }),
+            );
+        } else if cfg!(windows) {
+            let instance = d.instance_ids.first().cloned();
+            actions = actions.child(
+                button("devmgr", "external", tr("properties"))
+                    .tooltip(tip(t, tr("device-properties-tip")))
+                    .press(move |_, _, cx| Self::open_properties(instance.as_deref(), cx)),
+            );
+        } else if cfg!(target_os = "macos") {
+            actions = actions.child(
+                button("sysinfo", "external", tr("system-information"))
+                    .tooltip(tip(t, tr("mac-system-tip")))
+                    .press(|_, _, _| {
+                        let _ = std::process::Command::new("/usr/bin/open")
+                            .args(["-b", "com.apple.SystemProfiler"])
+                            .spawn();
+                    }),
+            );
+        }
+        p = p.child(actions);
+        let copied = self.copied_cmd.as_deref() == Some("details");
+        p = p.child(
+            div().flex().child(
+                button(
+                    "copy-details",
+                    if copied { "check" } else { "copy" },
+                    if copied {
+                        tr("copied")
+                    } else {
+                        tr("copy-details")
+                    },
+                )
+                .tooltip(tip(t, keys(tr("copy-details-tip"))))
+                .press(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_details(cx))),
+            ),
+        );
+        p.children(self.history_section(t, d))
+            .child(self.raw_section(t, d, cx))
+            .into_any_element()
+    }
+
+    /// What's known about a device: label, value, and whether it's a number
+    /// or ID (mono).
+    fn facts(&self, d: &Device, snap: &Snapshot) -> Vec<(String, String, bool)> {
         let mut facts: Vec<(&str, String, bool)> = Vec::new();
         if let Some(port) = d.port.as_deref().and_then(|id| snap.port(id)) {
             facts.push((tr("port"), port.name.clone(), false));
@@ -4181,280 +5003,10 @@ impl Main {
         } else if !d.has_driver {
             facts.push((tr("driver"), tr("none-installed").into(), false));
         }
-        let mut grid = div().flex().flex_col().gap(px(6.0)).text_size(px(12.0));
-        for (k, v, mono) in facts {
-            grid = grid.child(
-                div()
-                    .flex()
-                    .gap(px(10.0))
-                    .child(line_w(k.to_string(), 76.0).text_color(t.faint))
-                    .child(line_w(v, PANEL_W - 28.0 - 86.0).when(mono, |e| e.font_family(MONO))),
-            );
-        }
-        p = p.child(grid);
-        if let Some(note) = d.health.as_ref().and_then(|h| h.note.clone()) {
-            p = p.child(div().text_size(px(11.0)).text_color(t.faint).child(note));
-        }
-        if let Some(b) = d.battery {
-            p = p.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .text_size(px(12.0))
-                    .child(
-                        div()
-                            .w(px(76.0))
-                            .flex_none()
-                            .text_color(t.faint)
-                            .child(tr("battery")),
-                    )
-                    .child(battery(
-                        t,
-                        b,
-                        !d.connected,
-                        if d.connected { 110.0 } else { 56.0 },
-                    ))
-                    .when(!d.connected, |e| {
-                        e.child(
-                            div()
-                                .flex_none()
-                                .whitespace_nowrap()
-                                .text_color(t.faint)
-                                .child(tr("last-known")),
-                        )
-                    }),
-            );
-        }
-        if let Some(place) = d.placement
-            && self.desktop_board()
-        {
-            p = p.child(self.placement_switch(t, &d.id, place, cx));
-        }
-        p = p.child(div().h(px(1.0)).flex_none().bg(t.line));
-
-        // Search online: split button, engine menu, what it searches for.
-        let engine = ENGINES[self.engine];
-        p = p.child(
-            div()
-                .flex()
-                .child(
-                    div()
-                        .id("search")
-                        .flex_1()
-                        .h(px(30.0))
-                        .px(px(10.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .rounded_l(px(8.0))
-                        .bg(t.raised)
-                        .shadow(t.elev())
-                        .cursor_pointer()
-                        .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, keys(tr("search-online-tip"))))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.search(cx)))
-                        .child(engine_icon(engine.3, 15.0))
-                        .child(line_w(
-                            msg!("search-online", engine = i18n::label(engine.0)),
-                            PANEL_W - 28.0 - 30.0 - 44.0,
-                        )),
-                )
-                .child(
-                    div()
-                        .id("engines")
-                        .w(px(30.0))
-                        .h(px(30.0))
-                        .ml(px(1.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_r(px(8.0))
-                        .bg(t.raised)
-                        .shadow(t.elev())
-                        .cursor_pointer()
-                        .hover(|e| e.bg(t.hover))
-                        .tooltip(tip(t, tr("choose-engine")))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.engines_open = !this.engines_open;
-                            cx.notify();
-                        }))
-                        .child(ico("chevron", 12.0, t.muted)),
-                ),
-        );
-        if self.engines_open {
-            let mut menu = div()
-                .id("engine-menu")
-                .w(px(PANEL_W - 28.0))
-                .mt(px(4.0))
-                .flex()
-                .flex_col()
-                .p(px(4.0))
-                .rounded(px(10.0))
-                .bg(t.menu)
-                .border_1()
-                .border_color(t.menu_edge)
-                .shadow(t.float())
-                .occlude()
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.engines_open = false;
-                    cx.notify();
-                }));
-            for (i, (name, host, _, icon)) in ENGINES.iter().enumerate() {
-                menu = menu.child(
-                    div()
-                        .id(("engine", i))
-                        .h(px(28.0))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .rounded(px(6.0))
-                        .cursor_pointer()
-                        .when(i == self.engine, |e| e.bg(t.sel_bg))
-                        .hover(|e| e.bg(t.hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.engine = i;
-                            let name = ENGINES[i].0.to_string();
-                            cx.background_executor()
-                                .spawn(async move {
-                                    crate::settings::change(|s| s.engine = Some(name))
-                                })
-                                .detach();
-                            this.engines_open = false;
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(engine_icon(icon, 14.0))
-                                .child(i18n::label(name)),
-                        )
-                        .child(div().text_size(px(11.0)).text_color(t.faint).child(*host)),
-                );
-            }
-            // Floats over the panel instead of pushing it down.
-            p = p.child(div().h(px(0.0)).child(gpui::deferred(
-                gpui::anchored().snap_to_window().child(menu),
-            )));
-        }
-        p = p.child(
-            div()
-                .text_size(px(11.0))
-                .text_color(t.faint)
-                .child(msg!("searches-for", query = &d.search_query)),
-        );
-        let button = |id: &'static str, glyph: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .flex_1()
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .rounded(px(8.0))
-                .bg(t.raised)
-                .shadow(t.elev())
-                .cursor_pointer()
-                .hover(|e| e.bg(t.hover))
-                .child(ico(glyph, 13.0, t.muted))
-                .child(label)
-        };
-        if d.removable && d.connected && d.eject.is_some() {
-            let busy = self.ejecting.as_deref() == Some(d.id.as_str());
-            p = p.child(
-                div()
-                    .id("eject")
-                    .h(px(30.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(7.0))
-                    .rounded(px(8.0))
-                    .bg(t.accent)
-                    .text_color(t.bg)
-                    .cursor_pointer()
-                    .when(busy, |e| e.opacity(0.6))
-                    .hover(|e| e.opacity(0.9))
-                    .tooltip(tip(t, tr("eject-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.eject(cx)))
-                    .child(ico("eject", 14.0, t.bg))
-                    .child(if busy {
-                        tr("ejecting")
-                    } else {
-                        tr("safe-eject")
-                    }),
-            );
-        }
-        if let Some((id, msg, ok)) = &self.eject_note
-            && *id == d.id
-        {
-            p = p.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(if *ok { t.ok } else { t.warn })
-                    .child(msg.clone()),
-            );
-        }
-        let mut actions = div().flex().gap(px(6.0)).child(
-            button(
-                "copy",
-                if self.id_copied { "check" } else { "copy" },
-                if self.id_copied {
-                    tr("copied")
-                } else {
-                    tr("copy-id")
-                },
-            )
-            .tooltip(tip(
-                t,
-                keys(Self::copy_target(d).map_or(tr("copy-id-tip"), |c| c.0)),
-            ))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_id(cx))),
-        );
-        // The system's own tool for this device. Plugged only opens it;
-        // anything changed there is the user's doing in the OS's tool.
-        if cfg!(windows) && d.bus == Bus::System {
-            // The board, CPU and BIOS have no Device Manager entry of their
-            // own: Windows' System Information lists all three.
-            actions = actions.child(
-                button("msinfo", "external", tr("system-information"))
-                    .tooltip(tip(t, tr("windows-system-tip")))
-                    .on_click(|_, _, _| {
-                        let _ = std::process::Command::new(system32("msinfo32.exe")).spawn();
-                    }),
-            );
-        } else if cfg!(windows) {
-            let instance = d.instance_ids.first().cloned();
-            actions = actions.child(
-                button("devmgr", "external", tr("properties"))
-                    .tooltip(tip(t, tr("device-properties-tip")))
-                    .on_click(move |_, _, cx| match &instance {
-                        // Device Manager's own Properties sheet for one device.
-                        Some(id) => {
-                            let _ = std::process::Command::new(system32("rundll32.exe"))
-                                .args(["devmgr.dll,DeviceProperties_RunDLL", "/DeviceID", id])
-                                .spawn();
-                        }
-                        None => open_device_manager(cx),
-                    }),
-            );
-        } else if cfg!(target_os = "macos") {
-            actions = actions.child(
-                button("sysinfo", "external", tr("system-information"))
-                    .tooltip(tip(t, tr("mac-system-tip")))
-                    .on_click(|_, _, _| {
-                        let _ = std::process::Command::new("/usr/bin/open")
-                            .args(["-b", "com.apple.SystemProfiler"])
-                            .spawn();
-                    }),
-            );
-        }
-        p = p.child(actions);
-        p.child(self.raw_section(t, d, cx)).into_any_element()
+        facts
+            .into_iter()
+            .map(|(k, v, mono)| (k.to_string(), v, mono))
+            .collect()
     }
 
     /// Every property the system reported for the device (F55), folded
@@ -4474,7 +5026,7 @@ impl Main {
                 .text_size(px(12.0))
                 .text_color(t.muted)
                 .hover(|e| e.text_color(t.text))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.raw_open = !this.raw_open;
                     cx.notify();
                 }))
@@ -4515,7 +5067,7 @@ impl Main {
                     .shadow(t.elev())
                     .cursor_pointer()
                     .hover(|e| e.bg(t.hover))
-                    .on_click(move |_, _, cx| {
+                    .press(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
                     })
                     .child(ico("copy", 12.0, t.muted))
@@ -4620,7 +5172,7 @@ impl Main {
                     .rounded(px(6.0))
                     .cursor_pointer()
                     .hover(|e| e.bg(t.hover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.export(fmt, cx)))
+                    .pick(cx.listener(move |this, _: &ClickEvent, _, cx| this.export(fmt, cx)))
                     .child(label)
                     .child(div().text_size(px(11.0)).text_color(t.faint).child(note)),
             );
@@ -4640,7 +5192,7 @@ impl Main {
                     .cursor_pointer()
                     .hover(|e| e.bg(t.hover))
                     .tooltip(tip(t, tr("export-ids-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .pick(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.export_ids = !this.export_ids;
                         cx.notify();
                     }))
@@ -4670,7 +5222,7 @@ impl Main {
                     .cursor_pointer()
                     .hover(|e| e.text_color(t.text))
                     .tooltip(tip(t, tr("export-tip")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.export_open = !this.export_open;
                         this.export_ids = false;
                         cx.notify();
@@ -4683,7 +5235,7 @@ impl Main {
                     gpui::anchored()
                         .anchor(gpui::Corner::BottomLeft)
                         .snap_to_window()
-                        .child(menu.mb(px(20.0))),
+                        .child(menu_in("export-in", menu.mb(px(20.0)))),
                 ))
             })
             .into_any_element()
@@ -4759,6 +5311,18 @@ impl Main {
                 e.child(div().text_color(t.muted).child(n))
             })
             .child(self.export_button(t, cx))
+            .child(
+                div()
+                    .id("shortcuts-open")
+                    .cursor_pointer()
+                    .hover(|e| e.text_color(t.text))
+                    .tooltip(tip(t, tr("shortcuts-tip")))
+                    .press(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.shortcuts_open = true;
+                        cx.notify();
+                    }))
+                    .child(tr("shortcuts-short")),
+            )
             .child(format!("Plugged {}", env!("CARGO_PKG_VERSION")))
             .into_any_element()
     }

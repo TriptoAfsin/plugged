@@ -26,6 +26,8 @@ pub enum EventKind {
     Dropout,
     /// The link speed changed while connected.
     SpeedChange,
+    /// Safe eject finished (F33).
+    Ejected,
     /// The user scanned for hardware changes.
     Scan,
 }
@@ -37,6 +39,7 @@ impl EventKind {
             EventKind::Disconnected => tr("disconnected"),
             EventKind::Dropout => tr("dropout"),
             EventKind::SpeedChange => tr("speed-changed"),
+            EventKind::Ejected => tr("ejected-event"),
             EventKind::Scan => tr("scan-event"),
         }
     }
@@ -85,15 +88,24 @@ impl History {
         self.dropouts.prune(from);
     }
 
+    /// What happened to one device, newest first (the detail panel's
+    /// History, F43).
+    pub fn of<'a>(&'a self, device: &'a str) -> impl Iterator<Item = &'a Event> {
+        self.events
+            .iter()
+            .rev()
+            .filter(move |e| !e.device.is_empty() && e.device == device)
+    }
+
     pub fn clear(&mut self) {
         *self = History::default();
     }
 }
 
-/// Where a device is: "USB · port 3", or its bus.
-fn place(d: &crate::model::Device) -> String {
-    match &d.port {
-        Some(p) => format!("{} · {p}", d.bus.label()),
+/// Where a device is: its port's name ("Rear USB · port 3"), or its bus.
+fn place(d: &crate::model::Device, snap: &Snapshot) -> String {
+    match d.port.as_deref().and_then(|p| snap.port(p)) {
+        Some(p) => p.name.clone(),
         None => d.bus.label().to_string(),
     }
 }
@@ -115,8 +127,8 @@ pub fn diff(old: &Snapshot, new: &Snapshot, now: u64) -> Vec<Event> {
                 device: d.id.clone(),
                 name: d.name.clone(),
                 detail: match d.running {
-                    Some(s) => format!("{} · {}", place(d), s.short()),
-                    None => place(d),
+                    Some(s) => format!("{} · {}", place(d, new), s.short()),
+                    None => place(d, new),
                 },
             }),
             // GPUs drop their link speed when idle: not news.
@@ -141,7 +153,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot, now: u64) -> Vec<Event> {
                 kind: EventKind::Disconnected,
                 device: d.id.clone(),
                 name: d.name.clone(),
-                detail: place(d),
+                detail: place(d, old),
             });
         }
     }
@@ -197,13 +209,27 @@ mod tests {
     fn dev(id: &str, speed: Option<Speed>) -> Device {
         let mut d = Device::new(id, id, Kind::Storage, Bus::Usb);
         d.running = speed;
-        d.port = Some("port 2".into());
+        d.port = Some("usb:hub:2".into());
         d
     }
 
     fn snap(devs: Vec<Device>) -> Snapshot {
+        let mut port = crate::model::Port {
+            id: "usb:hub:2".into(),
+            name: String::new(),
+            kind: crate::model::PortKind::UsbA,
+            bus: Bus::Usb,
+            capable: None,
+            user_visible: true,
+            on_usb2_hub: false,
+            spec: String::new(),
+            place: None,
+            number: None,
+        };
+        port.put("Rear USB", "2");
         Snapshot {
             devices: devs,
+            ports: vec![port],
             ..Default::default()
         }
     }
@@ -230,7 +256,9 @@ mod tests {
             ]
         );
         assert_eq!(ev[0].detail, "480 Mbps → 5 Gbps");
-        assert_eq!(ev[1].detail, "USB · port 2 · 10 Gbps");
+        // The port's name, never its raw ID.
+        assert_eq!(ev[1].detail, "Rear USB · port 2 · 10 Gbps");
+        assert_eq!(ev[2].detail, "Rear USB · port 2");
         assert!(diff(&b, &b, 200).is_empty());
     }
 
@@ -280,6 +308,23 @@ mod tests {
             serde_json::from_str::<History>("{}").ok(),
             Some(History::default())
         );
+    }
+
+    #[test]
+    fn one_devices_history_newest_first() {
+        let ev = |at, device: &str| Event {
+            at,
+            kind: EventKind::Connected,
+            device: device.into(),
+            name: String::new(),
+            detail: String::new(),
+        };
+        let mut h = History::default();
+        for e in [ev(1, "a"), ev(2, "b"), ev(3, ""), ev(4, "a")] {
+            h.push(e);
+        }
+        assert_eq!(h.of("a").map(|e| e.at).collect::<Vec<_>>(), [4, 1]);
+        assert_eq!(h.of("").count(), 0);
     }
 
     #[test]

@@ -205,6 +205,12 @@ pub struct Port {
     pub on_usb2_hub: bool,
     /// One line for the card: "USB 3.2 Gen 1 · 900 mA".
     pub spec: String,
+    /// USB: the heading it's listed under ("Rear USB", "USB hub 2"), and its
+    /// number there (ports.rs). `name` says both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -214,6 +220,13 @@ pub struct Driver {
     pub version: Option<String>,
     pub date: Option<String>,
     pub provider: Option<String>,
+}
+
+/// See `Device::hub_power`: what the port gives, and what's asked, in mA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubPower {
+    pub gets: u32,
+    pub asks: u32,
 }
 
 /// One physical device (a Windows device container, or an internal device).
@@ -256,6 +269,10 @@ pub struct Device {
     pub battery: Option<u8>,
     /// Power the device asks for, in mA (USB).
     pub power_ma: Option<u32>,
+    /// A hub without its own power supply whose devices may ask for more
+    /// than its port gives (F23).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_power: Option<HubPower>,
     /// Software devices and other non-hardware entries.
     pub hidden: bool,
     /// Paired but switched off or out of range (Bluetooth).
@@ -338,6 +355,7 @@ impl Device {
             polling_hz: None,
             battery: None,
             power_ma: None,
+            hub_power: None,
             hidden: false,
             connected: true,
             extra: Vec::new(),

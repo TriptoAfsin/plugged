@@ -166,6 +166,8 @@ mod tests {
                 user_visible: true,
                 on_usb2_hub: false,
                 spec: String::new(),
+                place: None,
+                number: None,
             }],
             devices: vec![d],
             ..Default::default()

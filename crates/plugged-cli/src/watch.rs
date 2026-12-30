@@ -15,6 +15,7 @@ fn name(kind: EventKind) -> &'static str {
         EventKind::Disconnected => "disconnected",
         EventKind::Dropout => "dropout",
         EventKind::SpeedChange => "speed",
+        EventKind::Ejected => "ejected",
         EventKind::Scan => "scan",
     }
 }

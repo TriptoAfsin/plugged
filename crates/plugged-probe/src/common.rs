@@ -109,6 +109,8 @@ pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
         user_visible: false,
         on_usb2_hub: false,
         spec,
+        place: None,
+        number: None,
     });
     for (i, m) in mem.modules.iter().enumerate() {
         let gb = m.size_mb as f64 / 1024.0;

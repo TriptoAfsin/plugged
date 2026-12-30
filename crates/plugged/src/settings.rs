@@ -79,6 +79,25 @@ pub struct Settings {
     /// System notifications for dropouts and new problems (F31).
     #[serde(default = "yes")]
     pub notifications: bool,
+    /// No notifications between these times, in minutes since midnight
+    /// (F31). From 22:00 to 08:00 unless changed.
+    #[serde(default)]
+    pub quiet: bool,
+    #[serde(default = "quiet_from")]
+    pub quiet_from: u16,
+    #[serde(default = "quiet_to")]
+    pub quiet_to: u16,
+    /// Settings › Appearance › Animations: on or off; none follows the
+    /// system (DESIGN.md › Motion).
+    #[serde(default)]
+    pub animations: Option<bool>,
+    /// Settings › Appearance › Density (F62): "dense" or "standard"; none
+    /// is compact.
+    #[serde(default)]
+    pub density: Option<String>,
+    /// Save the event log (F30, F43). On unless turned off.
+    #[serde(default = "yes")]
+    pub keep_history: bool,
     /// Show virtual and software devices too (F54).
     #[serde(default)]
     pub show_hidden: bool,
@@ -107,12 +126,36 @@ impl Default for Settings {
             fleet_share: false,
             notifications: true,
             show_hidden: false,
+            quiet: false,
+            quiet_from: quiet_from(),
+            quiet_to: quiet_to(),
+            animations: None,
+            density: None,
+            keep_history: true,
         }
     }
 }
 
 fn yes() -> bool {
     true
+}
+
+fn quiet_from() -> u16 {
+    22 * 60
+}
+
+fn quiet_to() -> u16 {
+    8 * 60
+}
+
+/// Whether `now` (minutes since midnight) is in quiet hours `from`–`to`,
+/// which may run past midnight. The same time twice is no quiet hours.
+pub fn is_quiet(now: u16, from: u16, to: u16) -> bool {
+    if from <= to {
+        (from..to).contains(&now)
+    } else {
+        now >= from || now < to
+    }
 }
 
 /// Settings › Appearance › UI scale's steps, in percent (DESIGN.md › UI
@@ -245,6 +288,25 @@ pub fn restore(p: WindowPlace, cx: &App) -> Option<(WindowBounds, Option<Display
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiet_hours_run_past_midnight() {
+        let h = |h: u16| h * 60;
+        assert!(is_quiet(h(23), h(22), h(8)));
+        assert!(is_quiet(h(0), h(22), h(8)));
+        assert!(!is_quiet(h(8), h(22), h(8)));
+        assert!(!is_quiet(h(12), h(22), h(8)));
+        assert!(is_quiet(h(13), h(12), h(14)));
+        assert!(!is_quiet(h(14), h(12), h(14)));
+        assert!(!is_quiet(h(9), h(9), h(9)));
+    }
+
+    #[test]
+    fn older_settings_get_the_defaults() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s, Settings::default());
+        assert!(s.keep_history && !s.quiet && s.animations.is_none());
+    }
 
     #[test]
     fn round_trips() {

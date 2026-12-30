@@ -25,6 +25,8 @@ pub struct TraySummary {
     pub issue_count: usize,
     /// (device ID, name, "19:55", Bluetooth) of the devices connected last.
     pub recent: Vec<(String, String, String, bool)>,
+    /// (device ID, name) of the drives Safe eject can take out.
+    pub drives: Vec<(String, String)>,
     /// Settings › AI agents: the MCP server may run.
     pub mcp_on: bool,
     /// The AI apps with a live `plugged mcp` session ("Claude Code").
@@ -39,6 +41,8 @@ pub enum TrayCmd {
     Settings,
     Issues,
     Select(String),
+    /// Safe eject this drive (F33).
+    Eject(String),
     Quit,
     /// Right click (macOS: click): refresh, then show the menu.
     ShowMenu,
@@ -183,6 +187,13 @@ impl TraySummary {
                 ));
             }
         }
+        if !self.drives.is_empty() {
+            l.push(Line::Separator);
+            l.push(item(tr("safe-eject"), None, "eject"));
+            for (id, name) in &self.drives {
+                l.push(item(short(name), Some(TrayCmd::Eject(id.clone())), "ssd"));
+            }
+        }
         l.push(Line::Separator);
         if !self.mcp_clients.is_empty() {
             l.push(dotted(
@@ -319,6 +330,13 @@ impl Main {
                     )
                 })
                 .collect(),
+            drives: self
+                .snap
+                .iter()
+                .flat_map(|s| s.visible())
+                .filter(|d| Self::can_eject(d))
+                .map(|d| (d.id.clone(), d.name.clone()))
+                .collect(),
             mcp_on: self.mcp,
             mcp_clients: live_mcp_sessions().iter().map(client_name).collect(),
         }
@@ -329,6 +347,11 @@ impl Main {
 pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: &mut App) {
     if cmd == TrayCmd::Quit {
         cx.quit();
+        return;
+    }
+    // Ejecting answers with a notification; the window stays as it is.
+    if let TrayCmd::Eject(id) = &cmd {
+        main.update(cx, |m, cx| m.eject_device(id, true, cx));
         return;
     }
     // These work from the tray without bringing the window forward.
@@ -367,9 +390,15 @@ pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: 
                 TrayCmd::McpSettings => {
                     m.open_settings(Some(super::settings_view::Section::Agents), cx)
                 }
-                TrayCmd::Issues => m.tab = Tab::Issues,
+                TrayCmd::Issues => {
+                    m.tab = Tab::Issues;
+                    if m.view == ViewMode::Board {
+                        m.view = ViewMode::Cards;
+                    }
+                }
                 TrayCmd::Select(id) => m.select(id, cx),
                 TrayCmd::Open
+                | TrayCmd::Eject(_)
                 | TrayCmd::Quit
                 | TrayCmd::ShowMenu
                 | TrayCmd::RestartMcp
@@ -408,6 +437,7 @@ mod tests {
             issues: vec![("a".into(), "b".into(), true)],
             issue_count: 9,
             recent: vec![("a".into(), "b".into(), "c".into(), false)],
+            drives: vec![("a".into(), "b".into())],
             ..Default::default()
         };
         for l in s.lines() {
@@ -449,6 +479,7 @@ mod tests {
                 "19:55".into(),
                 true,
             )],
+            drives: vec![("d".into(), "Samsung T7 (E:)".into())],
             mcp_on: true,
             mcp_clients: vec!["Claude Code".into()],
         };
@@ -466,6 +497,9 @@ mod tests {
                 Some(Dot::Blue)
             )
         );
+        assert!(s.lines().iter().any(|l| matches!(l,
+            Line::Item { text, cmd: Some(TrayCmd::Eject(id)), .. }
+                if text == "Samsung T7 (E:)" && id == "d")));
         assert!(l.contains(&("MCP server · running".into(), Some(Dot::Green))));
         assert!(l.iter().any(|(t, _)| t == "Restart MCP server"));
         assert!(l.iter().any(|(t, _)| t == "Turn off MCP server"));
