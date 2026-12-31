@@ -187,6 +187,19 @@ pub fn add_memory(snap: &mut Snapshot, mem: &Memory) {
     }
 }
 
+/// Whether a lower-case name says it's a microphone. Speakers from Microsoft
+/// have "mic" in their name too, so "micro" doesn't count.
+pub fn says_mic(name: &str) -> bool {
+    name.contains("microphone") || name.replace("micro", "").contains("mic")
+}
+
+/// Whether a lower-case name says LAN or WLAN. Elan makes fingerprint readers
+/// and touchscreens, and a Lancehead is a mouse.
+fn says_lan(name: &str) -> bool {
+    name.split(|c: char| !c.is_alphabetic())
+        .any(|w| w.ends_with("lan") && w != "elan")
+}
+
 /// What a USB device is, from its interface classes and name.
 pub fn usb_kind(ifs: &[(u8, u8, u8)], device_class: u8, name: &str) -> Kind {
     let has = |c: u8| ifs.iter().any(|i| i.0 == c);
@@ -226,7 +239,7 @@ pub fn usb_kind(ifs: &[(u8, u8, u8)], device_class: u8, name: &str) -> Kind {
             Kind::Earbuds
         } else if says(&["headset", "headphone"]) {
             Kind::Headphones
-        } else if says(&["mic", "microphone"]) {
+        } else if says_mic(&n) {
             Kind::Microphone
         } else {
             Kind::Speaker
@@ -238,7 +251,7 @@ pub fn usb_kind(ifs: &[(u8, u8, u8)], device_class: u8, name: &str) -> Kind {
     if has(0x06) || says(&["phone", "iphone", "android"]) {
         return Kind::Phone;
     }
-    if has(0x02) || has(0x0a) || says(&["ethernet", "lan", "wi-fi", "wireless adapter"]) {
+    if has(0x02) || has(0x0a) || says_lan(&n) || says(&["ethernet", "wi-fi", "wireless adapter"]) {
         return Kind::Network;
     }
     if says(&["controller", "gamepad"]) && has(0x03) {
@@ -420,6 +433,21 @@ mod tests {
         assert_eq!(best_rate(59, &[59, 60]), 59);
         assert_eq!(best_rate(144, &[60, 144]), 144);
         assert_eq!(best_rate(60, &[]), 60);
+    }
+
+    #[test]
+    fn a_word_inside_another_word_is_not_the_kind() {
+        use super::{Kind, usb_kind};
+        let vendor = [(0xff, 0, 0)];
+        assert_eq!(usb_kind(&vendor, 0, "ELAN:Fingerprint"), Kind::Other);
+        for n in ["USB 10/100/1000 LAN", "802.11ac WLAN Adapter", "LAN9500A"] {
+            assert_eq!(usb_kind(&vendor, 0, n), Kind::Network, "{n}");
+        }
+        let audio = [(0x01, 1, 0), (0x01, 2, 0)];
+        assert_eq!(usb_kind(&audio, 0, "Microsoft Audio Dock"), Kind::Speaker);
+        for n in ["Samson Go Mic", "GoMic", "USB Microphone"] {
+            assert_eq!(usb_kind(&audio, 0, n), Kind::Microphone, "{n}");
+        }
     }
 
     #[test]
