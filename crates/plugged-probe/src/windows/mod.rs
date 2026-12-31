@@ -324,6 +324,58 @@ fn classify(nodes: &[&Node], name: &str) -> Kind {
     Kind::Other
 }
 
+/// The devices in one container. Usually that's one, but a dock gives its
+/// hubs and everything built into it (network adapter, audio) the same
+/// container (issue #30). When there's a hub in it, each other device on a
+/// hub's port is its own, with the parts below it; the hubs and whatever
+/// hangs off none of those stay together, first and without an ID.
+fn split_dock<'a>(
+    group: Vec<&'a Node>,
+    hubs: &HashSet<&str>,
+) -> Vec<(Option<&'a str>, Vec<&'a Node>)> {
+    if !group.iter().any(|n| hubs.contains(n.id.as_str())) {
+        return vec![(None, group)];
+    }
+    let by_id: HashMap<&str, &'a Node> = group.iter().map(|n| (n.id.as_str(), *n)).collect();
+    let on_a_hub = |n: &Node| {
+        !hubs.contains(n.id.as_str()) && n.parent.as_deref().is_some_and(|p| hubs.contains(p))
+    };
+    let mut rest = Vec::new();
+    let mut own: BTreeMap<&'a str, Vec<&'a Node>> = BTreeMap::new();
+    for n in group {
+        let top = if on_a_hub(n) {
+            Some(n)
+        } else {
+            ancestor(n, &by_id, on_a_hub)
+        };
+        match top {
+            Some(t) => own.entry(t.id.as_str()).or_default().push(n),
+            None => rest.push(n),
+        }
+    }
+    let mut out = Vec::new();
+    if !rest.is_empty() {
+        out.push((None, rest));
+    }
+    out.extend(own.into_iter().map(|(id, nodes)| (Some(id), nodes)));
+    out
+}
+
+/// A dock's own control interface or billboard: a part of it with no job a
+/// person would look for, and no name of its own or only USB's.
+fn dock_plumbing(kind: Kind, group: &[&Node], primary: &Node) -> bool {
+    kind == Kind::Other
+        && (group.iter().all(|n| n.class_is("USB"))
+            || primary.bus_desc.as_deref().is_none_or(generic))
+}
+
+/// An empty slot a wireless receiver keeps for a device that isn't paired.
+/// One with a problem code is a real device that failed, such as Code 43
+/// on a hub's port (issue #30).
+fn empty_slot(kind: Kind, via: bool, problem: u32) -> bool {
+    via && problem == 0 && matches!(kind, Kind::Other | Kind::Unknown)
+}
+
 /// USB running speed from the hub's report.
 fn usb_running(c: &usb::Connection) -> Speed {
     if c.flags & 0x4 != 0 {
@@ -549,7 +601,26 @@ pub fn snapshot() -> Snapshot {
         groups.entry(key).or_default().push(n);
     }
 
-    for (key, group) in groups {
+    let hub_ids: HashSet<&str> = hubs
+        .iter()
+        .map(|h| h.instance_id.as_str())
+        .chain(
+            usb_links
+                .iter()
+                .filter(|(_, l)| l.conn.is_hub)
+                .map(|(id, _)| id.as_str()),
+        )
+        .collect();
+    let groups = groups.into_iter().flat_map(|(key, group)| {
+        split_dock(group, &hub_ids)
+            .into_iter()
+            .map(move |(id, nodes)| match id {
+                Some(id) => (format!("{key}:{id}"), true, nodes),
+                None => (key.clone(), false, nodes),
+            })
+    });
+
+    for (key, in_dock, group) in groups {
         let internal = key.starts_with("n:");
         let in_group: HashSet<&str> = group.iter().map(|n| n.id.as_str()).collect();
         let tops: Vec<&Node> = group
@@ -718,7 +789,8 @@ pub fn snapshot() -> Snapshot {
         d.hidden = group.iter().all(|n| n.is_software())
             || matches!(kind, Kind::Hub | Kind::BluetoothRadio)
             || (internal && !interesting_internal(primary))
-            || (via.is_some() && matches!(kind, Kind::Other | Kind::Unknown));
+            || empty_slot(kind, via.is_some(), d.problem)
+            || (in_dock && d.problem == 0 && dock_plumbing(kind, &group, primary));
 
         if let Some(l) = link {
             let running = usb_running(&l.conn);
@@ -1315,6 +1387,85 @@ mod tests {
             Some("up")
         );
         assert!(card_switch(&nodes[3], &by_id).is_none());
+    }
+
+    /// The Surface Thunderbolt 4 Dock of issue #30: one container for two
+    /// hubs, the network adapter and the audio. The report lists the nodes;
+    /// their parents and the IDs' last parts are filled in here.
+    #[test]
+    fn a_docks_devices_are_not_part_of_its_hub() {
+        let node = |id: &str, class: &str, name: &str, parent: &str| Node {
+            id: id.into(),
+            class: class.into(),
+            enumerator: id.split('\\').next().unwrap_or("").into(),
+            name: name.into(),
+            parent: Some(parent.into()),
+            ..Default::default()
+        };
+        let hub2 = r"USB\VID_045E&PID_0858\1";
+        let hub3 = r"USB\VID_045E&PID_0859\1";
+        let net = r"USB\VID_045E&PID_085C\1";
+        let audio = r"USB\VID_045E&PID_085B\1";
+        let hid = r"USB\VID_045E&PID_085B&MI_03\1";
+        let nodes = [
+            node(hid, "HIDClass", "USB-Eingabegerät", audio),
+            node(net, "Net", "Surface Ethernet Adapter #2", hub3),
+            node(
+                r"USB\VID_045E&PID_085B&MI_00\1",
+                "MEDIA",
+                "Microsoft Surface Thunderbolt(TM) 4 Dock Audio",
+                audio,
+            ),
+            node(audio, "USB", "USB-Verbundgerät", hub2),
+            node(hub2, "USB", "Generischer USB-Hub", "root"),
+            node(r"HID\VID_045E&PID_085B&MI_03\1", "HIDClass", "HID", hid),
+            node(hub3, "USB", "Generischer SuperSpeed-USB-Hub", "root"),
+        ];
+        let hubs = HashSet::from([hub2, hub3, "root"]);
+        let parts = split_dock(nodes.iter().collect(), &hubs);
+        let of = |id: Option<&str>| {
+            parts
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, n)| n.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(parts.len(), 3);
+        assert_eq!(of(None).len(), 2);
+        assert_eq!(of(Some(net)).len(), 1);
+        assert_eq!(classify(&of(Some(net)), "Surface Ethernet"), Kind::Network);
+        assert_eq!(of(Some(audio)).len(), 4);
+        assert_eq!(classify(&of(Some(audio)), "Dock Audio"), Kind::Speaker);
+
+        // Without a hub in the container, nothing is split.
+        let own: Vec<&Node> = nodes.iter().filter(|n| n.id.contains("085B")).collect();
+        let parts = split_dock(own.clone(), &hubs);
+        assert_eq!((parts.len(), parts[0].1.len()), (1, own.len()));
+    }
+
+    #[test]
+    fn a_docks_control_interface_stays_hidden() {
+        let node = |class: &str, desc: Option<&str>| Node {
+            class: class.into(),
+            bus_desc: desc.map(Into::into),
+            ..Default::default()
+        };
+        let hidden = |kind, n: &Node| dock_plumbing(kind, &[n], n);
+        assert!(hidden(Kind::Other, &node("HIDClass", None)));
+        assert!(hidden(Kind::Other, &node("USB", Some("USB Billboard"))));
+        // The light controller in the report's monitor has a name.
+        let aura = node("HIDClass", Some("ROG Gaming Display Aura Device"));
+        assert!(!hidden(Kind::Other, &aura));
+        assert!(!hidden(Kind::Network, &node("Net", None)));
+    }
+
+    #[test]
+    fn a_failed_usb_device_is_not_an_empty_slot() {
+        assert!(empty_slot(Kind::Other, true, 0));
+        assert!(!empty_slot(Kind::Other, true, 43));
+        assert!(!empty_slot(Kind::Unknown, true, 28));
+        assert!(!empty_slot(Kind::Mouse, true, 0));
+        assert!(!empty_slot(Kind::Other, false, 0));
     }
 
     /// Device trees from a real machine.
