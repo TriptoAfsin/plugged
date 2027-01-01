@@ -4,11 +4,20 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.0.1] - 2027-01-01
+
 ### Fixed
 - **Graphics cards at rest on fewer PCIe lanes shown as slow**: some drop from x16 to x8 as well as to an older PCIe generation when there's little to do, and go back up in a game. That's a note now, which says how to check. A card that isn't at rest, or in a slot known to have fewer lanes (Linux and macOS), is still reported. Thanks to StreetDogArg on Reddit.
 - **Windows: a dock's network adapter and audio were missing** when the dock reports them as one device with its USB hub, as the Surface Thunderbolt 4 Dock does. Each is listed on its own now (issue #30). Thanks to @justanormaluserguy.
 - **Windows: a USB device that failed to start** (Code 43) on a hub's port was hidden and not counted as a problem (issue #30).
-- **Speakers and docks from Microsoft shown as microphones**, because "Microsoft" contains "mic". On Linux and macOS, Elan fingerprint readers were listed as network adapters for the same reason ("lan").
+- **Speakers and docks from Microsoft shown as microphones**, because "Microsoft" contains "mic". On Linux and macOS, Elan fingerprint readers were listed as network adapters for the same reason ("lan"). Thanks to @juno-kyojin (PR #31).
+
+### Issues and pull requests
+
+In this release:
+
+- #30: a dock's network adapter and audio, and failed USB devices, missing on Windows, reported by @justanormaluserguy
+- #31: Microsoft speakers no longer shown as microphones, by @juno-kyojin
 
 ## [1.0.0] - 2026-12-30
 
