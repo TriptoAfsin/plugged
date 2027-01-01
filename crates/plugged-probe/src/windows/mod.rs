@@ -292,7 +292,7 @@ fn classify(nodes: &[&Node], name: &str) -> Kind {
         let capture = nodes
             .iter()
             .any(|n| n.class_is("AudioEndpoint") && n.id.contains("{0.0.1."));
-        if says(&["mic", "microphone"]) || capture && !render {
+        if crate::common::says_mic(&lname) || capture && !render {
             return Kind::Microphone;
         }
         return Kind::Speaker;
@@ -1485,5 +1485,13 @@ mod tests {
         assert_eq!(kind("AULA F108Pro", &keyboard), Kind::Keyboard);
         // One of each stays a receiver.
         assert_eq!(kind("USB Device", &keyboard[1..]), Kind::Receiver);
+    }
+
+    #[test]
+    fn microsoft_is_not_a_mic() {
+        let dock = [("MEDIA", r"USB\VID_045E&PID_085B&MI_00\8&0&0&0000")];
+        let name = "Microsoft Surface Thunderbolt(TM) 4 Dock Audio";
+        assert_eq!(kind(name, &dock), Kind::Speaker);
+        assert_eq!(kind("Samson Go Mic", &dock), Kind::Microphone);
     }
 }
