@@ -9,7 +9,7 @@
 //! - `install` / `uninstall` (setup.rs): with administrator rights, adds the
 //!   PawnIO driver if it isn't there, and a service
 //! - `--service` (service.rs): reads one temperature when asked, and ends
-//!   itself when nobody has for a minute
+//!   itself when nobody has for a minute and a half
 //!
 //! It only reads. Nothing but "read now" can be asked of the service.
 #![cfg(windows)]
@@ -29,9 +29,16 @@ pub mod code {
     pub const DOWNLOAD: i32 = 3;
     /// Windows has to restart before the driver works.
     pub const RESTART: i32 = 4;
+    /// It's there, but no temperature came: something may block the driver.
+    pub const SILENT: i32 = 5;
 }
 
+#[allow(unsafe_code)]
 pub fn main() -> i32 {
+    use windows::Win32::System::LibraryLoader as dll;
+    // SAFETY: a flag. Libraries come from Windows' folder only, never from
+    // the one this program was started in.
+    let _ = unsafe { dll::SetDefaultDllDirectories(dll::LOAD_LIBRARY_SEARCH_SYSTEM32) };
     match std::env::args().nth(1).as_deref() {
         Some("install") => setup::install(),
         Some("uninstall") => setup::uninstall(),

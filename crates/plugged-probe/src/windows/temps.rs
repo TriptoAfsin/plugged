@@ -12,7 +12,7 @@
 //!
 //! Shared memory is opened with `FILE_MAP_READ`, so nothing can be written.
 
-use super::sensor::{Reading, Sensor};
+use super::sensor::{self, Reading};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -45,11 +45,12 @@ const SELDOM: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Reader {
-    sensor: Option<Sensor>,
-    /// When the sensor was last looked for.
-    looked: Option<Instant>,
-    /// Readings in a row that it was still starting.
-    starting: u32,
+    /// Since when Plugged's own sensor has had no answer.
+    missing: Option<Instant>,
+    /// What it said last.
+    last: Option<u32>,
+    /// Another program was asked since `settle`.
+    asked_others: bool,
     argus: Option<Argus>,
     /// When Argus had no answer, and how often in a row.
     failed: Option<(Instant, u32)>,
@@ -62,30 +63,32 @@ fn pause(failures: u32) -> Duration {
 impl Reader {
     /// The temperatures, and who they came from.
     pub fn read(&mut self) -> Option<(Temps, &'static str)> {
-        if self.sensor.is_none() && self.looked.is_none_or(|t| t.elapsed() > AGAIN) {
-            self.looked = Some(Instant::now());
-            self.sensor = Sensor::open();
+        match sensor::read() {
+            Reading::Degrees(c) => {
+                self.missing = None;
+                self.last = Some(c);
+            }
+            Reading::Absent => (self.missing, self.last) = (None, None),
+            // Don't start Argus's helper for the moment that takes.
+            Reading::Soon => {
+                if self.missing.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
+                    self.last = None;
+                }
+            }
         }
-        match self.sensor.as_ref().map(Sensor::read) {
-            Some(Reading::Degrees(c)) => {
-                self.starting = 0;
-                let cpu = Some(c);
-                return Some((Temps { cpu, drive: None }, "Plugged"));
-            }
-            // Don't start Argus's helper for the second that takes.
-            Some(Reading::Soon) if self.starting < 5 => {
-                self.starting += 1;
-                return None;
-            }
-            // It may have been removed.
-            Some(_) => self.sensor = None,
-            None => {}
+        if self.last.is_some() {
+            let cpu = self.last;
+            return Some((Temps { cpu, drive: None }, "Plugged"));
+        }
+        if self.pending() {
+            return None;
         }
         self.read_others()
     }
 
     /// From other programs only.
     pub(super) fn read_others(&mut self) -> Option<(Temps, &'static str)> {
+        self.asked_others = true;
         if self.argus.is_none() && self.failed.is_none_or(|(t, n)| t.elapsed() > pause(n)) {
             self.argus = Argus::start();
             if self.argus.is_none() {
@@ -113,9 +116,16 @@ impl Reader {
         Some((core_temp, "Core Temp"))
     }
 
-    /// Whether the last reading was none because the sensor is starting.
-    pub fn starting(&self) -> bool {
-        self.sensor.is_some() && self.starting > 0
+    /// Plugged's own sensor didn't answer yet: ask again soon.
+    pub fn pending(&self) -> bool {
+        self.missing.is_some_and(|t| t.elapsed() <= PATIENCE)
+    }
+
+    /// After a round of readings: end Argus's helper if it wasn't needed.
+    pub fn settle(&mut self) {
+        if !std::mem::take(&mut self.asked_others) {
+            self.rest();
+        }
     }
 
     fn fail(&mut self) {
@@ -145,7 +155,8 @@ struct Argus {
     id: u64,
 }
 
-/// An answer takes a few milliseconds; the first one a little longer.
+/// An answer takes a few milliseconds; the first one a little longer. So does
+/// Plugged's own sensor's.
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Argus {

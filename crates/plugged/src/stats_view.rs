@@ -12,6 +12,7 @@ use plugged_core::ping::{
     self, CUSTOM, Group, Place, ROUTER, Refused, SERVERS, VALVE_GAMES, ValveGame,
 };
 use plugged_core::stats::{EVERY_MS, Entry, Item, LABEL_MAX, Options, Preset, SIZES, Show, Tint};
+use plugged_probe::sensor::Installed;
 use std::sync::Arc;
 
 /// Which of the section's pages is shown.
@@ -32,6 +33,13 @@ enum Field {
 /// Valve's places, each with its answer time.
 type Timed = Vec<(Place, Option<u32>)>;
 type Pictures = Vec<Arc<gpui::RenderImage>>;
+
+/// Who tells the temperature, and whether Plugged's own sensor was added.
+/// Blocks for a moment.
+fn temperature() -> (Option<&'static str>, Option<Installed>) {
+    let source = plugged_probe::temperature_source();
+    (source, plugged_probe::sensor::installed())
+}
 
 /// Adding Plugged's own sensor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +73,8 @@ pub(super) struct StatsUi {
     /// Who tells the processor's temperature; none until it was looked for.
     source: Option<Option<&'static str>>,
     looking: bool,
+    /// Plugged's own sensor, if it was added.
+    installed: Option<Installed>,
     sensor: SensorStep,
     /// The presets' pictures, for a light taskbar or not, at a scale.
     pictures: Option<((bool, i32), Pictures)>,
@@ -89,6 +99,7 @@ impl StatsUi {
             places: None,
             source: None,
             looking: false,
+            installed: None,
             sensor: SensorStep::Idle,
             pictures: None,
         }
@@ -227,12 +238,13 @@ impl Main {
         if !self.stats_ui.looking {
             self.stats_ui.looking = true;
             cx.spawn(async move |this, cx| {
-                let source = cx
+                let (source, installed) = cx
                     .background_executor()
-                    .spawn(async { plugged_probe::temperature_source() })
+                    .spawn(async { temperature() })
                     .await;
                 let _ = this.update(cx, |m, cx| {
                     m.stats_ui.source = Some(source);
+                    m.stats_ui.installed = installed;
                     cx.notify();
                 });
             })
@@ -480,6 +492,7 @@ impl Main {
         let source = ui.source?;
         let col = col.child(match source {
             Some(app) => line(msg!("stats-source", app = app), t.faint),
+            None if ui.installed.is_some() => line(tr("sensor-silent").into(), t.warn),
             None if exe.is_none() => line(tr("sensor-store").into(), t.warn),
             None => line(tr("stats-no-source").into(), t.warn),
         });
@@ -520,24 +533,30 @@ impl Main {
                 ),
             );
         }
-        let ours = source == Some("Plugged");
-        let (id, label) = if ours {
-            ("sensor-remove", tr("sensor-remove"))
-        } else {
-            ("sensor-add", tr("sensor-add"))
+        let row = div().flex().gap(px(8.0));
+        let Some(there) = ui.installed else {
+            return Some(
+                col.child(
+                    row.child(button(t, "sensor-add", tr("sensor-add")).press(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            this.stats_ui.sensor = SensorStep::Asking;
+                            cx.notify();
+                        },
+                    ))),
+                ),
+            );
         };
-        Some(
-            col.child(div().flex().child(button(t, id, label).press(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    if ours {
-                        this.change_sensor(exe.clone(), false, cx);
-                    } else {
-                        this.stats_ui.sensor = SensorStep::Asking;
-                        cx.notify();
-                    }
-                },
-            )))),
-        )
+        let newer = exe.clone();
+        let update = there.outdated.then(|| {
+            button(t, "sensor-update", tr("sensor-update")).press(cx.listener(
+                move |this, _: &ClickEvent, _, cx| this.change_sensor(newer.clone(), true, cx),
+            ))
+        });
+        Some(col.child(row.children(update).child(
+            button(t, "sensor-remove", tr("sensor-remove")).press(cx.listener(
+                move |this, _: &ClickEvent, _, cx| this.change_sensor(exe.clone(), false, cx),
+            )),
+        )))
     }
 
     /// Add or remove the sensor: Windows asks for the rights.
@@ -546,20 +565,23 @@ impl Main {
         self.stats_ui.sensor = SensorStep::Working;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let (ended, source) = cx
+            let (ended, (source, installed)) = cx
                 .background_executor()
                 .spawn(async move {
                     let ended = change(&exe, add);
-                    (ended, plugged_probe::temperature_source())
+                    (ended, temperature())
                 })
                 .await;
             let _ = this.update(cx, |m, cx| {
                 m.stats_ui.source = Some(source);
+                m.stats_ui.installed = installed;
                 m.stats_ui.sensor = match ended {
                     Outcome::Done | Outcome::Cancelled => SensorStep::Idle,
                     Outcome::Unsupported => SensorStep::Ended("sensor-unsupported"),
                     Outcome::Download => SensorStep::Ended("sensor-download"),
                     Outcome::Restart => SensorStep::Ended("sensor-restart"),
+                    // The page says so itself, as long as it's true.
+                    Outcome::Silent => SensorStep::Idle,
                     Outcome::Failed => SensorStep::Ended("sensor-failed"),
                 };
                 cx.notify();

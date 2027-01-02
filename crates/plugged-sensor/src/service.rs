@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The service. It reads only when somebody asks ("read now"), at most five
-//! times a second however often that is, and ends after a minute without.
+//! times a second however often that is, and ends after a minute
+//! and a half without.
 
 use crate::answer::{Answer, MEMORY, READ_NOW, SERVICE, pack};
 use crate::code;
@@ -11,8 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, NO_ERROR,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, GetLastError, HANDLE, HLOCAL,
+    INVALID_HANDLE_VALUE, LocalFree, NO_ERROR,
 };
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -30,7 +31,8 @@ use windows::Win32::System::Services::{
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-const IDLE: Duration = Duration::from_secs(60);
+/// Longer than the slowest refresh there is (a minute).
+const IDLE: Duration = Duration::from_secs(90);
 const SOONEST: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
@@ -38,6 +40,8 @@ struct State {
     stop: bool,
     asked: Option<Instant>,
     read: Option<Instant>,
+    /// When the page last changed.
+    told: Option<Instant>,
     pawn: Option<Pawn>,
     /// Look for the driver again only now and then.
     tried: Option<Instant>,
@@ -159,6 +163,10 @@ fn read(s: &mut State) {
     if a == Answer::NoDriver {
         s.pawn = None;
     }
+    if a == Answer::Busy && s.told.is_some_and(|t| now - t < Duration::from_secs(4)) {
+        return;
+    }
+    s.told = Some(now);
     let at = ANSWER.load(Ordering::Acquire) as *const AtomicU64;
     if at.is_null() {
         return;
@@ -171,27 +179,37 @@ fn read(s: &mut State) {
     }
 }
 
-/// Who may do what, from Windows' own notation. It's needed once or twice in
-/// the program's life, so it isn't freed.
+/// Who may do what.
+pub struct Rules(pub PSECURITY_DESCRIPTOR);
+
+impl Drop for Rules {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: from `rules`, where Windows allocated it; freed once.
+        unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+    }
+}
+
+/// From Windows' own notation.
 #[allow(unsafe_code)]
-pub fn rules(text: PCWSTR) -> Option<PSECURITY_DESCRIPTOR> {
+pub fn rules(text: PCWSTR) -> Option<Rules> {
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: static text in, a descriptor of Windows' out.
     unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(text, SDDL_REVISION_1, &mut sd, None)
     }
     .ok()?;
-    Some(sd)
+    Some(Rules(sd))
 }
 
 /// A page that people signed in here may read, and only the system write.
 #[allow(unsafe_code)]
 fn share() -> Option<(HANDLE, MEMORY_MAPPED_VIEW_ADDRESS)> {
     let name = HSTRING::from(MEMORY);
-    let sd = rules(w!("D:P(A;;GA;;;SY)(A;;GR;;;IU)"))?;
+    let sd = rules(w!("D:P(A;;GA;;;SY)(A;;GR;;;BA)(A;;GR;;;IU)"))?;
     let rights = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: sd.0,
+        lpSecurityDescriptor: sd.0.0,
         bInheritHandle: false.into(),
     };
     // SAFETY: the name and rights outlive the calls. Memory that was there

@@ -167,6 +167,9 @@ fn spawn(name: &str, shared: &Arc<Shared>, run: fn(&Shared)) -> bool {
         .is_ok()
 }
 
+/// Ask Plugged's own sensor again this soon while it starts.
+const SOON: Duration = Duration::from_millis(300);
+
 /// Temperatures, Bluetooth and free space.
 fn slow(shared: &Shared) {
     let mut reader = temps::Reader::default();
@@ -205,13 +208,19 @@ fn slow(shared: &Shared) {
         }
         if w.temps() && due(temps_at) {
             drop(b);
-            temps_at = Some(Instant::now() + w.every);
             let t = if w.cpu_temp { reader.read() } else { None };
-            let hottest = if w.drive_temp { drives.hottest() } else { None };
+            let mut drive = t.and_then(|(t, _)| t.drive);
+            if w.drive_temp {
+                // Windows doesn't know it for every drive.
+                let others = |r: &mut temps::Reader| r.read_others().and_then(|(t, _)| t.drive);
+                drive = drives.hottest().or(drive).or_else(|| others(&mut reader));
+            }
+            reader.settle();
+            let soon = w.cpu_temp && reader.pending();
+            temps_at = Some(Instant::now() + if soon { w.every.min(SOON) } else { w.every });
             b = shared.board();
             b.source = t.map(|(_, from)| from);
-            let t = t.map(|(t, _)| t).unwrap_or_default();
-            (b.found.cpu_temp, b.found.drive_temp) = (t.cpu, hottest.or(t.drive));
+            (b.found.cpu_temp, b.found.drive_temp) = (t.and_then(|(t, _)| t.cpu), drive);
             continue;
         }
         let next = [
@@ -353,13 +362,13 @@ pub fn free_gb() -> Option<f32> {
 pub fn temperature_source() -> Option<&'static str> {
     let mut r = temps::Reader::default();
     // Plugged's own sensor takes a moment to start.
-    (0..20)
+    (0..25)
         .find_map(|i| {
             if i > 0 {
                 std::thread::sleep(Duration::from_millis(150));
             }
             let found = r.read();
-            (found.is_some() || !r.starting()).then_some(found)
+            (found.is_some() || !r.pending()).then_some(found)
         })?
         .map(|(_, from)| from)
 }

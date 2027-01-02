@@ -9,6 +9,11 @@ pub const SERVICE: &str = "PluggedSensor";
 pub const MEMORY: &str = r"Global\PluggedSensor";
 /// "Read now": the only thing it can be asked (`ControlService`).
 pub const READ_NOW: u32 = 128;
+/// Raised when the service itself changes, so that Plugged offers to replace
+/// an older one. Under the sensor's entry in Installed apps, as `REVISION_IN`.
+pub const REVISION: u32 = 1;
+pub const ENTRY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PluggedSensor";
+pub const REVISION_IN: &str = "Revision";
 const FORMAT: u64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +24,8 @@ pub enum Answer {
     NoDriver,
     /// The value makes no sense.
     NoValue,
+    /// Another program is reading right now: what was told before stays.
+    Busy,
 }
 
 /// `now`: `GetTickCount64` in seconds.
@@ -27,6 +34,7 @@ pub fn pack(a: Answer, now: u32) -> u64 {
         Answer::Tenths(t) => (1, t),
         Answer::NoDriver => (2, 0),
         Answer::NoValue => (3, 0),
+        Answer::Busy => (4, 0),
     };
     (FORMAT << 56) | (state << 48) | (u64::from(tenths) << 32) | u64::from(now)
 }
@@ -40,6 +48,7 @@ pub fn unpack(v: u64, now: u32) -> Option<Answer> {
         1 => Some(Answer::Tenths((v >> 32) as u16)),
         2 => Some(Answer::NoDriver),
         3 => Some(Answer::NoValue),
+        4 => Some(Answer::Busy),
         _ => None,
     }
 }

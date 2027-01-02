@@ -4,33 +4,42 @@
 //! asked of Windows, never taken from the environment, which a program
 //! without those rights can change.
 
-use crate::answer::{READ_NOW, SERVICE};
+use crate::answer::{Answer, ENTRY, MEMORY, READ_NOW, REVISION, REVISION_IN, SERVICE, unpack};
 use crate::service::rules;
 use crate::{code, pawn};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
-use windows::Win32::Foundation::ERROR_SERVICE_EXISTS;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SERVICE_EXISTS};
 use windows::Win32::Security::DACL_SECURITY_INFORMATION;
 use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Memory::{
+    FILE_MAP_READ, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile,
+};
 use windows::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, REG_DWORD, REG_SZ, RegDeleteKeyW, RegSetKeyValueW,
 };
 use windows::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
     CreateServiceW, DeleteService, ENUM_SERVICE_TYPE, OpenSCManagerW, OpenServiceW,
-    QueryServiceStatus, SC_HANDLE, SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS,
-    SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, SERVICE_CONTROL_STOP,
-    SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL,
-    SERVICE_REQUIRED_PRIVILEGES_INFOW, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STOPPED,
-    SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity, StartServiceW,
+    QueryServiceStatus, QueryServiceStatusEx, SC_HANDLE, SC_MANAGER_ALL_ACCESS,
+    SC_STATUS_PROCESS_INFO, SERVICE_ALL_ACCESS, SERVICE_CONFIG_DESCRIPTION,
+    SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START,
+    SERVICE_DESCRIPTIONW, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE,
+    SERVICE_REQUIRED_PRIVILEGES_INFOW, SERVICE_RUNNING, SERVICE_START_TYPE, SERVICE_STATUS,
+    SERVICE_STATUS_PROCESS, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS, SetServiceObjectSecurity,
+    StartServiceW,
 };
+use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{
-    FOLDERID_ProgramFiles, FOLDERID_System, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    FOLDERID_ProgramFiles, FOLDERID_System, FOLDERID_Windows, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
 };
 use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -39,7 +48,6 @@ const DRIVER_URL: &str =
     "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe";
 const DRIVER_SHA256: &str = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032";
 
-const ENTRY: PCWSTR = w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PluggedSensor");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[allow(unsafe_code)]
@@ -60,8 +68,31 @@ pub fn install() -> i32 {
     }
 }
 
+/// A file may stay in use for a moment after its program ended.
+fn patiently(mut done: impl FnMut() -> bool) -> bool {
+    (0..30).any(|_| {
+        done() || {
+            std::thread::sleep(Duration::from_millis(100));
+            false
+        }
+    })
+}
+
+/// This program's own file, held so that nobody can change it meanwhile.
+fn myself() -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(std::env::current_exe()?)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn add() -> Result<(), i32> {
-    let failed = |_| code::FAILED;
+    let failed = |_: std::io::Error| code::FAILED;
+    // First of all: a portable copy may be where others can write.
+    let me = myself().map_err(failed)?;
     // Nothing is installed for a processor it can't read.
     pawn::cpu().ok_or(code::UNSUPPORTED)?;
     let dir = folder(&FOLDERID_ProgramFiles)
@@ -73,13 +104,19 @@ fn add() -> Result<(), i32> {
     if !pawn::driver() {
         driver(&dir)?;
     }
-    if let Some(s) = manager.service() {
-        s.stop();
-    }
     let exe = dir.join("plugged-sensor.exe");
-    let me = std::env::current_exe().map_err(failed)?;
-    if me != exe {
-        std::fs::copy(&me, &exe).map_err(failed)?;
+    if std::env::current_exe().map_err(failed)? != exe {
+        // Nobody can start it again while it's replaced.
+        if let Some(s) = manager.service() {
+            s.starts(SERVICE_DISABLED);
+            s.stop();
+        }
+        if !patiently(|| std::fs::write(&exe, &me).is_ok()) {
+            if let Some(s) = manager.service() {
+                s.starts(SERVICE_DEMAND_START);
+            }
+            return Err(code::FAILED);
+        }
     }
     let service = manager.create(&exe).ok_or(code::FAILED)?;
     if !service.protect() {
@@ -88,7 +125,7 @@ fn add() -> Result<(), i32> {
         return Err(code::FAILED);
     }
     entry(&exe);
-    service.works().then_some(()).ok_or(code::FAILED)
+    service.works().then_some(()).ok_or(code::SILENT)
 }
 
 /// Download the driver's installer, make sure it's the one this version was
@@ -96,10 +133,15 @@ fn add() -> Result<(), i32> {
 fn driver(dir: &Path) -> Result<(), i32> {
     let file = dir.join("PawnIO_setup.exe");
     let result = (|| {
-        let curl = folder(&FOLDERID_System)
-            .ok_or(code::FAILED)?
-            .join("curl.exe");
-        let got = Command::new(curl)
+        let system = folder(&FOLDERID_System).ok_or(code::FAILED)?;
+        let windows = folder(&FOLDERID_Windows).ok_or(code::FAILED)?;
+        let got = Command::new(system.join("curl.exe"))
+            // Without the user's .curlrc and environment: this has rights
+            // that a program which can change those doesn't. Has to be first.
+            .arg("--disable")
+            .env_clear()
+            .env("SystemRoot", windows)
+            .current_dir(&system)
             .args(["--silent", "--show-error", "--fail", "--location"])
             .args(["--proto", "=https", "--proto-redir", "=https"])
             .args(["--max-time", "120", "--max-filesize", "20000000"])
@@ -121,10 +163,20 @@ fn driver(dir: &Path) -> Result<(), i32> {
         if format!("{:x}", Sha256::digest(&bytes)) != DRIVER_SHA256 {
             return Err(code::DOWNLOAD);
         }
-        let ran = Command::new(&file)
+        let mut setup = Command::new(&file)
             .args(["-install", "-silent"])
-            .status()
+            .current_dir(&system)
+            .spawn()
             .map_err(|_| code::FAILED)?;
+        let end = Instant::now() + Duration::from_secs(180);
+        let ran = loop {
+            match setup.try_wait() {
+                Ok(Some(ran)) => break ran,
+                // It isn't ended: that could leave half a driver.
+                _ if Instant::now() > end => return Err(code::FAILED),
+                _ => std::thread::sleep(Duration::from_millis(100)),
+            }
+        };
         match ran.code() {
             Some(0) => Ok(()),
             // ERROR_SUCCESS_REBOOT_REQUIRED
@@ -144,42 +196,51 @@ pub fn uninstall() -> i32 {
         return code::FAILED;
     };
     if let Some(s) = manager.service() {
-        s.stop();
+        // In this order, so that nobody can start it in between.
         if !s.delete() {
             return code::FAILED;
         }
+        s.stop();
     }
     let dir = programs.join("Plugged Sensor");
     let exe = dir.join("plugged-sensor.exe");
-    if exe.exists() && std::fs::remove_file(&exe).is_err() {
-        // Started from Installed apps: it can't delete itself.
-        for p in [&exe, &dir] {
-            // SAFETY: a path of ours that outlives the call.
-            let _ = unsafe {
-                MoveFileExW(
-                    &HSTRING::from(p.as_path()),
-                    PCWSTR::null(),
-                    MOVEFILE_DELAY_UNTIL_REBOOT,
-                )
-            };
+    let started_here = std::env::current_exe().is_ok_and(|me| me == exe);
+    if started_here {
+        // It can't delete itself, but Windows can when it restarts. Under
+        // another name, so that a sensor added before then stays.
+        let old = dir.join(format!("removed-{}.exe", std::process::id()));
+        if std::fs::rename(&exe, &old).is_ok() {
+            for p in [&old, &dir] {
+                // SAFETY: a path of ours that outlives the call.
+                let _ = unsafe {
+                    MoveFileExW(
+                        &HSTRING::from(p.as_path()),
+                        PCWSTR::null(),
+                        MOVEFILE_DELAY_UNTIL_REBOOT,
+                    )
+                };
+            }
         }
+    } else if exe.exists() && !patiently(|| std::fs::remove_file(&exe).is_ok()) {
+        return code::FAILED;
     }
     let _ = std::fs::remove_dir(&dir);
     // SAFETY: a static key, which has no keys below it.
-    let _ = unsafe { RegDeleteKeyW(HKEY_LOCAL_MACHINE, ENTRY) };
+    let _ = unsafe { RegDeleteKeyW(HKEY_LOCAL_MACHINE, &HSTRING::from(ENTRY)) };
     code::DONE
 }
 
 /// So that it can be removed without Plugged, too.
 #[allow(unsafe_code)]
 fn entry(exe: &Path) {
+    let key = HSTRING::from(ENTRY);
     let text = |name: PCWSTR, value: &str| {
         let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
         // SAFETY: text that ends in zero, with its length in bytes.
         let _ = unsafe {
             RegSetKeyValueW(
                 HKEY_LOCAL_MACHINE,
-                ENTRY,
+                &key,
                 name,
                 REG_SZ.0,
                 Some(v.as_ptr().cast()),
@@ -195,22 +256,26 @@ fn entry(exe: &Path) {
         w!("UninstallString"),
         &format!("\"{}\" uninstall", exe.display()),
     );
-    for name in [w!("NoModify"), w!("NoRepair")] {
+    let revision = HSTRING::from(REVISION_IN);
+    let numbers = [
+        (w!("NoModify"), 1),
+        (w!("NoRepair"), 1),
+        (PCWSTR(revision.as_ptr()), REVISION),
+    ];
+    for (name, value) in numbers {
         // SAFETY: a number of ours and its size.
         let _ = unsafe {
             RegSetKeyValueW(
                 HKEY_LOCAL_MACHINE,
-                ENTRY,
+                &key,
                 name,
                 REG_DWORD.0,
-                Some((&raw const ONE).cast()),
+                Some((&raw const value).cast()),
                 4,
             )
         };
     }
 }
-
-static ONE: u32 = 1;
 
 struct Manager(SC_HANDLE);
 struct Service(SC_HANDLE);
@@ -245,7 +310,17 @@ impl Manager {
         h.ok().map(Service)
     }
 
+    /// One that was just removed may take a moment to go.
     fn create(&self, exe: &Path) -> Option<Service> {
+        let mut made = None;
+        patiently(|| {
+            made = self.try_create(exe);
+            made.is_some()
+        });
+        made
+    }
+
+    fn try_create(&self, exe: &Path) -> Option<Service> {
         let name = HSTRING::from(SERVICE);
         let shown = w!("Plugged temperature sensor");
         let run = HSTRING::from(format!("\"{}\" --service", exe.display()));
@@ -315,12 +390,50 @@ impl Service {
         })
     }
 
+    /// Stop it, and wait until its program has ended and let go of its file.
     fn stop(&self) {
         let mut s = SERVICE_STATUS::default();
-        // SAFETY: a struct of ours. Fails when it isn't running.
-        if unsafe { ControlService(self.0, SERVICE_CONTROL_STOP, &mut s) }.is_ok() {
-            self.until(|s| s.dwCurrentState == SERVICE_STOPPED);
+        let mut more = SERVICE_STATUS_PROCESS::default();
+        // SAFETY: structs of ours with their sizes; the process handle is
+        // ours and closed once. Each step fails when it isn't running.
+        unsafe {
+            let bytes = std::slice::from_raw_parts_mut(
+                (&raw mut more).cast::<u8>(),
+                size_of::<SERVICE_STATUS_PROCESS>(),
+            );
+            let mut needed = 0;
+            let _ = QueryServiceStatusEx(self.0, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed);
+            let program = (more.dwProcessId != 0)
+                .then(|| OpenProcess(PROCESS_SYNCHRONIZE, false, more.dwProcessId).ok())
+                .flatten();
+            if ControlService(self.0, SERVICE_CONTROL_STOP, &mut s).is_ok() {
+                self.until(|s| s.dwCurrentState == SERVICE_STOPPED);
+            }
+            if let Some(p) = program {
+                WaitForSingleObject(p, 5000);
+                let _ = CloseHandle(p);
+            }
         }
+    }
+
+    /// When it may be started.
+    fn starts(&self, when: SERVICE_START_TYPE) {
+        // SAFETY: our own service; everything else stays as it is.
+        let _ = unsafe {
+            ChangeServiceConfigW(
+                self.0,
+                ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+                when,
+                SERVICE_ERROR(SERVICE_NO_CHANGE),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
     }
 
     fn delete(&self) -> bool {
@@ -347,8 +460,7 @@ impl Service {
         let Some(sd) = rules(w!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPCR;;;IU)")) else {
             return false;
         };
-        // SAFETY: structs and text of ours that outlive the calls; the
-        // descriptor is Windows', and lasts until this short program ends.
+        // SAFETY: structs, text and a descriptor that outlive the calls.
         unsafe {
             let _ = ChangeServiceConfig2W(
                 self.0,
@@ -361,18 +473,39 @@ impl Service {
                 Some((&raw const keep).cast()),
             )
             .is_ok()
-                && SetServiceObjectSecurity(self.0, DACL_SECURITY_INFORMATION, sd).is_ok()
+                && SetServiceObjectSecurity(self.0, DACL_SECURITY_INFORMATION, sd.0).is_ok()
         }
     }
 
-    /// Start it and have it read once.
+    /// Start it, and see whether a temperature comes.
     fn works(&self) -> bool {
         let mut s = SERVICE_STATUS::default();
-        // SAFETY: our own service, and a struct of ours.
-        unsafe {
-            let _ = StartServiceW(self.0, None);
-            self.until(|s| s.dwCurrentState == SERVICE_RUNNING)
-                && ControlService(self.0, READ_NOW, &mut s).is_ok()
-        }
+        // SAFETY: our own service, and a struct of ours. Starting fails when
+        // it runs already.
+        let _ = unsafe { StartServiceW(self.0, None) };
+        self.until(|s| s.dwCurrentState == SERVICE_RUNNING)
+            && patiently(|| {
+                // SAFETY: as above.
+                let asked = unsafe { ControlService(self.0, READ_NOW, &mut s) };
+                asked.is_ok() && matches!(told(), Some(Answer::Tenths(_)))
+            })
+    }
+}
+
+/// What the service wrote last.
+#[allow(unsafe_code)]
+fn told() -> Option<Answer> {
+    // SAFETY: a page of at least eight bytes, aligned, mapped while it's
+    // read; handle and view are ours and given back once.
+    unsafe {
+        let h = OpenFileMappingW(FILE_MAP_READ.0, false, &HSTRING::from(MEMORY)).ok()?;
+        let view = MapViewOfFile(h, FILE_MAP_READ, 0, 0, 8);
+        let value = (!view.Value.is_null()).then(|| {
+            let v = (*view.Value.cast::<AtomicU64>()).load(Ordering::Acquire);
+            let _ = UnmapViewOfFile(view);
+            v
+        });
+        let _ = CloseHandle(h);
+        unpack(value?, (GetTickCount64() / 1000) as u32)
     }
 }

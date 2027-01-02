@@ -110,11 +110,9 @@ fn amd(v: u32, offset: i32) -> Answer {
     sane(tenths - if low { 490 } else { 0 } - offset * 10)
 }
 
-/// Degrees below the processor's own limit, if bit 31 says it's valid.
+/// Degrees below the processor's own limit. Bit 31, "valid", is left alone as
+/// in Linux's coretemp: it also goes out when the processor is cool.
 fn intel(status: u32, target: u32) -> Answer {
-    if status & (1 << 31) == 0 {
-        return Answer::NoValue;
-    }
     let (limit, below) = ((target >> 16) & 0xff, (status >> 16) & 0x7f);
     sane((limit as i32 - below as i32) * 10)
 }
@@ -190,9 +188,10 @@ impl Pawn {
         }
         .ok()?;
         // Everyone may use it, as the other programs that make it allow.
+        let everyone = rules(w!("D:(A;;0x1f0001;;;WD)"))?;
         let all = SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: rules(w!("D:(A;;0x1f0001;;;WD)"))?.0,
+            lpSecurityDescriptor: everyone.0.0,
             bInheritHandle: false.into(),
         };
         // SAFETY: a static name, and rights that outlive the call.
@@ -230,22 +229,27 @@ impl Pawn {
     }
 
     #[allow(unsafe_code)]
-    fn smn(&self, register: u64) -> Option<u64> {
-        let turn = self.turn.as_ref()?;
+    fn smn(&self, register: u64) -> Result<u64, Answer> {
+        let turn = self.turn.as_ref().ok_or(Answer::NoDriver)?;
         // SAFETY: our own handle; given back below on this same thread.
         let waited = unsafe { WaitForSingleObject(turn.0, 100) };
         if waited != WAIT_OBJECT_0 && waited != WAIT_ABANDONED {
-            return None;
+            return Err(Answer::Busy);
         }
         let v = self.ask("ioctl_read_smn", register);
         // SAFETY: as above.
         let _ = unsafe { ReleaseMutex(turn.0) };
-        v
+        v.ok_or(Answer::NoDriver)
     }
 
     pub fn read(&self) -> Answer {
         let value = match self.cpu {
-            Cpu::Amd { offset } => self.smn(THM_TCON_CUR_TMP).map(|v| amd(v as u32, offset)),
+            Cpu::Amd { offset } => {
+                return match self.smn(THM_TCON_CUR_TMP) {
+                    Ok(v) => amd(v as u32, offset),
+                    Err(why) => why,
+                };
+            }
             Cpu::Intel => self
                 .ask("ioctl_read_msr", PACKAGE_THERM_STATUS)
                 .zip(self.ask("ioctl_read_msr", TEMPERATURE_TARGET))
@@ -292,7 +296,7 @@ mod tests {
             intel((1 << 31) | (38 << 16), 100 << 16),
             Answer::Tenths(620)
         );
-        assert_eq!(intel(38 << 16, 100 << 16), Answer::NoValue);
+        assert_eq!(intel(38 << 16, 100 << 16), Answer::Tenths(620));
         assert_eq!(intel(1 << 31, 0), Answer::NoValue);
     }
 
