@@ -12,6 +12,7 @@ All notable changes to Plugged. Dates are UTC.
 - **Drive temperature in the taskbar** (F66): the hottest SSD inside the computer, with no driver or extra rights.
 - **More to show in the taskbar** (F66): connected Bluetooth devices with their battery, graphics memory, disk activity, free space, the number of issues Plugged found, and a device you just connected. Point at the live stats for details.
 - **Ping in the taskbar** (F67): your router, Cloudflare, Google and other public servers, Counter-Strike 2, Dota 2 and Deadlock (nearest first), Fortnite, Overwatch 2, Valorant (by region, as an estimate, or the nearest entry point), cloud regions, or an address of your own, which Plugged checks and asks you about before it's used. Off until you add it.
+- **Plugged in Ukrainian** (F53), with its plural forms. Thanks to @VoronUA1 (PR #33).
 - **Only the live stats** (F66): at sign-in, or after you close the window, the taskbar part runs by itself in less than half the memory. Open Plugged from it at any time.
 
 ### Changed
@@ -19,10 +20,11 @@ All notable changes to Plugged. Dates are UTC.
 
 ### Issues and pull requests
 
+Merged: #33, Ukrainian translation, by @VoronUA1.
+
 Still open, not in this release:
 
 - #30: a dock's network adapter and audio missing on Windows, fixed in 1.0.1 and open until that's confirmed
-- #33: Ukrainian translation, by @VoronUA1
 
 ## [1.1.0] - 2027-01-02
 
