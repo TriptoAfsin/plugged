@@ -185,8 +185,17 @@ fn main() {
         // An update downloaded by Install (or automatically) goes in now,
         // once Plugged has gone (install.rs).
         cx.on_app_quit(|_| {
-            if let Err(e) = install::install_staged() {
+            // The live stats already go on alone: the update waits.
+            #[cfg(windows)]
+            let install = !monitor::handed_over();
+            #[cfg(not(windows))]
+            let install = true;
+            if install && let Err(e) = install::install_staged() {
                 eprintln!("{}", msg!("update-start-error", error = e.to_string()));
+                #[cfg(windows)]
+                if install::goes_to_tray() {
+                    monitor::hand_over();
+                }
             }
             async {}
         })

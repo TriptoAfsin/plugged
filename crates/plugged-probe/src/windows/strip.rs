@@ -165,6 +165,13 @@ pub struct Strip {
 struct Shared {
     config: Mutex<Config>,
     notice: Mutex<Notice>,
+    on_event: Mutex<Box<dyn Fn(Event) + Send>>,
+}
+
+impl Shared {
+    fn event(&self, e: Event) {
+        lock(&self.on_event)(e);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -177,12 +184,13 @@ impl Strip {
         let shared = Arc::new(Shared {
             config: Mutex::new(config),
             notice: Mutex::default(),
+            on_event: Mutex::new(Box::new(on_event)),
         });
         let theirs = shared.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("live-stats".into())
-            .spawn(move || run(theirs, Box::new(on_event), &tx))
+            .spawn(move || run(theirs, &tx))
             .ok()?;
         let hwnd = rx.recv().ok()??;
         Some(Strip { hwnd, shared })
@@ -191,6 +199,11 @@ impl Strip {
     pub fn set(&self, config: Config) {
         *lock(&self.shared.config) = config;
         self.post(WM_CONFIG);
+    }
+
+    /// From now on, `on_event` is called instead of the one before.
+    pub fn listen(&self, on_event: impl Fn(Event) + Send + 'static) {
+        *lock(&self.shared.on_event) = Box::new(on_event);
     }
 
     pub fn tell(&self, notice: Notice) {
@@ -231,7 +244,6 @@ struct State {
     hovered: bool,
     shared: Arc<Shared>,
     config: Config,
-    on_event: Box<dyn Fn(Event)>,
     sampler: Sampler,
     background: Background,
     sample: Sample,
@@ -274,7 +286,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 
 /// The strip's thread: make the window, then wait for messages.
 #[allow(unsafe_code)]
-fn run(shared: Arc<Shared>, on_event: Box<dyn Fn(Event)>, ready: &mpsc::Sender<Option<isize>>) {
+fn run(shared: Arc<Shared>, ready: &mpsc::Sender<Option<isize>>) {
     let class = CLASS;
     // SAFETY: plain calls that make a window of our own on this thread. The
     // class name is static and `window_proc` matches WNDPROC. Registering
@@ -319,7 +331,6 @@ fn run(shared: Arc<Shared>, on_event: Box<dyn Fn(Event)>, ready: &mpsc::Sender<O
             hwnd: window,
             shared,
             config,
-            on_event,
             card: None,
             pointed: false,
             hovered: false,
@@ -444,11 +455,11 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
             }),
             _ => {}
         },
-        WM_LBUTTONDBLCLK => with_state(|s| (s.on_event)(Event::DoubleClick)),
+        WM_LBUTTONDBLCLK => with_state(|s| s.shared.event(Event::DoubleClick)),
         WM_LBUTTONUP => with_state(|s| {
             let x = (lp.0 & 0xffff) as i32;
             if s.problems.is_some_and(|(l, r)| (l..r).contains(&x)) {
-                (s.on_event)(Event::Problems);
+                s.shared.event(Event::Problems);
             }
         }),
         // Not inside with_state: the menu runs its own message loop.
@@ -459,7 +470,7 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
             s.details();
         }),
         WM_MOUSELEAVE => with_state(State::left),
-        WM_OPEN => with_state(|s| (s.on_event)(Event::Open)),
+        WM_OPEN => with_state(|s| s.shared.event(Event::Open)),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         // SAFETY: our own window, destroyed on its own thread; what was
         // asked for in `run` is taken back.
@@ -565,7 +576,7 @@ fn menu(h: HWND) {
             None => return,
         },
     };
-    with_state(|s| (s.on_event)(event));
+    with_state(|s| s.shared.event(event));
 }
 
 /// Where the taskbar is and where the strip ends.

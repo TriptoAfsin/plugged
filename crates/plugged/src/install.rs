@@ -301,6 +301,12 @@ pub fn to_tray_after_install() -> bool {
     staged
 }
 
+/// Whether the installer was to start Plugged again for the live stats.
+#[cfg(windows)]
+pub fn goes_to_tray() -> bool {
+    TO_TRAY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Plugged is quitting: start installing the staged update, if there is one.
 /// A helper waits for this process to end, installs, and opens Plugged again
 /// when Restart now asked for it.
@@ -496,7 +502,7 @@ exit 0"#;
 fn spawn_installer(staged: &Staged, relaunch: bool) -> std::io::Result<()> {
     let pid = std::process::id().to_string();
     #[cfg(windows)]
-    let to_tray = TO_TRAY.load(std::sync::atomic::Ordering::Relaxed);
+    let to_tray = goes_to_tray();
     #[cfg(not(windows))]
     let to_tray = false;
     let relaunch = match (relaunch, to_tray) {

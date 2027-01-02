@@ -67,9 +67,18 @@ impl LiveStats {
             s.set(config(options));
         } else {
             let clicks = self.clicks.clone();
-            self.strip = Strip::start(config(options), move |e| {
+            let click = move |e| {
                 let _ = clicks.try_send(e);
-            });
+            };
+            // The one that was there before the window, or a new one.
+            self.strip = match monitor::kept() {
+                Some(s) => {
+                    s.listen(click);
+                    s.set(config(options));
+                    Some(s)
+                }
+                None => Strip::start(config(options), click),
+            };
             self.tell(Notice {
                 arrived: None,
                 ..self.notice.clone()

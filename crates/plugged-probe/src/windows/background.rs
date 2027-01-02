@@ -173,7 +173,7 @@ fn slow(shared: &Shared) {
         }
         if !b.shown {
             // Argus's helper goes too: nothing runs while nobody looks.
-            reader = temps::Reader::default();
+            reader.rest();
             temps_at = None;
             b = shared.sleep_until(b, None);
             continue;

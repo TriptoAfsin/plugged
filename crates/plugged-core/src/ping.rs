@@ -368,19 +368,44 @@ pub fn wait_seconds(chosen: u16, custom: bool, missed: u32) -> u16 {
 }
 
 /// A user's own server. It's asked only after they confirmed this very
-/// address: one that came in with a copied settings file stays silent.
+/// address on this computer: one that came in with a copied settings file, or
+/// a portable copy's folder, stays silent until they say yes here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Custom {
     pub host: String,
-    pub confirmed: String,
+    /// `seal` of the host the user said yes to.
+    confirmed: String,
+}
+
+/// A number for this host, this computer and this account. It keeps a copied
+/// file from counting as a yes; it's no secret. FNV-1a, so that it stays the
+/// same in every version.
+fn seal(host: &Host) -> String {
+    let var = |k| std::env::var(k).unwrap_or_default();
+    let text = format!("{host}\n{}\n{}", var("COMPUTERNAME"), var("USERNAME"));
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 impl Custom {
     /// The address to ask, if it's a fine one and the user said yes to it.
     pub fn allowed(&self) -> Option<Host> {
         let host = parse(&self.host).ok()?;
-        (self.confirmed == host.to_string()).then_some(host)
+        (self.confirmed == seal(&host)).then_some(host)
+    }
+
+    /// The user said yes to this address.
+    pub fn confirm(&mut self, host: &Host) {
+        self.host = host.to_string();
+        self.confirmed = seal(host);
+    }
+
+    /// An address that still waits for a yes.
+    pub fn waiting(&self) -> Option<Host> {
+        parse(&self.host).ok().filter(|_| self.allowed().is_none())
     }
 }
 
@@ -465,11 +490,16 @@ pub fn may_ask(host: &Host, ip: IpAddr) -> Result<(), Refused> {
     Ok(())
 }
 
-/// An IPv4 address written as IPv6 is judged as what it is.
+/// An IPv4 address written as IPv6, or that an IPv6 one leads to (NAT64,
+/// 6to4), is judged as what it is.
 fn plain(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v) => v.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-        v4 => v4,
+    let IpAddr::V6(v) = ip else { return ip };
+    let pair = |a: u16, b: u16| IpAddr::V4(Ipv4Addr::from((u32::from(a) << 16) | u32::from(b)));
+    match v.segments() {
+        [0, 0, 0, 0, 0, 0 | 0xffff, a, b] => pair(a, b),
+        [0x64, 0xff9b, 0, 0, 0, 0, a, b] => pair(a, b),
+        [0x2002, a, b, ..] => pair(a, b),
+        _ => ip,
     }
 }
 
@@ -490,7 +520,9 @@ fn reserved(ip: IpAddr) -> bool {
                 || (inside(IpAddr::V4(v)) && v.octets()[3] == 255)
         }
         IpAddr::V6(v) => {
-            v.is_loopback() || v.is_unspecified() || v.is_multicast() || v.is_unicast_link_local()
+            // fec0::/10: once for inside a site.
+            let site = v.segments()[0] & 0xffc0 == 0xfec0;
+            v.is_multicast() || v.is_unicast_link_local() || site
         }
     }
 }
@@ -507,33 +539,41 @@ fn inside(ip: IpAddr) -> bool {
 
 /// The last answers, for the strip and its details.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Recent(std::collections::VecDeque<Option<u32>>);
+pub struct Recent {
+    last: std::collections::VecDeque<Option<u32>>,
+    missed: u32,
+}
 
 impl Recent {
     const KEEP: usize = 20;
 
     /// One more: milliseconds, or none when no answer came.
     pub fn add(&mut self, ms: Option<u32>) {
-        if self.0.len() == Self::KEEP {
-            self.0.pop_front();
+        if self.last.len() == Self::KEEP {
+            self.last.pop_front();
         }
-        self.0.push_back(ms);
+        self.last.push_back(ms);
+        self.missed = match ms {
+            Some(_) => 0,
+            None => self.missed.saturating_add(1),
+        };
     }
 
     pub fn now(&self) -> Option<u32> {
-        self.0.back().copied().flatten()
+        self.last.back().copied().flatten()
     }
 
     /// Percent of the last requests that weren't answered.
     pub fn lost(&self) -> Option<u8> {
-        let n = self.0.len();
-        let lost = self.0.iter().filter(|v| v.is_none()).count();
+        let n = self.last.len();
+        let lost = self.last.iter().filter(|v| v.is_none()).count();
         (n > 0).then(|| (lost * 100 / n) as u8)
     }
 
-    /// Requests without an answer since the last one that had one.
+    /// Requests without an answer since the last one that had one, also those
+    /// no longer kept.
     pub fn missed(&self) -> u32 {
-        self.0.iter().rev().take_while(|v| v.is_none()).count() as u32
+        self.missed
     }
 }
 
@@ -622,10 +662,42 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(c.allowed(), None);
+        // As a file from elsewhere could have it.
         c.confirmed = "play.example.com".into();
-        assert!(c.allowed().is_some());
+        assert!(c.allowed().is_none() && c.waiting().is_some());
+        c.confirm(&parse("play.example.com").unwrap());
+        assert!(c.allowed().is_some() && c.waiting().is_none());
         c.host = "other.example.com".into();
         assert_eq!(c.allowed(), None);
+    }
+
+    #[test]
+    fn ipv6_that_leads_to_ipv4_is_judged_as_that() {
+        for a in [
+            "::127.0.0.1",
+            "::ffff:127.0.0.1",
+            "64:ff9b::7f00:1",
+            "2002:7f00:1::1",
+            "fec0::1",
+            "::",
+            "::1",
+        ] {
+            assert_eq!(parse(a), Err(Refused::Reserved), "{a}");
+        }
+        let name = parse("play.example.com").unwrap();
+        let ask = |ip: &str| may_ask(&name, ip.parse().unwrap());
+        assert_eq!(ask("64:ff9b::c0a8:101"), Err(Refused::LeadsInside));
+        assert_eq!(ask("64:ff9b::808:808"), Ok(()));
+        assert_eq!(ask("2606:4700:4700::1111"), Ok(()));
+    }
+
+    #[test]
+    fn counts_every_miss() {
+        let mut r = Recent::default();
+        (0..50).for_each(|_| r.add(None));
+        assert_eq!((r.missed(), r.lost()), (50, Some(100)));
+        r.add(Some(9));
+        assert_eq!(r.missed(), 0);
     }
 
     #[test]

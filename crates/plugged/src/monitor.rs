@@ -10,6 +10,7 @@ use crate::theme::{Mode, stats_colours};
 use plugged_core::stats::{Item, Options, Preset};
 use plugged_core::{Severity, Snapshot, events, i18n::tr, issues};
 use plugged_probe::strip::{self, Config, Event, Notice, Strip, Texts};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -25,6 +26,15 @@ pub enum Goal {
 }
 
 static GOAL: Mutex<Option<Goal>> = Mutex::new(None);
+
+/// The strip stays up while the window is made: it's what says that Plugged
+/// runs, so a second double click doesn't start another one.
+static KEPT: Mutex<Option<Strip>> = Mutex::new(None);
+
+/// The strip that `run` left for the window, if it did.
+pub fn kept() -> Option<Strip> {
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
 
 /// What to show first, once the window is there.
 pub fn goal() -> Option<Goal> {
@@ -111,12 +121,20 @@ pub fn open_task_manager() {
     plugged_probe::desktop::open_program(&std::path::Path::new(&dir).join(r"System32\Taskmgr.exe"));
 }
 
+static HANDED_OVER: AtomicBool = AtomicBool::new(false);
+
+/// Another Plugged runs on, so its files can't be replaced now.
+pub fn handed_over() -> bool {
+    HANDED_OVER.load(Ordering::Relaxed)
+}
+
 /// Start Plugged again with only the live stats: this one is about to quit.
 pub fn hand_over() {
     let started =
         std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(ARG).spawn());
-    if let Err(e) = started {
-        eprintln!("{e}");
+    match started {
+        Ok(_) => HANDED_OVER.store(true, Ordering::Relaxed),
+        Err(e) => eprintln!("{e}"),
     }
 }
 
@@ -178,6 +196,7 @@ pub fn run(saved: &Settings) -> bool {
             Next::Quit => return false,
             Next::Open(g) => {
                 *GOAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(g);
+                *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(shown);
                 return true;
             }
         }

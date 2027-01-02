@@ -185,7 +185,10 @@ impl Main {
     /// Before the page is drawn: its pictures, and who tells the
     /// temperature. Called from `render`, which has the window's scale.
     pub(super) fn prepare_stats(&mut self, scale: f32, cx: &mut Context<Self>) {
-        if !self.settings_open || self.settings_section != settings_view::Section::LiveStats {
+        if !self.settings_open
+            || self.settings_closing
+            || self.settings_section != settings_view::Section::LiveStats
+        {
             return;
         }
         let mode = self.stats_mode();
@@ -1036,7 +1039,9 @@ impl Main {
                     .text_color(t.warn)
                     .child(refused_text(why))
             }));
-        let Some(host) = self.stats_ui.asking.clone() else {
+        // Just typed, or from a settings file of another computer.
+        let waiting = || p.custom.waiting().map(|h| h.to_string());
+        let Some(host) = self.stats_ui.asking.clone().or_else(waiting) else {
             return col;
         };
         let text = msg!("ping-confirm", host = host.as_str());
@@ -1061,13 +1066,9 @@ impl Main {
                                 move |this, _: &ClickEvent, _, cx| {
                                     let host = host.clone();
                                     this.stats_ui.asking = None;
-                                    this.set_stats(
-                                        |o| {
-                                            o.ping.custom.host.clone_from(&host);
-                                            o.ping.custom.confirmed = host;
-                                        },
-                                        cx,
-                                    )
+                                    if let Ok(host) = ping::parse(&host) {
+                                        this.set_stats(|o| o.ping.custom.confirm(&host), cx)
+                                    }
                                 },
                             )),
                         )
@@ -1075,6 +1076,9 @@ impl Main {
                             button(t, "ping-no", tr("ping-confirm-no")).press(cx.listener(
                                 |this, _: &ClickEvent, _, cx| {
                                     this.stats_ui.asking = None;
+                                    if this.stats.ping.custom.waiting().is_some() {
+                                        this.set_stats(|o| o.ping.custom = Default::default(), cx)
+                                    }
                                     cx.notify();
                                 },
                             )),

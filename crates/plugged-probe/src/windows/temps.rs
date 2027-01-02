@@ -17,6 +17,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
+};
 use windows::Win32::System::Memory::{
     FILE_MAP_READ, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
     OpenFileMappingW, UnmapViewOfFile, VirtualQuery,
@@ -31,30 +36,41 @@ pub struct Temps {
     pub drive: Option<u32>,
 }
 
-/// Look for a source again this long after none was there.
+/// Start Argus again this long after it had nothing to say, and twice as long
+/// each time after that, up to `SELDOM`: its AI access may just be off.
 const AGAIN: Duration = Duration::from_secs(30);
+const SELDOM: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Reader {
     argus: Option<Argus>,
-    /// When Argus didn't answer.
-    failed: Option<Instant>,
+    /// When Argus had no answer, and how often in a row.
+    failed: Option<(Instant, u32)>,
+}
+
+fn pause(failures: u32) -> Duration {
+    (AGAIN * 2u32.saturating_pow(failures.saturating_sub(1).min(8))).min(SELDOM)
 }
 
 impl Reader {
     /// The temperatures, and who they came from.
     pub fn read(&mut self) -> Option<(Temps, &'static str)> {
-        if self.argus.is_none() && self.failed.is_none_or(|t| t.elapsed() > AGAIN) {
+        if self.argus.is_none() && self.failed.is_none_or(|(t, n)| t.elapsed() > pause(n)) {
             self.argus = Argus::start();
-            self.failed = self.argus.is_none().then(Instant::now);
+            if self.argus.is_none() {
+                self.fail();
+            }
         }
         if let Some(a) = &mut self.argus {
             match a.read() {
-                Some(t) if t.cpu.is_some() => return Some((t, "Argus")),
+                Some(t) if t.cpu.is_some() => {
+                    self.failed = None;
+                    return Some((t, "Argus"));
+                }
                 Some(_) => {}
                 None => {
                     self.argus = None;
-                    self.failed = Some(Instant::now());
+                    self.fail();
                 }
             }
         }
@@ -64,6 +80,16 @@ impl Reader {
         }
         let core_temp = view(w!("CoreTempMappingObjectEx"), core_temp).flatten()?;
         Some((core_temp, "Core Temp"))
+    }
+
+    fn fail(&mut self) {
+        let n = self.failed.map_or(0, |(_, n)| n);
+        self.failed = Some((Instant::now(), n.saturating_add(1)));
+    }
+
+    /// Nobody looks: end Argus's helper, but remember that it had no answer.
+    pub fn rest(&mut self) {
+        self.argus = None;
     }
 }
 
@@ -76,6 +102,8 @@ fn now() -> i64 {
 /// Argus's tool server as a child process, asked line by line.
 struct Argus {
     child: Child,
+    /// Ends the child when Plugged ends, however that happens.
+    _job: Option<Job>,
     to: ChildStdin,
     from: mpsc::Receiver<String>,
     id: u64,
@@ -115,6 +143,7 @@ impl Argus {
             }
         });
         let mut a = Argus {
+            _job: Job::around(&child),
             child,
             to,
             from,
@@ -161,6 +190,44 @@ impl Argus {
             serde_json::json!({ "name": "get_overview", "arguments": {} }),
         )?;
         argus(answer["content"][0]["text"].as_str()?)
+    }
+}
+
+/// A job object that holds only our own child, and ends it with its handle.
+struct Job(HANDLE);
+
+// SAFETY: a kernel handle isn't tied to a thread.
+#[allow(unsafe_code)]
+unsafe impl Send for Job {}
+
+impl Job {
+    #[allow(unsafe_code)]
+    fn around(child: &Child) -> Option<Job> {
+        use std::os::windows::io::AsRawHandle;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: a new job without a name; the struct is ours and as big as
+        // said; the child's handle is open for as long as `child` lives.
+        unsafe {
+            let job = Job(CreateJobObjectW(None, PCWSTR::null()).ok()?);
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            )
+            .ok()?;
+            AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle())).ok()?;
+            Some(job)
+        }
+    }
+}
+
+impl Drop for Job {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: our own handle, closed once.
+        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -324,6 +391,13 @@ fn core_temp(b: &[u8]) -> Option<Temps> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_a_silent_argus_ever_less_often() {
+        let s = |n| pause(n).as_secs();
+        assert_eq!([s(1), s(2), s(3)], [30, 60, 120]);
+        assert_eq!([s(6), s(u32::MAX)], [900, 900]);
+    }
 
     #[test]
     fn reads_argus() {
