@@ -45,8 +45,8 @@ const SELDOM: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Reader {
-    /// Since when Plugged's own sensor has had no answer.
-    missing: Option<Instant>,
+    /// For Plugged's own sensor.
+    wait: Wait,
     /// What it said last.
     last: Option<u32>,
     /// Another program was asked since `settle`.
@@ -60,26 +60,63 @@ fn pause(failures: u32) -> Duration {
     (AGAIN * 2u32.saturating_pow(failures.saturating_sub(1).min(8))).min(SELDOM)
 }
 
+/// Plugged's own sensor gets a moment to start. If it still has no answer, it
+/// is asked again only now and then: each time would start it once more.
+#[derive(Default)]
+struct Wait {
+    /// Since when this try has had no answer.
+    since: Option<Instant>,
+    /// Tries that came to nothing.
+    failures: u32,
+}
+
+impl Wait {
+    fn ask(&mut self, now: Instant) -> bool {
+        let Some(since) = self.since else { return true };
+        let waited = now.saturating_duration_since(since);
+        if waited <= PATIENCE {
+            return true;
+        }
+        if waited < pause(self.failures + 1) {
+            return false;
+        }
+        self.failures = (self.failures + 1).min(10);
+        self.since = Some(now);
+        true
+    }
+
+    fn missed(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+    }
+
+    /// Nothing is wrong yet.
+    fn patient(&self, now: Instant) -> bool {
+        self.since
+            .is_none_or(|t| self.failures == 0 && now.saturating_duration_since(t) <= PATIENCE)
+    }
+}
+
 impl Reader {
     /// The temperatures, and who they came from.
     pub fn read(&mut self) -> Option<(Temps, &'static str)> {
-        match sensor::read() {
-            Reading::Degrees(c) => {
-                self.missing = None;
-                self.last = Some(c);
-            }
-            Reading::Absent => (self.missing, self.last) = (None, None),
-            // Don't start Argus's helper for the moment that takes.
-            Reading::Soon => {
-                if self.missing.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
-                    self.last = None;
+        if self.wait.ask(Instant::now()) {
+            match sensor::read() {
+                Reading::Degrees(c) => {
+                    self.wait = Wait::default();
+                    self.last = Some(c);
                 }
+                Reading::Absent => (self.wait, self.last) = (Wait::default(), None),
+                Reading::Soon => self.wait.missed(Instant::now()),
             }
+        }
+        if !self.wait.patient(Instant::now()) {
+            self.last = None;
         }
         if self.last.is_some() {
             let cpu = self.last;
             return Some((Temps { cpu, drive: None }, "Plugged"));
         }
+        // Don't start Argus's helper for the moment that takes.
         if self.pending() {
             return None;
         }
@@ -118,7 +155,7 @@ impl Reader {
 
     /// Plugged's own sensor didn't answer yet: ask again soon.
     pub fn pending(&self) -> bool {
-        self.missing.is_some_and(|t| t.elapsed() <= PATIENCE)
+        self.wait.since.is_some() && self.wait.patient(Instant::now())
     }
 
     /// After a round of readings: end Argus's helper if it wasn't needed.
@@ -438,6 +475,25 @@ fn core_temp(b: &[u8]) -> Option<Temps> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_sensor_is_left_alone() {
+        let start = Instant::now();
+        let mut w = Wait::default();
+        let mut asked = Vec::new();
+        for s in 0..3600 {
+            let now = start + Duration::from_secs(s);
+            if w.ask(now) {
+                asked.push(s);
+                w.missed(now);
+            }
+            assert_eq!(w.patient(now), s <= 3, "{s}");
+        }
+        assert_eq!(asked[..8], [0, 1, 2, 3, 30, 31, 32, 33]);
+        assert_eq!(asked[8], 90);
+        // Ever more seldom, down to once in 15 minutes.
+        assert!(asked.len() < 40, "{}", asked.len());
+    }
 
     #[test]
     fn asks_a_silent_argus_ever_less_often() {

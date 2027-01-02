@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, ERROR_SERVICE_EXISTS};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_SERVICE_EXISTS, ERROR_SERVICE_MARKED_FOR_DELETE,
+};
 use windows::Win32::Security::DACL_SECURITY_INFORMATION;
 use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -118,7 +120,12 @@ fn add() -> Result<(), i32> {
             return Err(code::FAILED);
         }
     }
-    let service = manager.create(&exe).ok_or(code::FAILED)?;
+    let Some(service) = manager.create(&exe) else {
+        if let Some(s) = manager.service() {
+            s.starts(SERVICE_DEMAND_START);
+        }
+        return Err(code::FAILED);
+    };
     if !service.protect() {
         // Without its rules it stays out.
         service.delete();
@@ -437,8 +444,11 @@ impl Service {
     }
 
     fn delete(&self) -> bool {
-        // SAFETY: our own service.
-        unsafe { DeleteService(self.0) }.is_ok()
+        // SAFETY: our own service. It may be on its way out already.
+        match unsafe { DeleteService(self.0) } {
+            Ok(()) => true,
+            Err(e) => e.code() == ERROR_SERVICE_MARKED_FOR_DELETE.to_hresult(),
+        }
     }
 
     /// People signed in here may start it, see its state (LC, RP) and send

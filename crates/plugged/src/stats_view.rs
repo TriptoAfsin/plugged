@@ -496,7 +496,11 @@ impl Main {
             None if exe.is_none() => line(tr("sensor-store").into(), t.warn),
             None => line(tr("stats-no-source").into(), t.warn),
         });
+        // Another program may be telling it while ours can't.
         let col = match ui.sensor {
+            _ if ui.installed.is_some() && source.is_some_and(|s| s != "Plugged") => {
+                col.child(line(tr("sensor-silent").into(), t.warn))
+            }
             SensorStep::Ended(key) => col.child(line(tr(key).into(), t.warn)),
             _ => col,
         };
