@@ -16,6 +16,7 @@ pub mod model;
 pub mod netlink;
 pub mod notes;
 pub mod paths;
+pub mod ping;
 pub mod ports;
 pub mod query;
 pub mod report;

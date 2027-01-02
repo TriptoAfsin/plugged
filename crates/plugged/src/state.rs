@@ -289,6 +289,15 @@ pub fn grouped(snap: &Snapshot, cards: Vec<Card>) -> Vec<Group> {
     out
 }
 
+/// The same cards as one list, each port with its full name ("Rear USB ·
+/// port 2"): the look before 1.0, for who turns the headings off.
+pub fn ungrouped(cards: Vec<Card>) -> Vec<Group> {
+    vec![Group {
+        heading: None,
+        cards,
+    }]
+}
+
 /// A name and the number at its end, so "USB hub 3" comes before "USB hub
 /// 10".
 fn natural(s: &str) -> (String, u32) {
@@ -620,6 +629,14 @@ mod tests {
                 (None, s(&["USB hub · port 1"])),
             ]
         );
+        // Without headings: one list, every name whole, in the same order
+        // as the cards come (what needs a look first).
+        let flat = ungrouped(cards(&snap, Tab::All));
+        assert!(flat.len() == 1 && flat[0].heading.is_none());
+        let names: Vec<&str> = flat[0].cards.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names.len(), 4);
+        assert_eq!(names[0], "Rear USB · port 3");
+        assert!(names.contains(&"Rear USB · port 10"));
     }
 
     #[test]

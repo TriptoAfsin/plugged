@@ -20,6 +20,13 @@ Plugged is built with these libraries, among others listed in Cargo.lock:
   (https://github.com/crossterm-rs/crossterm), MIT.
 - sys-locale (https://github.com/1Password/sys-locale), MIT or Apache 2.0.
 
+The optional temperature sensor for Windows (plugged-sensor) contains two
+modules from PawnIO.Modules (https://github.com/namazso/PawnIO.Modules),
+unchanged, LGPL-2.1-or-later; see crates/plugged-sensor/modules. They run in
+the PawnIO driver (https://github.com/namazso/PawnIO), GPL-2.0-or-later with
+an exception, which isn't part of Plugged: the sensor downloads its author's
+own installer.
+
 Parts of the packaging (tools/package.py, the installer's PATH handling and
 the release workflow) are adapted from Kitab Reader
 (https://github.com/t21dev/kitab), AGPL-3.0-or-later.

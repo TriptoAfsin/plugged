@@ -10,23 +10,24 @@
 //! taskbar or a locked screen stops it, and a system event starts it again.
 //! Every call about other windows is a query.
 
+use super::background::Background;
+use super::canvas::Canvas;
+use super::face::{self, Face, Graphs, HISTORY};
 use super::stats::Sampler;
-use plugged_core::stats::{Colours, Item, Options, Sample};
+use plugged_core::stats::{Colours, Item, Options, Preset, Sample};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, mpsc};
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    COLORREF, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-    BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FF_MODERN, FIXED_PITCH, FW_NORMAL,
-    GdiFlush, GetMonitorInfoW, GetTextExtentPoint32W, GetTextMetricsW, HDC,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, OUT_DEFAULT_PRECIS, SelectObject,
-    SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT, TextOutW,
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+};
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
@@ -34,20 +35,26 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::Shell::{
     ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, FindWindowExW, FindWindowW, GA_ROOT, GetAncestor, GetMessageW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, KillTimer,
-    LoadCursorW, MA_NOACTIVATE, MSG, OBJID_WINDOW, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetTimer, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WINEVENT_OUTOFCONTEXT,
-    WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDBLCLK,
-    WM_MOUSEACTIVATE, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WTS_SESSION_LOCK,
+    AppendMenuW, CS_DBLCLKS, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, FindWindowExW, FindWindowW, GA_ROOT,
+    GetAncestor, GetCursorPos, GetMessageW, GetWindowRect, GetWindowThreadProcessId, HMENU,
+    HWND_TOPMOST, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_CHECKED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, OBJID_WINDOW, PostMessageW, PostQuitMessage,
+    RegisterClassW, RegisterWindowMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, ULW_ALPHA, UpdateLayeredWindow,
+    WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NULL, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WTS_SESSION_LOCK,
     WTS_SESSION_UNLOCK, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
@@ -58,15 +65,50 @@ pub struct Config {
     pub options: Options,
     pub dark: Colours,
     pub light: Colours,
+    pub texts: Texts,
 }
 
-/// What the user did on the strip.
+/// The strip's words in the user's language: this crate has no catalogs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Texts {
+    /// One for each of `Item::ALL`, in its order.
+    pub items: Vec<String>,
+    /// One for each of `Preset::ALL`, in its order.
+    pub presets: Vec<String>,
+    pub router: String,
+    pub lost: String,
+    pub connected: String,
+    // The menu.
+    pub open: String,
+    pub preset: String,
+    pub settings: String,
+    pub task_manager: String,
+    pub hide: String,
+    pub quit: String,
+}
+
+/// What Plugged's own device list has for the strip.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Notice {
+    pub problems: Option<u32>,
+    /// A device that was just connected: shown for a few seconds.
+    pub arrived: Option<String>,
+}
+
+pub use super::face::preview;
+
+/// What the user did on the strip or chose in its menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     DoubleClick,
-    RightClick,
-    /// Plugged was started again: show this one's window.
+    /// Show the window; also when Plugged was started again.
     Open,
+    Problems,
+    Settings,
+    Preset(Preset),
+    TaskManager,
+    Hide,
+    Quit,
 }
 
 const CLASS: PCWSTR = w!("PluggedLiveStats");
@@ -92,39 +134,86 @@ const WM_CONFIG: u32 = WM_APP + 1;
 const WM_OPEN: u32 = WM_APP + 3;
 /// From the taskbar: a full-screen app came or went (SHAppBarMessage).
 const WM_APPBAR: u32 = WM_APP + 2;
+/// The pointer rested on the strip, or left it (TrackMouseEvent): from
+/// winuser.h, as the `windows` crate keeps them with the common controls.
+const WM_MOUSEHOVER: u32 = 0x02a1;
+const WM_MOUSELEAVE: u32 = 0x02a3;
+/// A new notice is in the shared place.
+const WM_NOTICE: u32 = WM_APP + 4;
+/// A device came or went.
+const WM_DEVICES: u32 = WM_APP + 5;
 /// The next reading.
 const TICK: usize = 1;
+/// The arrived device has been shown long enough.
+const ARRIVED: usize = 3;
+const ARRIVED_MS: u32 = 8000;
 /// A few looks after a window came forward or was minimised: windows are
 /// still moving when the event arrives, and a game can take a second.
 const LOOK: usize = 2;
 const LOOK_MS: u32 = 500;
 const LOOKS: u8 = 4;
-/// Between columns, and between the strip and the notification area, at 96 dpi.
+/// Between the strip and the notification area, at 96 dpi.
 const GAP: i32 = 12;
 
 /// The running strip. Dropping it closes the window and ends its thread.
 pub struct Strip {
     hwnd: isize,
-    config: Arc<Mutex<Config>>,
+    shared: Arc<Shared>,
+}
+
+/// Handed from the app to the strip's thread.
+struct Shared {
+    config: Mutex<Config>,
+    notice: Mutex<Notice>,
+    on_event: Mutex<Box<dyn Fn(Event) + Send>>,
+}
+
+impl Shared {
+    fn event(&self, e: Event) {
+        lock(&self.on_event)(e);
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Strip {
     /// Show the strip. `on_event` is called on the strip's own thread.
     pub fn start(config: Config, on_event: impl Fn(Event) + Send + 'static) -> Option<Strip> {
-        let config = Arc::new(Mutex::new(config));
-        let shared = config.clone();
+        let shared = Arc::new(Shared {
+            config: Mutex::new(config),
+            notice: Mutex::default(),
+            on_event: Mutex::new(Box::new(on_event)),
+        });
+        let theirs = shared.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("live-stats".into())
-            .spawn(move || run(shared, Box::new(on_event), &tx))
+            .spawn(move || run(theirs, &tx))
             .ok()?;
         let hwnd = rx.recv().ok()??;
-        Some(Strip { hwnd, config })
+        Some(Strip { hwnd, shared })
     }
 
     pub fn set(&self, config: Config) {
-        *self.config.lock().unwrap_or_else(|e| e.into_inner()) = config;
+        *lock(&self.shared.config) = config;
         self.post(WM_CONFIG);
+    }
+
+    /// From now on, `on_event` is called instead of the one before.
+    pub fn listen(&self, on_event: impl Fn(Event) + Send + 'static) {
+        *lock(&self.shared.on_event) = Box::new(on_event);
+    }
+
+    pub fn tell(&self, notice: Notice) {
+        *lock(&self.shared.notice) = notice;
+        self.post(WM_NOTICE);
+    }
+
+    /// A device came or went: the Bluetooth ones may be others now.
+    pub fn devices_changed(&self) {
+        self.post(WM_DEVICES);
     }
 
     #[allow(unsafe_code)]
@@ -148,11 +237,24 @@ fn hwnd(h: isize) -> HWND {
 /// What the strip's thread keeps.
 struct State {
     hwnd: HWND,
-    shared: Arc<Mutex<Config>>,
+    /// The details' own window, made the first time they're shown.
+    card: Option<HWND>,
+    /// The pointer is over the strip, and for long enough for details.
+    pointed: bool,
+    hovered: bool,
+    shared: Arc<Shared>,
     config: Config,
-    on_event: Box<dyn Fn(Event)>,
     sampler: Sampler,
+    background: Background,
     sample: Sample,
+    /// Who told the temperatures.
+    source: Option<&'static str>,
+    notice: Notice,
+    graphs: Graphs,
+    /// Where the issues are in the strip.
+    problems: Option<(i32, i32)>,
+    /// Where the strip is on the screen.
+    at: RECT,
     shown: bool,
     /// Looks still to come after the last change.
     looks: u8,
@@ -184,11 +286,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 
 /// The strip's thread: make the window, then wait for messages.
 #[allow(unsafe_code)]
-fn run(
-    shared: Arc<Mutex<Config>>,
-    on_event: Box<dyn Fn(Event)>,
-    ready: &mpsc::Sender<Option<isize>>,
-) {
+fn run(shared: Arc<Shared>, ready: &mpsc::Sender<Option<isize>>) {
     let class = CLASS;
     // SAFETY: plain calls that make a window of our own on this thread. The
     // class name is static and `window_proc` matches WNDPROC. Registering
@@ -223,7 +321,9 @@ fn run(
         let _ = ready.send(None);
         return;
     };
-    let config = shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let config = lock(&shared.config).clone();
+    let background = Background::default();
+    background.set(&config.options);
     // SAFETY: the name is a static string.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     STATE.with(|s| {
@@ -231,9 +331,17 @@ fn run(
             hwnd: window,
             shared,
             config,
-            on_event,
+            card: None,
+            pointed: false,
+            hovered: false,
             sampler: Sampler::default(),
+            background,
             sample: Sample::default(),
+            source: None,
+            notice: Notice::default(),
+            graphs: Graphs::new(),
+            problems: None,
+            at: RECT::default(),
             shown: false,
             looks: 0,
             locked: false,
@@ -329,8 +437,11 @@ unsafe extern "system" fn on_win_event(
 unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         WM_TIMER if wp.0 == TICK => with_state(State::tick),
+        WM_TIMER if wp.0 == ARRIVED => with_state(State::forget_arrived),
         WM_TIMER => with_state(State::look_again),
         WM_CONFIG => with_state(State::reload),
+        WM_NOTICE => with_state(State::noticed),
+        WM_DEVICES => with_state(|s| s.background.devices_changed()),
         WM_APPBAR if wp.0 as u32 == ABN_FULLSCREENAPP => with_state(State::look_soon),
         WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => with_state(State::look_soon),
         WM_WTSSESSION_CHANGE => match wp.0 as u32 {
@@ -344,15 +455,33 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
             }),
             _ => {}
         },
-        WM_LBUTTONDBLCLK => with_state(|s| (s.on_event)(Event::DoubleClick)),
-        WM_RBUTTONUP => with_state(|s| (s.on_event)(Event::RightClick)),
-        WM_OPEN => with_state(|s| (s.on_event)(Event::Open)),
+        WM_LBUTTONDBLCLK => with_state(|s| s.shared.event(Event::DoubleClick)),
+        WM_LBUTTONUP => with_state(|s| {
+            let x = (lp.0 & 0xffff) as i32;
+            if s.problems.is_some_and(|(l, r)| (l..r).contains(&x)) {
+                s.shared.event(Event::Problems);
+            }
+        }),
+        // Not inside with_state: the menu runs its own message loop.
+        WM_RBUTTONUP => menu(h),
+        WM_MOUSEMOVE => with_state(State::pointed),
+        WM_MOUSEHOVER => with_state(|s| {
+            s.hovered = true;
+            s.details();
+        }),
+        WM_MOUSELEAVE => with_state(State::left),
+        WM_OPEN => with_state(|s| s.shared.event(Event::Open)),
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         // SAFETY: our own window, destroyed on its own thread; what was
         // asked for in `run` is taken back.
         WM_CLOSE => unsafe {
             SHAppBarMessage(ABM_REMOVE, &mut appbar(h));
             let _ = WTSUnRegisterSessionNotification(h);
+            with_state(|s| {
+                if let Some(card) = s.card.take() {
+                    let _ = DestroyWindow(card);
+                }
+            });
             let _ = DestroyWindow(h);
         },
         // SAFETY: ends this thread's message loop.
@@ -373,6 +502,83 @@ unsafe extern "system" fn window_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
     LRESULT(0)
 }
 
+/// The right-click menu, at the pointer.
+#[allow(unsafe_code)]
+fn menu(h: HWND) {
+    const OPEN: usize = 1;
+    const SETTINGS: usize = 2;
+    const TASK_MANAGER: usize = 3;
+    const HIDE: usize = 4;
+    const QUIT: usize = 5;
+    const PRESETS: usize = 100;
+    let mut config = None;
+    with_state(|s| {
+        s.left();
+        config = Some(s.config.clone());
+    });
+    let Some(Config { options, texts, .. }) = config else {
+        return;
+    };
+    let now = options.preset();
+    let add = |menu: HMENU, id: usize, text: &str, on: bool| {
+        // "&" would underline the next letter.
+        let text: Vec<u16> = text.replace('&', "&&").encode_utf16().chain([0]).collect();
+        let flags = if on {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
+        // SAFETY: our own menu; the text is copied.
+        let _ = unsafe { AppendMenuW(menu, flags, id, PCWSTR(text.as_ptr())) };
+    };
+    // SAFETY: menus of our own, destroyed below (the presets' with the one
+    // it's in), and a menu loop on this thread. The window comes forward
+    // first and gets an empty message after, as the API asks: otherwise a
+    // click elsewhere wouldn't close the menu.
+    let chosen = unsafe {
+        let (Ok(all), Ok(presets)) = (CreatePopupMenu(), CreatePopupMenu()) else {
+            return;
+        };
+        for (i, p) in Preset::ALL.iter().enumerate() {
+            if let Some(name) = texts.presets.get(i) {
+                add(presets, PRESETS + i, name, now == Some(*p));
+            }
+        }
+        let separator = || {
+            let _ = AppendMenuW(all, MF_SEPARATOR, 0, PCWSTR::null());
+        };
+        add(all, OPEN, &texts.open, false);
+        separator();
+        let title: Vec<u16> = texts.preset.encode_utf16().chain([0]).collect();
+        let _ = AppendMenuW(all, MF_POPUP, presets.0 as usize, PCWSTR(title.as_ptr()));
+        add(all, SETTINGS, &texts.settings, false);
+        add(all, TASK_MANAGER, &texts.task_manager, false);
+        separator();
+        add(all, HIDE, &texts.hide, false);
+        add(all, QUIT, &texts.quit, false);
+        let mut at = POINT::default();
+        let _ = GetCursorPos(&mut at);
+        let _ = SetForegroundWindow(h);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
+        let chosen = TrackPopupMenuEx(all, flags.0, at.x, at.y, h, None).0 as usize;
+        let _ = PostMessageW(Some(h), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(all);
+        chosen
+    };
+    let event = match chosen {
+        OPEN => Event::Open,
+        SETTINGS => Event::Settings,
+        TASK_MANAGER => Event::TaskManager,
+        HIDE => Event::Hide,
+        QUIT => Event::Quit,
+        n => match n.checked_sub(PRESETS).and_then(|i| Preset::ALL.get(i)) {
+            Some(p) => Event::Preset(*p),
+            None => return,
+        },
+    };
+    with_state(|s| s.shared.event(event));
+}
+
 /// Where the taskbar is and where the strip ends.
 struct Place {
     bar: RECT,
@@ -382,14 +588,11 @@ struct Place {
 
 impl State {
     fn reload(&mut self) {
-        self.config = self
-            .shared
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        if !self.config.options.wants_gpu() {
-            self.sampler.close_gpu();
-        }
+        self.config = lock(&self.shared.config).clone();
+        let o = &self.config.options;
+        self.sampler.close_unused(o);
+        self.background.set(o);
+        self.graphs.retain(|item, _| o.has(*item));
         // The timer starts again, at its new interval.
         self.pause();
         self.look();
@@ -403,7 +606,8 @@ impl State {
         };
         if !self.shown {
             self.sampler.restart();
-            self.sample = self.sampler.sample(self.config.options.wants_gpu());
+            self.background.show(true);
+            self.read();
             self.shown = true;
             self.timer(TICK, self.config.options.interval_ms());
         }
@@ -434,8 +638,137 @@ impl State {
             self.pause();
             return;
         };
-        self.sample = self.sampler.sample(self.config.options.wants_gpu());
+        self.read();
         self.draw(&place);
+        if self.hovered {
+            self.details();
+        }
+    }
+
+    fn read(&mut self) {
+        let o = &self.config.options;
+        self.sample = self.sampler.sample(o);
+        self.source = self.background.fill(&mut self.sample);
+        self.sample.problems = self.notice.problems;
+        self.sample.arrived.clone_from(&self.notice.arrived);
+        for e in o.items.iter().filter(|e| e.show.is_graph()) {
+            let speed = || self.sample.speed(e.item).map(|v| v as f32);
+            if let Some(v) = self.sample.part(e.item).or_else(speed) {
+                let g = self.graphs.entry(e.item).or_default();
+                if g.len() == HISTORY {
+                    g.pop_front();
+                }
+                g.push_back(v);
+            }
+        }
+    }
+
+    /// News from the app: redraw with it, if the strip can be seen.
+    fn noticed(&mut self) {
+        self.notice = lock(&self.shared.notice).clone();
+        if self.notice.arrived.is_some() {
+            self.timer(ARRIVED, ARRIVED_MS);
+        }
+        self.redraw();
+    }
+
+    #[allow(unsafe_code)]
+    fn forget_arrived(&mut self) {
+        // SAFETY: our own window's timer.
+        let _ = unsafe { KillTimer(Some(self.hwnd), ARRIVED) };
+        self.notice.arrived = None;
+        self.redraw();
+    }
+
+    fn redraw(&mut self) {
+        self.sample.problems = self.notice.problems;
+        self.sample.arrived.clone_from(&self.notice.arrived);
+        if self.shown
+            && let Some(place) = self.place()
+        {
+            self.draw(&place);
+        }
+    }
+
+    /// The pointer came: Windows says when it has rested, and when it goes.
+    #[allow(unsafe_code)]
+    fn pointed(&mut self) {
+        const REST_MS: u32 = 400;
+        if self.pointed || !self.config.options.hover {
+            return;
+        }
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_HOVER | TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: REST_MS,
+        };
+        // SAFETY: our own window and struct.
+        self.pointed = unsafe { TrackMouseEvent(&mut track) }.is_ok();
+    }
+
+    #[allow(unsafe_code)]
+    fn left(&mut self) {
+        (self.pointed, self.hovered) = (false, false);
+        if let Some(card) = self.card {
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(card, SW_HIDE) };
+        }
+    }
+
+    /// Every chosen value by its full name, over the strip.
+    #[allow(unsafe_code)]
+    fn details(&mut self) {
+        let lines = lines(&self.config, &self.sample, self.source);
+        // SAFETY: a query about our own window.
+        let dpi = unsafe { GetDpiForWindow(self.hwnd) } as i32;
+        let Some(card) = face::card(&lines, self.colours(), dpi.max(96)) else {
+            return;
+        };
+        if self.card.is_none() {
+            // SAFETY: a window of our own on this thread, of Windows' own
+            // plain class. The pointer passes through it, so it can't take
+            // the pointer from the strip.
+            self.card = unsafe {
+                CreateWindowExW(
+                    WS_EX_LAYERED
+                        | WS_EX_TOOLWINDOW
+                        | WS_EX_NOACTIVATE
+                        | WS_EX_TOPMOST
+                        | WS_EX_TRANSPARENT,
+                    w!("Static"),
+                    w!("Plugged details"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .ok();
+        }
+        let Some(window) = self.card else { return };
+        let at = POINT {
+            x: if self.config.options.left && left_is_free() {
+                self.at.left
+            } else {
+                self.at.right - card.size.cx
+            },
+            y: self.at.top - card.size.cy - 8 * dpi.max(96) / 96,
+        };
+        show(window, &card, at);
+    }
+
+    fn colours(&self) -> Colours {
+        if light_taskbar() {
+            self.config.light
+        } else {
+            self.config.dark
+        }
     }
 
     #[allow(unsafe_code)]
@@ -451,6 +784,8 @@ impl State {
             let _ = KillTimer(Some(self.hwnd), TICK);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
+        self.left();
+        self.background.show(false);
         self.shown = false;
     }
 
@@ -536,54 +871,143 @@ impl State {
     #[allow(unsafe_code)]
     fn draw(&mut self, place: &Place) {
         let gpu = self.config.options.wants_gpu() && self.sampler.has_gpu();
-        let columns = self.config.options.columns(gpu);
-        let colours = if light_taskbar() {
-            self.config.light
-        } else {
-            self.config.dark
-        };
-        let Some(picture) = Picture::new(&columns, &self.sample, colours, place, &self.config)
-        else {
+        let drawn = Face {
+            options: &self.config.options,
+            sample: &self.sample,
+            graphs: &self.graphs,
+            colours: self.colours(),
+            height: place.bar.bottom - place.bar.top,
+            dpi: place.dpi,
+            gpu,
+        }
+        .draw();
+        let Some(drawn) = drawn else {
             // Nothing chosen: nothing to see, or click.
             // SAFETY: our own window.
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
             return;
         };
+        self.problems = drawn.problems;
+        let size = drawn.canvas.size;
+        let x = if self.config.options.left && left_is_free() {
+            place.bar.left + GAP * place.dpi / 96
+        } else {
+            place.right - size.cx
+        };
         let at = POINT {
-            x: place.right - picture.size.cx,
-            y: place.bar.top + (place.bar.bottom - place.bar.top - picture.size.cy) / 2,
+            x,
+            y: place.bar.top,
         };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-            ..Default::default()
+        self.at = RECT {
+            left: x,
+            top: at.y,
+            right: x + size.cx,
+            bottom: at.y + size.cy,
         };
-        // SAFETY: our own window, and a picture that outlives the calls.
-        unsafe {
-            let _ = UpdateLayeredWindow(
-                self.hwnd,
-                None,
-                Some(&at),
-                Some(&picture.size),
-                Some(picture.dc),
-                Some(&POINT::default()),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-            // A click on the taskbar brings it above us.
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
+        show(self.hwnd, &drawn.canvas, at);
+    }
+}
+
+/// Put a picture into one of our windows, at `at`, above the taskbar.
+#[allow(unsafe_code)]
+fn show(window: HWND, picture: &Canvas, at: POINT) {
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+        ..Default::default()
+    };
+    // SAFETY: our own window, and a picture that outlives the calls.
+    unsafe {
+        let _ = UpdateLayeredWindow(
+            window,
+            None,
+            Some(&at),
+            Some(&picture.size),
+            Some(picture.dc),
+            Some(&POINT::default()),
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        );
+        // A click on the taskbar brings it above us.
+        let _ = SetWindowPos(
+            window,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// The details' lines: each chosen item's name and value.
+fn lines(config: &Config, sample: &Sample, source: Option<&str>) -> Vec<(String, String)> {
+    let (o, t) = (&config.options, &config.texts);
+    let mut out = Vec::new();
+    for e in &o.items {
+        let name = t.items.get(e.item as usize).cloned().unwrap_or_default();
+        match e.item {
+            Item::Bluetooth => {
+                for d in &sample.bluetooth {
+                    let level = d.battery.map(|b| format!("{b}%"));
+                    out.push((d.name.clone(), level.unwrap_or(t.connected.clone())));
+                }
+            }
+            Item::Arrived => {}
+            Item::CpuTemp | Item::DriveTemp => {
+                let from = source.map(|s| format!("  ·  {s}")).unwrap_or_default();
+                out.push((name, format!("{}{from}", o.text(e.item, sample))));
+            }
+            Item::Ping => {
+                let server = o.ping.name();
+                let own = server.is_some();
+                let value = o.text(e.item, sample);
+                out.push((server.unwrap_or(t.router.clone()), value));
+                if let Some(ms) = sample.router.filter(|_| own) {
+                    out.push((t.router.clone(), format!("{ms}ms")));
+                }
+                if let Some(lost) = sample.ping_lost {
+                    out.push((t.lost.clone(), format!("{lost}%")));
+                }
+            }
+            _ => out.push((name, o.text(e.item, sample))),
         }
     }
+    out
+}
+
+/// Whether the taskbar's left end has no Start button: Windows 11 with its
+/// icons in the middle. `RegGetValueW` reads the user's own setting.
+fn left_is_free() -> bool {
+    const ICONS: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
+    windows_11() && user_setting(ICONS, w!("TaskbarAl")) != Some(0)
+}
+
+/// Windows 11 has its own rounded taskbar. A query, asked once.
+#[allow(unsafe_code)]
+fn windows_11() -> bool {
+    static IS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *IS.get_or_init(|| {
+        let (mut text, mut size) = ([0u16; 16], 32u32);
+        // SAFETY: static names, and a buffer of ours with its size in bytes.
+        let read = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+                w!("CurrentBuildNumber"),
+                RRF_RT_REG_SZ,
+                None,
+                Some(text.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        let text = String::from_utf16_lossy(&text);
+        let build = text.trim_end_matches('\0').parse::<u32>();
+        read == ERROR_SUCCESS && build.is_ok_and(|b| b >= 22000)
+    })
 }
 
 #[allow(unsafe_code)]
@@ -619,224 +1043,32 @@ fn covered(bar: HWND, rect: &RECT, screen: &RECT) -> bool {
 
 /// Settings › Personalization › Colors: is the taskbar light? `RegGetValueW`
 /// reads the user's own setting; nothing is written.
+pub fn light_taskbar() -> bool {
+    const THEME: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    user_setting(THEME, w!("SystemUsesLightTheme")).is_some_and(|v| v != 0)
+}
+
 #[allow(unsafe_code)]
-fn light_taskbar() -> bool {
+fn user_setting(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let (mut value, mut size) = (0u32, size_of::<u32>() as u32);
     // SAFETY: static names, and a DWORD of ours with its size.
     let read = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("SystemUsesLightTheme"),
+            key,
+            name,
             RRF_RT_REG_DWORD,
             None,
             Some((&raw mut value).cast()),
             Some(&mut size),
         )
     };
-    read == ERROR_SUCCESS && value != 0
-}
-
-/// The strip as a picture with an alpha channel, in a memory DC.
-struct Picture {
-    dc: HDC,
-    size: SIZE,
-    /// Freed with the DC.
-    bitmap: windows::Win32::Graphics::Gdi::HBITMAP,
-    font: windows::Win32::Graphics::Gdi::HFONT,
-}
-
-impl Drop for Picture {
-    #[allow(unsafe_code)]
-    fn drop(&mut self) {
-        // SAFETY: our own objects, each freed once; the DC goes first, as an
-        // object can't be deleted while it's selected in one.
-        unsafe {
-            let _ = DeleteDC(self.dc);
-            let _ = DeleteObject(self.bitmap.into());
-            let _ = DeleteObject(self.font.into());
-        }
-    }
-}
-
-/// A piece of text to draw: where, and in what colour.
-struct Run {
-    x: i32,
-    y: i32,
-    w: i32,
-    text: Vec<u16>,
-    colour: u32,
-}
-
-impl Picture {
-    #[allow(unsafe_code)]
-    fn new(
-        columns: &[Vec<Item>],
-        sample: &Sample,
-        colours: Colours,
-        place: &Place,
-        config: &Config,
-    ) -> Option<Picture> {
-        if columns.is_empty() {
-            return None;
-        }
-        // SAFETY: makes a memory DC and a font, owned by `p` from here on
-        // and freed when it's dropped.
-        let mut p = unsafe {
-            Picture {
-                dc: CreateCompatibleDC(None),
-                size: SIZE::default(),
-                bitmap: Default::default(),
-                font: CreateFontW(
-                    -(i32::from(config.options.points()) * place.dpi + 36) / 72,
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL.0 as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET,
-                    OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS,
-                    // Grey, not ClearType: its coverage becomes the alpha.
-                    ANTIALIASED_QUALITY,
-                    u32::from(FIXED_PITCH.0 | FF_MODERN.0),
-                    w!("Cascadia Mono"),
-                ),
-            }
-        };
-        let mut metrics = TEXTMETRICW::default();
-        // SAFETY: our DC, font and struct.
-        unsafe {
-            SelectObject(p.dc, p.font.into());
-            let _ = GetTextMetricsW(p.dc, &mut metrics);
-        }
-        let bar = place.bar.bottom - place.bar.top;
-        let rows = columns.iter().map(Vec::len).max().unwrap_or(1) as i32;
-        // Large text on a small taskbar: rows move closer, never outside it.
-        let line = metrics.tmHeight.min(bar / rows);
-        let gap = GAP * place.dpi / 96;
-        let mut runs = Vec::new();
-        let mut x = gap / 2;
-        for column in columns {
-            let label_w = |i: &Item| p.width(i.label());
-            let w = column
-                .iter()
-                .map(|i| label_w(i) + p.width(i.widest()))
-                .max()
-                .unwrap_or(0);
-            for (row, item) in column.iter().enumerate() {
-                let y = row as i32 * line;
-                let l = label_w(item);
-                runs.push(Run {
-                    x,
-                    y,
-                    w: l,
-                    text: item.label().encode_utf16().collect(),
-                    colour: colours.labels[*item as usize],
-                });
-                runs.push(Run {
-                    x: x + l,
-                    y,
-                    w: w - l,
-                    text: sample.text(*item).encode_utf16().collect(),
-                    colour: colours.value,
-                });
-            }
-            x += w + gap;
-        }
-        p.size = SIZE {
-            cx: x - gap / 2,
-            cy: rows * line,
-        };
-        p.paint(&runs, line)?;
-        Some(p)
-    }
-
-    #[allow(unsafe_code)]
-    fn width(&self, text: &str) -> i32 {
-        let text: Vec<u16> = text.encode_utf16().collect();
-        let mut s = SIZE::default();
-        // SAFETY: our DC, a slice with its length, and our struct.
-        let _ = unsafe { GetTextExtentPoint32W(self.dc, &text, &mut s) };
-        s.cx
-    }
-
-    /// GDI knows no alpha: draw white on black, then take each pixel's
-    /// brightness as its coverage and give it the colour of its run.
-    #[allow(unsafe_code)]
-    fn paint(&mut self, runs: &[Run], line: i32) -> Option<()> {
-        let (w, h) = (self.size.cx, self.size.cy);
-        if w <= 0 || h <= 0 {
-            return None;
-        }
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                // Negative: the first row is the top one.
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        // SAFETY: GDI makes the bitmap and points `bits` at its w × h pixels,
-        // which live as long as `self.bitmap`. GdiFlush finishes the drawing
-        // before they're read.
-        let pixels = unsafe {
-            self.bitmap =
-                CreateDIBSection(Some(self.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-            if bits.is_null() {
-                return None;
-            }
-            SelectObject(self.dc, self.bitmap.into());
-            SetBkMode(self.dc, TRANSPARENT);
-            SetTextColor(self.dc, COLORREF(0x00ff_ffff));
-            for r in runs {
-                let _ = TextOutW(self.dc, r.x, r.y, &r.text);
-            }
-            let _ = GdiFlush();
-            std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * h) as usize)
-        };
-        for r in runs {
-            for y in r.y..(r.y + line).min(h) {
-                for x in r.x..(r.x + r.w).min(w) {
-                    let p = &mut pixels[(y * w + x) as usize];
-                    *p = tint(*p & 0xff, r.colour);
-                }
-            }
-        }
-        for p in pixels {
-            // Not quite clear: a clear pixel lets clicks through.
-            if *p >> 24 == 0 {
-                *p = 0x0100_0000;
-            }
-        }
-        Some(())
-    }
-}
-
-/// `colour` (0xRRGGBB) at `coverage` of 255, as premultiplied ARGB.
-fn tint(coverage: u32, colour: u32) -> u32 {
-    let part = |shift: u32| (((colour >> shift) & 0xff) * coverage + 127) / 255;
-    (coverage << 24) | (part(16) << 16) | (part(8) << 8) | part(0)
+    (read == ERROR_SUCCESS).then_some(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tint_is_premultiplied() {
-        assert_eq!(tint(255, 0xf7cd45), 0xfff7_cd45);
-        assert_eq!(tint(0, 0xf7cd45), 0);
-        assert_eq!(tint(128, 0xffffff), 0x8080_8080);
-    }
 
     #[test]
     fn full_screen_covers_its_own_screen_only() {
@@ -855,44 +1087,31 @@ mod tests {
     }
 
     #[test]
-    fn draws_every_choice() {
-        let place = Place {
-            bar: r48(),
-            right: 2000,
-            dpi: 96,
-        };
-        let colours = Colours {
-            labels: [0xffffff; 6],
-            value: 0xffffff,
+    fn details_name_every_value() {
+        let mut options = Options::default();
+        options.set(Item::Ping, true);
+        let config = Config {
+            options,
+            dark: Colours::default(),
+            light: Colours::default(),
+            texts: Texts {
+                items: Item::ALL.iter().map(|i| format!("{i:?}")).collect(),
+                router: "Router".into(),
+                lost: "Lost".into(),
+                ..Default::default()
+            },
         };
         let sample = Sample {
-            cpu: Some(9),
+            cpu_temp: Some(76),
+            ping: Some(3),
+            ping_lost: Some(0),
+            router: Some(1),
             ..Default::default()
         };
-        for size in plugged_core::stats::SIZES {
-            for one_row in [false, true] {
-                let config = Config {
-                    options: Options {
-                        size,
-                        one_row,
-                        ..Default::default()
-                    },
-                    dark: colours,
-                    light: colours,
-                };
-                let columns = config.options.columns(true);
-                let p = Picture::new(&columns, &sample, colours, &place, &config).unwrap();
-                assert!(p.size.cy <= 48 && p.size.cx > 100, "{:?}", p.size);
-            }
-        }
-    }
-
-    fn r48() -> RECT {
-        RECT {
-            left: 0,
-            top: 1392,
-            right: 2560,
-            bottom: 1440,
-        }
+        let l = lines(&config, &sample, Some("HWiNFO"));
+        let find = |n: &str| l.iter().find(|(a, _)| a == n).map(|(_, b)| b.as_str());
+        assert_eq!(find("CpuTemp"), Some("76°C  ·  HWiNFO"));
+        assert_eq!(find("Cloudflare"), Some("3ms"));
+        assert_eq!((find("Router"), find("Lost")), (Some("1ms"), Some("0%")));
     }
 }

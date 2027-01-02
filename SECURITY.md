@@ -24,6 +24,7 @@ Security fixes go into the [latest release](https://github.com/TriptoAfsin/plugg
 Examples of what to report privately:
 
 - a way to make Plugged change a device, driver, disk or system setting: apart from Safe eject, it should only read
+- a way to use the optional temperature sensor (`plugged-sensor`, a Windows service) for anything but reading the CPU temperature, or to gain rights through it or its set-up
 - a way to get the updater to install something other than Plugged's own release
 - a device, file or network reply that makes Plugged run code or gain extra rights
 - serial numbers, volume labels or user names ending up in searches, logs or exports when they shouldn't

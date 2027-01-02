@@ -50,6 +50,8 @@ def fresh(p: pathlib.Path) -> pathlib.Path:
 def windows(v: str) -> None:
     app = fresh(DIST / "Plugged")
     shutil.copy2(REL / "plugged.exe", app / "plugged.exe")
+    # The CPU temperature sensor, which does nothing until the user adds it.
+    shutil.copy2(REL / "plugged-sensor.exe", app / "plugged-sensor.exe")
     # The console command: the windowed plugged.exe can't print to a terminal.
     (app / "bin").mkdir()
     shutil.copy2(REL / "plugged-cli.exe", app / "bin" / "plugged.exe")

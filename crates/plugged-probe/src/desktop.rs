@@ -96,6 +96,28 @@ pub fn set_window_shown(hwnd: isize, shown: bool) {
     let _ = unsafe { ShowWindowAsync(HWND(hwnd as *mut _), how) };
 }
 
+/// Open one of Windows' own programs, as a click in Explorer would: Task
+/// Manager asks for its rights itself. `ShellExecuteW`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn open_program(path: &std::path::Path) {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let path = HSTRING::from(path);
+    // SAFETY: strings that end in NUL and outlive the call.
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &path,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+}
+
 /// The signed-in user's Startup folder: Windows starts what's in it at
 /// sign-in, and lists it under Settings › Apps › Startup.
 #[cfg(windows)]

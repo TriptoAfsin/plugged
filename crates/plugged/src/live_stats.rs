@@ -5,22 +5,16 @@
 //! it off there's no window, no thread and no reading.
 
 use super::*;
+use crate::monitor::{self, Goal, config};
 use plugged_core::stats::Options;
-use plugged_probe::strip::{Config, Event, Strip};
+use plugged_probe::strip::{Event, Notice, Strip};
 
 /// The strip while it's on, and where its clicks go.
 pub(super) struct LiveStats {
     strip: Option<Strip>,
     clicks: smol::channel::Sender<Event>,
-}
-
-fn config(options: &Options) -> Config {
-    let colours = |mode| crate::theme::stats_colours(mode, options.plain);
-    Config {
-        options: options.clone(),
-        dark: colours(Mode::Dark),
-        light: colours(Mode::Light),
-    }
+    /// The last news, for a strip that's turned on later.
+    notice: Notice,
 }
 
 impl LiveStats {
@@ -31,15 +25,26 @@ impl LiveStats {
             while let Ok(e) = rx.recv().await {
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |m, cx| match e {
-                        Event::DoubleClick if m.stats.task_manager => {
-                            // Through the shell, as devmgmt.msc is opened.
-                            cx.open_url(&system32("Taskmgr.exe").to_string_lossy());
-                        }
-                        Event::DoubleClick | Event::Open => m.bring_forward(window),
-                        Event::RightClick => {
+                        Event::DoubleClick if !m.stats.task_manager => m.bring_forward(window),
+                        Event::DoubleClick | Event::TaskManager => monitor::open_task_manager(),
+                        Event::Open => m.bring_forward(window),
+                        Event::Problems | Event::Settings => {
                             m.bring_forward(window);
-                            m.open_settings(Some(settings_view::Section::LiveStats), cx);
+                            m.go_to(
+                                if e == Event::Problems {
+                                    Goal::Problems
+                                } else {
+                                    Goal::Settings
+                                },
+                                cx,
+                            );
                         }
+                        Event::Preset(p) => m.set_stats(|o| *o = o.with(p), cx),
+                        Event::Hide => {
+                            // It may be all there was to see of Plugged.
+                            m.set_stats(|o| o.on = false, cx);
+                        }
+                        Event::Quit => cx.quit(),
                     });
                 });
             }
@@ -48,6 +53,7 @@ impl LiveStats {
         let mut stats = LiveStats {
             strip: None,
             clicks,
+            notice: Notice::default(),
         };
         stats.apply(options);
         stats
@@ -61,14 +67,53 @@ impl LiveStats {
             s.set(config(options));
         } else {
             let clicks = self.clicks.clone();
-            self.strip = Strip::start(config(options), move |e| {
+            let click = move |e| {
                 let _ = clicks.try_send(e);
+            };
+            // The one that was there before the window, or a new one.
+            self.strip = match monitor::kept() {
+                Some(s) => {
+                    s.listen(click);
+                    s.set(config(options));
+                    Some(s)
+                }
+                None => Strip::start(config(options), click),
+            };
+            self.tell(Notice {
+                arrived: None,
+                ..self.notice.clone()
             });
+        }
+    }
+
+    /// What the device list has to say: issues, and what just came.
+    pub(super) fn tell(&mut self, notice: Notice) {
+        self.notice = notice;
+        if let Some(s) = &self.strip {
+            s.tell(self.notice.clone());
+            s.devices_changed();
         }
     }
 }
 
 impl Main {
+    /// Show what was asked for from the strip.
+    pub(crate) fn go_to(&mut self, goal: Goal, cx: &mut Context<Self>) {
+        match goal {
+            Goal::Window => {}
+            Goal::Problems => {
+                self.tab = Tab::Issues;
+                if self.view == ViewMode::Board {
+                    self.view = ViewMode::Cards;
+                }
+            }
+            Goal::Settings => {
+                self.open_settings(Some(settings_view::Section::LiveStats), cx);
+            }
+        }
+        cx.notify();
+    }
+
     /// Change one of Settings › Live stats' choices, and remember them.
     pub(super) fn set_stats(&mut self, f: impl FnOnce(&mut Options), cx: &mut Context<Self>) {
         f(&mut self.stats);
@@ -84,6 +129,14 @@ impl Main {
     /// would take the strip with it. Returns whether the window may close.
     pub(crate) fn may_close(&mut self, window: &Window) -> bool {
         if !self.stats.on {
+            return true;
+        }
+        // Only the live stats: all but the strip goes, and it starts anew.
+        if self.stats.only {
+            // An update is put in first: it can't be while Plugged runs.
+            if !crate::install::to_tray_after_install() {
+                monitor::hand_over();
+            }
             return true;
         }
         let Some(h) = hwnd(window) else { return true };

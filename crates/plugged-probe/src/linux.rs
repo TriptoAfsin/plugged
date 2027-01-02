@@ -1487,6 +1487,7 @@ fn merge_cpu(fw: plugged_core::Cpu, os: plugged_core::Cpu) -> plugged_core::Cpu 
         l2_kb: pick(fw.l2_kb, os.l2_kb),
         l3_kb: pick(fw.l3_kb, os.l3_kb),
         clock_note: None,
+        temperature_c: os.temperature_c,
     }
 }
 
@@ -1605,11 +1606,88 @@ fn cpu_from_sysfs() -> plugged_core::Cpu {
     };
     cpu.max_mhz = khz("cpuinfo_max_freq");
     cpu.base_mhz = khz("base_frequency");
+    cpu.temperature_c = cpu_temperature("/sys/class/hwmon");
     cpu
+}
+
+/// The processor's temperature from the kernel's own sensor drivers, readable
+/// by anyone: AMD's `k10temp` or `zenpower`, Intel's `coretemp`, and the
+/// device tree's name on Arm boards. The die or package when it's labelled
+/// (AMD's "Tctl" can have an offset added), else the hottest there is.
+fn cpu_temperature(root: &str) -> Option<i32> {
+    const CPU: [&str; 5] = [
+        "k10temp",
+        "zenpower",
+        "coretemp",
+        "cpu_thermal",
+        "cpu-thermal",
+    ];
+    let mut all: Vec<(u8, i64)> = Vec::new();
+    for dir in dirs(root) {
+        if !read(dir.join("name")).is_some_and(|n| CPU.contains(&n.as_str())) {
+            continue;
+        }
+        for file in dirs(&dir.to_string_lossy()) {
+            let name = name_of(&file);
+            let Some(stem) = name
+                .strip_suffix("_input")
+                .filter(|s| s.starts_with("temp"))
+            else {
+                continue;
+            };
+            let label = read(dir.join(format!("{stem}_label"))).unwrap_or_default();
+            let rank = match label.as_str() {
+                "Tdie" => 0,
+                l if l.starts_with("Package") => 0,
+                "Tctl" => 1,
+                _ => 2,
+            };
+            if let Some(milli) = read(&file)
+                .and_then(|t| t.parse::<i64>().ok())
+                .filter(|m| (1_000..150_000).contains(m))
+            {
+                all.push((rank, milli));
+            }
+        }
+    }
+    let best = all.iter().map(|(rank, _)| *rank).min()?;
+    let hottest = all.iter().filter(|(r, _)| *r == best).map(|(_, m)| *m);
+    hottest.max().map(|m| ((m + 500) / 1000) as i32)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cpu_temperature_from_hwmon() {
+        let root = std::env::temp_dir().join(format!("plugged-hwmon-{}", std::process::id()));
+        let set = |chip: &str, files: &[(&str, &str)]| {
+            let _ = fs::remove_dir_all(&root);
+            for (dir, name) in [("hwmon0", "nvme"), ("hwmon1", chip)] {
+                fs::create_dir_all(root.join(dir)).unwrap();
+                fs::write(root.join(dir).join("name"), format!("{name}\n")).unwrap();
+            }
+            fs::write(root.join("hwmon0/temp1_input"), "99000\n").unwrap();
+            for (f, v) in files {
+                fs::write(root.join("hwmon1").join(f), format!("{v}\n")).unwrap();
+            }
+            cpu_temperature(&root.to_string_lossy())
+        };
+        let tctl = [("temp1_label", "Tctl"), ("temp1_input", "81500")];
+        let tdie = [("temp2_label", "Tdie"), ("temp2_input", "61500")];
+        let tccd = [("temp3_label", "Tccd1"), ("temp3_input", "90000")];
+        assert_eq!(set("k10temp", &[tctl, tccd].concat()), Some(82));
+        assert_eq!(set("k10temp", &[tctl, tdie, tccd].concat()), Some(62));
+        let package = [("temp1_label", "Package id 0"), ("temp1_input", "55000")];
+        let core = [("temp2_label", "Core 0"), ("temp2_input", "58000")];
+        assert_eq!(set("coretemp", &[package, core].concat()), Some(55));
+        assert_eq!(set("coretemp", &core), Some(58));
+        assert_eq!(set("cpu_thermal", &[("temp1_input", "47236")]), Some(47));
+        assert_eq!(set("cpu_thermal", &[("temp1_input", "0")]), None);
+        assert_eq!(set("amdgpu", &[("temp1_input", "47236")]), None);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(cpu_temperature(&root.to_string_lossy()), None);
+    }
+
     #[test]
     fn cpu_text() {
         assert_eq!(super::cache_kb("48K"), 48);

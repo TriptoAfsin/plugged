@@ -1,0 +1,40 @@
+[package]
+name = "plugged-sensor"
+description = "Plugged's optional CPU temperature sensor for Windows: a small service that reads one value."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "plugged-sensor"
+path = "src/main.rs"
+# It asks for administrator rights (build.rs); the tests are the library's.
+test = false
+
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.10"
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[lints]
+workspace = true

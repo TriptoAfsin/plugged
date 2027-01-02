@@ -16,7 +16,7 @@ Plugged is free. There are no purchases, subscriptions, ads or accounts.
 
 ## 3. What Plugged does, and doesn't do
 
-Plugged **reads** information about your hardware and shows it. By design it does not install, update, disable or remove drivers, change firmware, registry, power, USB or PCIe settings, reset devices, or write to disks. The only state-changing action planned is Safe eject, which will ask the operating system to eject a drive the same way the system's own eject button does.
+Plugged **reads** information about your hardware and shows it. By design it does not install, update, disable or remove drivers, change firmware, registry, power, USB or PCIe settings, reset devices, or write to disks. One part is different, and only there if you add it: the temperature sensor for Windows installs a small service and, if needed, the PawnIO driver by namazso, under its own licence. The only state-changing action planned is Safe eject, which will ask the operating system to eject a drive the same way the system's own eject button does.
 
 What Plugged shows (speeds, lane counts, where a device is plugged in, issues and advice) comes from what the operating system and firmware report, plus Plugged's own rules and guesses. It can be incomplete or wrong: firmware often misreports port locations, and some values aren't reported at all. Use it as a guide, and check your hardware's manual before you open your computer or buy parts.
 

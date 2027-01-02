@@ -288,6 +288,25 @@ pub fn relaunch_after_install() {
     }
 }
 
+/// The live stats go on alone after this (monitor.rs).
+#[cfg(windows)]
+static TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// If an update waits to go in, have its installer start Plugged again, in
+/// the tray. Returns whether one does.
+#[cfg(windows)]
+pub fn to_tray_after_install() -> bool {
+    let staged = STAGED.lock().is_ok_and(|s| s.is_some());
+    TO_TRAY.store(staged, std::sync::atomic::Ordering::Relaxed);
+    staged
+}
+
+/// Whether the installer was to start Plugged again for the live stats.
+#[cfg(windows)]
+pub fn goes_to_tray() -> bool {
+    TO_TRAY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Plugged is quitting: start installing the staged update, if there is one.
 /// A helper waits for this process to end, installs, and opens Plugged again
 /// when Restart now asked for it.
@@ -434,7 +453,8 @@ $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHa
 if ($h -eq $env:PLUGGED_SHA256) { Start-Process -FilePath $env:PLUGGED_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL' -Wait } \
 } catch { } finally { if ($f) { $f.Close() } }; \
 Remove-Item -LiteralPath $env:PLUGGED_SETUP -ErrorAction SilentlyContinue; \
-if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE }";
+if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE } \
+elseif ($env:PLUGGED_RELAUNCH -eq 'tray') { Start-Process -FilePath $env:PLUGGED_EXE -ArgumentList '--tray' }";
 
 /// Windows portable helper: wait for Plugged to close, copy the new files
 /// over the old ones, open Plugged again if asked. robocopy retries a file
@@ -445,7 +465,8 @@ const PORTABLE_HELPER: &str = "$p = Get-Process -Id $env:PLUGGED_PID -ErrorActio
 if ($p) { $p.WaitForExit(60000) | Out-Null }; \
 & (Join-Path $env:SystemRoot 'System32\\robocopy.exe') $env:PLUGGED_NEW $env:PLUGGED_DIR /E /IS /IT /R:30 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null; \
 if ($LASTEXITCODE -lt 8) { Remove-Item -LiteralPath $env:PLUGGED_NEW -Recurse -Force -ErrorAction SilentlyContinue }; \
-if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE }";
+if ($env:PLUGGED_RELAUNCH -eq '1') { Start-Process -FilePath $env:PLUGGED_EXE } \
+elseif ($env:PLUGGED_RELAUNCH -eq 'tray') { Start-Process -FilePath $env:PLUGGED_EXE -ArgumentList '--tray' }";
 
 /// AppImage helper: wait for Plugged to close, copy the new AppImage next to
 /// the old one, check that copy, and rename it into its place (so the old
@@ -480,7 +501,15 @@ exit 0"#;
 
 fn spawn_installer(staged: &Staged, relaunch: bool) -> std::io::Result<()> {
     let pid = std::process::id().to_string();
-    let relaunch = if relaunch { "1" } else { "0" };
+    #[cfg(windows)]
+    let to_tray = goes_to_tray();
+    #[cfg(not(windows))]
+    let to_tray = false;
+    let relaunch = match (relaunch, to_tray) {
+        (true, _) => "1",
+        (false, true) => "tray",
+        (false, false) => "0",
+    };
     let sh = |script: &str, target: &Path| {
         std::process::Command::new("/bin/sh")
             .arg("-c")

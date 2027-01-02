@@ -95,6 +95,10 @@ pub struct Settings {
     /// is compact.
     #[serde(default)]
     pub density: Option<String>,
+    /// The cards' USB ports under a heading for each place (F03). On unless
+    /// turned off.
+    #[serde(default = "yes")]
+    pub group_ports: bool,
     /// Save the event log (F30, F43). On unless turned off.
     #[serde(default = "yes")]
     pub keep_history: bool,
@@ -135,6 +139,7 @@ impl Default for Settings {
             quiet_to: quiet_to(),
             animations: None,
             density: None,
+            group_ports: true,
             keep_history: true,
         }
     }

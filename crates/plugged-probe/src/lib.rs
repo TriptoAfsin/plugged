@@ -12,7 +12,8 @@
 
 use plugged_core::Snapshot;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod bt_common;
 mod common;
 pub mod desktop;
@@ -22,9 +23,12 @@ mod smbios;
 
 pub use locale::ui_languages;
 
+/// What Settings › Live stats asks before the strip does (F66, F67).
+#[cfg(windows)]
+pub use windows::{background::temperature_source, echo::nearest, echo::places};
 /// The live stats strip over the Windows taskbar (F66).
 #[cfg(windows)]
-pub use windows::strip;
+pub use windows::{sensor, strip};
 
 /// The Store copy's "start when I sign in" (F61).
 #[cfg(windows)]

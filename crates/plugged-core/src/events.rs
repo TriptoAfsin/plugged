@@ -110,6 +110,19 @@ fn place(d: &crate::model::Device, snap: &Snapshot) -> String {
     }
 }
 
+/// What was just connected, for the live stats: "Ultra · 5 Gbps". The
+/// fastest one when several came at once (a dock and what's on it).
+pub fn arrival(old: &Snapshot, new: &Snapshot) -> Option<String> {
+    let before: std::collections::HashSet<&str> = old.connected().map(|d| d.id.as_str()).collect();
+    new.connected()
+        .filter(|d| !before.contains(d.id.as_str()) && !d.hidden)
+        .max_by_key(|d| d.running.map(|s| s.mbps()))
+        .map(|d| match d.running {
+            Some(s) => format!("{} · {}", d.name, s.short()),
+            None => d.name.clone(),
+        })
+}
+
 /// The events between `old` and `new` (taken at `now`): devices that came
 /// or went, and links whose speed changed. Dropouts come from the
 /// `DropoutTracker` (see `dropout_event`).

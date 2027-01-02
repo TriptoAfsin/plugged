@@ -4,11 +4,14 @@
 //! displays, sysctl for the CPU, system_profiler for memory modules and the
 //! firmware (once per run) and for Bluetooth devices, and IOKit match
 //! notifications for changes. Every IOKit call here reads a property
-//! or walks the registry; nothing is set, opened for user clients or reset.
+//! or walks the registry; nothing is set or reset. Only macos_temps.rs opens
+//! a user client, to read a temperature.
 
 use crate::common::{add_memory, tidy, usb_kind};
 #[path = "macos_bt.rs"]
 mod bt;
+#[path = "macos_temps.rs"]
+mod temps;
 use crate::smbios::{Memory, Module};
 use core_foundation::base::{CFType, CFTypeRef, TCFType, kCFAllocatorDefault};
 use core_foundation::data::CFData;
@@ -1152,6 +1155,7 @@ fn cpu() -> plugged_core::Cpu {
     if c.base_mhz == 0 && c.max_mhz == 0 {
         c.clock_note = Some(tr("mac-unreported").into());
     }
+    c.temperature_c = temps::cpu(c.maker == "Apple");
     c
 }
 

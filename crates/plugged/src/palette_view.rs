@@ -15,6 +15,7 @@ pub(super) enum Cmd {
     Tab(Tab),
     Theme,
     Panel,
+    GroupPorts,
     Search,
     Copy,
     Details,
@@ -96,6 +97,7 @@ impl Main {
             action(tr("go-fleet"), "", Cmd::Tab(Tab::Fleet)),
             action(tr("dark-or-light"), "Ctrl+Shift+L", Cmd::Theme),
             action(tr("show-details"), "Ctrl+D", Cmd::Panel),
+            action(tr("group-ports"), "", Cmd::GroupPorts),
             action(tr("search-selected"), "Ctrl+Shift+G", Cmd::Search),
             action(tr("copy-selected-id"), "Ctrl+Shift+C", Cmd::Copy),
             action(tr("copy-selected-details"), "Ctrl+C", Cmd::Details),
@@ -205,6 +207,7 @@ impl Main {
             }
             Cmd::Theme => self.toggle_theme(window, cx),
             Cmd::Panel => self.set_panel_hidden(!self.panel_hidden, cx),
+            Cmd::GroupPorts => self.set_group_ports(!self.group_ports, cx),
             Cmd::Search => self.search(cx),
             Cmd::Copy => self.copy_id(cx),
             Cmd::Details => self.copy_details(cx),

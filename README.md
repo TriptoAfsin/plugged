@@ -50,7 +50,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines, with an interactive screen (`plugged tui`).
 - **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Safe eject, Scan, Settings and the MCP server's status.
-- **Live stats in the taskbar** (Windows, off until you turn it on): upload, download, CPU, memory, and an NVIDIA card's load and temperature beside the clock. It hides behind full-screen games and reads nothing while hidden.
+- **Live stats in the taskbar** (Windows, off until you turn it on): network, CPU, memory, disk, an NVIDIA card, Bluetooth batteries, free space and ping beside the clock, from 20 presets or your own mix. CPU temperature too, with Plugged's own sensor if you add it, or from HWiNFO. It can run without the rest of Plugged, hides behind full-screen games and reads nothing while hidden.
 - **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
 - **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,). Press `?` for every shortcut.
 
@@ -92,9 +92,14 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 </p>
 <p align="center"><i>Tray menu (right-click the tray icon)</i></p>
 
+<p align="center">
+  <img src="docs/screenshots/live-stats.png" width="900" alt="Live stats in the Windows taskbar: the Classic preset with its details above it, and eight more of the 20 presets: Colour Values, Meters, Columns, Colour Columns, Quiet, Just Bars, Network, and Classic + Bluetooth">
+</p>
+<p align="center"><i>Live stats in the taskbar (Windows): nine of the 20 presets</i></p>
+
 ## Safe by design
 
-Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
+Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. One optional part is different: to show the **CPU temperature on Windows**, you can add Plugged's sensor, a small service with the PawnIO driver (signed by Microsoft). It asks first, needs administrator rights once, only reads that temperature, and isn't in the Microsoft Store version. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
 
 ## Features
 
@@ -108,7 +113,7 @@ The full list, with what "done" means for each feature and per-system support, i
 
 ## Fast and light
 
-Event-driven, no polling, no web view, no background service. Measured on Windows (details in [docs/perf.md](docs/perf.md)): about 0 % CPU when idle, window open or minimised, and 75 to 120 MB of memory with the window open, most of it the graphics driver.
+Event-driven, no polling, no web view, no background service (unless you add the temperature sensor). Measured on Windows (details in [docs/perf.md](docs/perf.md)): about 0 % CPU when idle, window open or minimised, and 75 to 120 MB of memory with the window open, most of it the graphics driver.
 
 ## Install
 
@@ -283,7 +288,7 @@ If something doesn't build or run on your system, [open an issue](https://github
 
 ## Privacy
 
-No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices) and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
+No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices), for the ping in live stats if you add it, to download the temperature sensor's driver if you add that, and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 
@@ -294,7 +299,7 @@ No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily u
 
 ### Translating the app
 
-The app comes in English, العربية, বাংলা, Deutsch, Español, Français, हिन्दी, Italiano, 日本語, Português (Brasil), اردو, Tiếng Việt, 简体中文 and 繁體中文. Choose one in **Settings › Appearance › Language**, or **System** to follow your computer; changes take effect immediately. The Brazilian Portuguese translation and the localisation itself are by [Alan Hoffmeister](https://github.com/alanhoff); the other languages are first translations, so corrections from native speakers are welcome. **System** follows the preferred UI languages on [Windows](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserpreferreduilanguages) and [macOS](https://developer.apple.com/documentation/corefoundation/cflocalecopypreferredlanguages%28%29). On Linux it uses the [GNU message locale](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable.html): `LANGUAGE` in order, otherwise `LC_ALL`, `LC_MESSAGES` or `LANG`. The C and POSIX locales use English. If nothing matches, Plugged uses English. The command, MCP, filter keys and machine-readable field names don't change.
+The app comes in English, العربية, বাংলা, Deutsch, Español, Français, हिन्दी, Italiano, 日本語, Português (Brasil), اردو, Українська, Tiếng Việt, 简体中文 and 繁體中文. Choose one in **Settings › Appearance › Language**, or **System** to follow your computer; changes take effect immediately. The Brazilian Portuguese translation and the localisation itself are by [Alan Hoffmeister](https://github.com/alanhoff); the other languages are first translations, so corrections from native speakers are welcome. **System** follows the preferred UI languages on [Windows](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserpreferreduilanguages) and [macOS](https://developer.apple.com/documentation/corefoundation/cflocalecopypreferredlanguages%28%29). On Linux it uses the [GNU message locale](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable.html): `LANGUAGE` in order, otherwise `LC_ALL`, `LC_MESSAGES` or `LANG`. The C and POSIX locales use English. If nothing matches, Plugged uses English. The command, MCP, filter keys and machine-readable field names don't change.
 
 To add a language, translate [en.ftl](crates/plugged-core/locales/en.ftl) into a sibling file named for its language tag, then add it to `CATALOGS` in [i18n.rs](crates/plugged-core/src/i18n.rs). Use the language's own name for `language-name`. Keep message IDs, named variables, commands and filter examples intact; `python tools/check_locales.py` finds what's missing or doesn't match. Issue titles start with `{ $device }` so copying one can replace a personal name with the model.
 

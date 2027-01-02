@@ -4,6 +4,31 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-02
+
+### Added
+- **Group ports by place, or not** (F03): a button beside Filter switches the cards between headings such as "Rear USB", new in 1.0.0, and the single list with full port names from before. Also in Settings › Appearance and Ctrl+K. Headings stay the default.
+- **Live stats: 20 presets** (F66), each shown as it will look in the taskbar: Classic, Quiet, Meters, Columns, history graphs, temperatures, batteries and more. Change one from there, or right-click the live stats to switch.
+- **Live stats: make it yours** (F66): the order, label and colour of each value, shown as text, a meter, a column, a bar, a graph or its history; font, size, spacing and alignment; MB/s or Mbit/s, percent or GB; the left or right side of the taskbar; an update every 1 to 30 seconds.
+- **CPU temperature in the taskbar** (F66, F68). Add Plugged's own sensor in Settings › Live stats: a small service and the PawnIO driver, signed by Microsoft and downloaded from its author if you don't have it. It's off until you add it, Windows asks for administrator rights once, and you can remove it again. Without it, Plugged shows the temperature from HWiNFO if that is running. The Microsoft Store version never adds a driver, so there it takes HWiNFO.
+- **Drive temperature in the taskbar** (F66): the hottest SSD inside the computer, with no driver or extra rights.
+- **CPU temperature on Linux and macOS**, in the processor's details as of the last scan, with no driver or extra rights. On macOS it's new and was made without a Mac to test on: if it's missing or looks wrong, please open an issue.
+- **More to show in the taskbar** (F66): connected Bluetooth devices with their battery, graphics memory, disk activity, free space, the number of issues Plugged found, and a device you just connected. Point at the live stats for details.
+- **Ping in the taskbar** (F67): your router, Cloudflare, Google and other public servers, Counter-Strike 2, Dota 2 and Deadlock (nearest first), Fortnite, Overwatch 2, Valorant (by region, as an estimate, or the nearest entry point), cloud regions, or an address of your own, which Plugged checks and asks you about before it's used. Off until you add it.
+- **Plugged in Ukrainian** (F65), with its plural forms. Thanks to @VoronUA1 (PR #33).
+- **Only the live stats** (F66): at sign-in, or after you close the window, the taskbar part runs by itself in less than half the memory. Open Plugged from it at any time.
+
+### Changed
+- Reading the network speed for live stats takes about a twelfth of the processor time it did.
+
+### Issues and pull requests
+
+Merged: #33, Ukrainian translation, by @VoronUA1, with the texts that are new since.
+
+Still open, not in this release:
+
+- #30: a dock's network adapter and audio missing on Windows, fixed in 1.0.1 and open until that's confirmed
+
 ## [1.1.0] - 2027-01-02
 
 ### Added

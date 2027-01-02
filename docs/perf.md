@@ -42,4 +42,36 @@ Release build, started with `--tray`, all six values, one reading a second, on t
 
 The strip has its own thread and GDI drawing, so the gpui window stays asleep. Most of Plugged's memory is that window (see above), not the strip: the same strip alone, as a prototype, took 22 MB private. With live stats off there's no thread, window or reading.
 
+### 1.2.0: presets, more values, only the live stats
+
+Same machine, a game running. The strip drew off the edge of the screen, so the game stayed in front; the work is the same. Process cycles over 12 s (TrafficMonitor: 96 s), as a share of one core.
+
+| | CPU | Working set | Private |
+|---|---|---|---|
+| 1.1.0, in the tray, six values | 0.31–0.35 % | 84–91 MB | 170–172 MB |
+| 1.2.0, in the tray, same values | 0.21–0.34 % | 85–92 MB | 171–173 MB |
+| 1.2.0, only the live stats, same values | 0.15 % | 37 MB | 24 MB |
+| 1.2.0, only the live stats, Classic (with CPU temperature) | 0.15 % | 37 MB | 24 MB |
+| 1.2.0, only the live stats, all 16 values | 0.34 % | 48 MB | 30 MB |
+| TrafficMonitor | 3.0 % | 50 MB | 152 MB |
+
+Hidden behind a full-screen game, only the live stats takes no measurable CPU, 13 MB of working set and 3 MB private.
+
+What one value costs, each second unless it says otherwise (`costs` in `windows/background.rs`), as a share of one core:
+
+| Value | CPU |
+|---|---|
+| CPU | 0.0004 % |
+| Memory | 0.0001 % |
+| Network (was 0.117 %: it listed every adapter each time) | 0.0093 % |
+| NVIDIA load | 0.0223 % |
+| NVIDIA temperature, memory | 0.0001 % each |
+| Disk activity | 0.0051 % |
+| CPU and drive temperature, in Plugged itself | 0.0062 % |
+| The optional temperature sensor (its own service, 1.5 MB private memory) | 0.04 % |
+| Bluetooth, once a minute | 0.0022 % |
+| Free space (once a minute), ping (every 5 s) | too little to measure |
+
+The rest of the strip's CPU is drawing it. Nothing was left out for its cost.
+
 The patches and their off switches are described in tools/patch_gpui.py.

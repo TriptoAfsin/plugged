@@ -8,6 +8,8 @@
 mod assets;
 mod install;
 mod login;
+#[cfg(windows)]
+mod monitor;
 mod notify;
 mod scrollbar;
 mod settings;
@@ -84,13 +86,35 @@ fn main() {
     let hidden = std::env::args_os().any(|a| a == login::TRAY_ARG) || login::started_at_sign_in();
     // It may be in the tray, with the live stats strip (F66).
     #[cfg(windows)]
-    if plugged_probe::strip::already_running(!hidden) {
+    let only = std::env::args_os().any(|a| a == monitor::ARG);
+    #[cfg(windows)]
+    if only {
+        if !monitor::wait_for_turn() {
+            return;
+        }
+    } else if plugged_probe::strip::already_running(!hidden) {
         return;
     }
     let mut saved = settings::load();
     saved.language = plugged_core::i18n::MESSAGES
         .set_language(saved.language.as_deref(), &plugged_probe::ui_languages())
         .map(str::to_owned);
+    // Only the live stats: no window until it's asked for.
+    #[cfg(windows)]
+    let hidden = {
+        let stats = &saved.live_stats;
+        let alone = (hidden || only) && stats.on && stats.only;
+        if alone {
+            if !monitor::run(&saved) {
+                return;
+            }
+            // Another preset may have been chosen meanwhile.
+            saved.live_stats = settings::load().live_stats;
+        } else if only {
+            return;
+        }
+        hidden && !alone
+    };
     // Linux: the window needs a Vulkan driver. Without one gpui panics while
     // starting; say what's missing and what still works instead.
     #[cfg(target_os = "linux")]
@@ -161,8 +185,17 @@ fn main() {
         // An update downloaded by Install (or automatically) goes in now,
         // once Plugged has gone (install.rs).
         cx.on_app_quit(|_| {
-            if let Err(e) = install::install_staged() {
+            // The live stats already go on alone: the update waits.
+            #[cfg(windows)]
+            let install = !monitor::handed_over();
+            #[cfg(not(windows))]
+            let install = true;
+            if install && let Err(e) = install::install_staged() {
                 eprintln!("{}", msg!("update-start-error", error = e.to_string()));
+                #[cfg(windows)]
+                if install::goes_to_tray() {
+                    monitor::hand_over();
+                }
             }
             async {}
         })
@@ -224,6 +257,10 @@ fn main() {
         });
         match opened {
             Ok(handle) => {
+                #[cfg(windows)]
+                if let Some(goal) = monitor::goal() {
+                    let _ = handle.update(cx, |view, _, cx| view.go_to(goal, cx));
+                }
                 // Linux windows can't open unseen: minimised is the nearest.
                 #[cfg(target_os = "linux")]
                 if hidden {

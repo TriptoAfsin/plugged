@@ -3,17 +3,24 @@
 //! Windows: CfgMgr32 for the device tree and properties, the USB hub driver
 //! for port speeds, and CM_Register_Notification for changes. Read-only.
 
+pub mod background;
+mod canvas;
 mod cm;
 mod cpu;
 mod display;
+mod drive_temps;
+pub mod echo;
+mod face;
 mod health;
 pub mod leftovers;
 mod net;
 pub mod process;
+pub mod sensor;
 mod smbios;
 pub mod startup_task;
 mod stats;
 pub mod strip;
+mod temps;
 mod usb;
 mod wmi;
 

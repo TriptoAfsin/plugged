@@ -40,14 +40,15 @@ FIND AND FOLLOW UP
 • Search online for a device by its model and hardware ID, on Google, DuckDuckGo, Bing or a hardware-ID site. Your drive labels and serial numbers are never part of the search
 • Copy a device's ID, or open Device Manager to make a change yourself
 • Scan for hardware changes (F5), and live updates whenever something is plugged in or removed
-• Live stats in the taskbar, if you turn them on: upload, download, CPU, memory, and an NVIDIA card's load and temperature. They hide behind full-screen games
+• Live stats in the taskbar, if you turn them on: network, CPU, memory, disk, an NVIDIA card, Bluetooth batteries, free space and ping, from 20 presets or your own mix. They hide behind full-screen games
+• SSD temperature there too, and CPU temperature if you run HWiNFO
 • The plugged command in your terminal: plugged list, ports, issues, and a report as Markdown, JSON or CSV
 
 SAFE BY DESIGN
 Plugged only reads. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, never writes to a disk, and never asks for administrator rights.
 
 PRIVATE BY DESIGN
-No account, no ads, no analytics, no telemetry. Plugged goes online only when you click Search online, which opens the search in your browser. The Store version doesn't check for updates itself, because the Store installs them. Serial numbers and drive labels never leave your computer, and reports leave them out.
+No account, no ads, no analytics, no telemetry. Plugged goes online only when you click Search online, which opens the search in your browser, and for the ping in live stats if you add it, to the server you choose. The Store version doesn't check for updates itself, because the Store installs them. Serial numbers and drive labels never leave your computer, and reports leave them out.
 
 Dark and light themes that follow Windows. Free and open source under the GNU AGPL 3.0: github.com/TriptoAfsin/plugged
 ```
@@ -87,7 +88,7 @@ Find box and filter chips: USB, USB-C, PCIe, NVMe, SATA, Bluetooth, Display, Mem
 Search online by model and hardware ID, never by your drive labels or serials
 Live updates when something is plugged in or removed, and Scan (F5)
 The plugged command: list, ports, issues, and Markdown, JSON or CSV reports
-Optional live stats in the taskbar: network, CPU, memory, and an NVIDIA card's load and temperature
+Optional live stats in the taskbar: network, CPU, memory, NVIDIA graphics, Bluetooth batteries and ping, with 20 presets
 Read-only: never changes drivers, devices or settings, never asks for administrator rights
 Dark and light themes that follow Windows
 No account, no ads, no telemetry

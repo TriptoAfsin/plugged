@@ -24,6 +24,7 @@ const CATALOGS: &[(&str, &str)] = &[
     ("it", include_str!("../locales/it.ftl")),
     ("ja", include_str!("../locales/ja.ftl")),
     ("pt-BR", include_str!("../locales/pt-BR.ftl")),
+    ("uk", include_str!("../locales/uk.ftl")),
     ("ur", include_str!("../locales/ur.ftl")),
     ("vi", include_str!("../locales/vi.ftl")),
     ("zh-CN", include_str!("../locales/zh-CN.ftl")),
@@ -259,6 +260,7 @@ pub fn label(key: &str) -> &str {
         "Efficiency cores" => tr("efficiency-cores"),
         "Threads" => tr("threads"),
         "Base clock" => tr("base-clock"),
+        "Temperature" => tr("temperature"),
         "Max clock" => tr("max-clock"),
         "Clock speed" => tr("clock-speed"),
         "L1 cache" => tr("cache-l1"),
@@ -377,11 +379,33 @@ mod tests {
             ("de-AT", "de"),
             ("ja-JP", "ja"),
             ("pt-BR", "pt-BR"),
+            ("uk-UA", "uk"),
             ("vi-VN", "vi"),
             ("ko-KR", "en"),
         ] {
             assert_eq!(select(&[system.into()], &tags), want, "{system}");
         }
+    }
+
+    #[test]
+    fn ukrainian_plural_categories_format_counts_and_elapsed_time() {
+        let messages = Messages::new(CATALOGS);
+        messages.set_language(Some("uk"), &[]);
+        let mut args = FluentArgs::new();
+
+        args.set("count", 1);
+        assert_eq!(messages.format("count-devices", &args), "1 пристрій");
+        args.set("count", 2);
+        assert_eq!(messages.format("count-devices", &args), "2 пристрої");
+        args.set("count", 5);
+        assert_eq!(messages.format("count-devices", &args), "5 пристроїв");
+
+        args.set("count", 1);
+        assert_eq!(messages.format("minutes-ago", &args), "1 хвилину тому");
+        args.set("count", 2);
+        assert_eq!(messages.format("minutes-ago", &args), "2 хвилини тому");
+        args.set("count", 5);
+        assert_eq!(messages.format("hours-ago", &args), "5 годин тому");
     }
 
     #[test]

@@ -64,6 +64,9 @@ Name: "addtopath"; Description: "Add the plugged command to the terminal"; Flags
 
 [Files]
 Source: "{#SourceDir}\plugged.exe"; DestDir: "{app}"; Flags: ignoreversion
+; The CPU temperature sensor (crate plugged-sensor). Only copied: Settings ›
+; Live stats adds it when the user asks.
+Source: "{#SourceDir}\plugged-sensor.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; The plugged command (crate plugged-cli): a console program, since the
 ; windowed plugged.exe can't print to a terminal.
 Source: "{#SourceDir}\bin\plugged.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
@@ -79,6 +82,10 @@ Name: "{autodesktop}\Plugged"; Filename: "{app}\plugged.exe"; Tasks: desktopicon
 ; runasoriginaluser: Plugged never runs elevated (AGENTS.md section 1), even
 ; when started from the elevated installer.
 Filename: "{app}\plugged.exe"; Description: "{cm:LaunchProgram,Plugged}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+; Takes the sensor's service away if it was added; does nothing otherwise.
+Filename: "{app}\plugged-sensor.exe"; Parameters: "uninstall"; RunOnceId: "Sensor"; Flags: runhidden waituntilterminated skipifdoesntexist
 
 [Code]
 { The plugged command on the PATH: the system PATH for an all-users install
