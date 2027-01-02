@@ -544,6 +544,10 @@ impl Main {
                     row.child(button(t, "sensor-add", tr("sensor-add")).press(cx.listener(
                         |this, _: &ClickEvent, _, cx| {
                             this.stats_ui.sensor = SensorStep::Asking;
+                            // Bring the answers into view, below the button.
+                            let page = this.bar("settings-body").handle;
+                            let at = page.offset();
+                            page.set_offset(gpui::point(at.x, at.y - px(200.0)));
                             cx.notify();
                         },
                     ))),
