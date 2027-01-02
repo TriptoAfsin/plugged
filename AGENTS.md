@@ -29,7 +29,7 @@ Plugged is read-only. This rule beats every other rule, feature request or short
 
 ## 3. Privacy
 
-No telemetry, no analytics, no accounts. Network calls: the update check, downloading the update it finds (F60), and the searches the user starts. Serial numbers, volume labels and user names never go into search queries, logs sent anywhere, or exports unless the user ticks "Include serial numbers".
+No telemetry, no analytics, no accounts. Network calls: the update check, downloading the update it finds (F60), and the searches the user starts, and the connection check (F67) once the user adds it to the live stats: pings to the server they chose, and Valve's public server list for a Valve game. Serial numbers, volume labels and user names never go into search queries, logs sent anywhere, or exports unless the user ticks "Include serial numbers".
 
 ## 4. Tests
 

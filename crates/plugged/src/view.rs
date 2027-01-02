@@ -260,6 +260,9 @@ mod settings_view;
 #[cfg(windows)]
 #[path = "live_stats.rs"]
 mod live_stats;
+#[cfg(windows)]
+#[path = "stats_view.rs"]
+mod stats_view;
 
 #[path = "palette_view.rs"]
 mod palette_view;
@@ -469,6 +472,8 @@ pub struct Main {
     /// Settings › Live stats, and the strip they're for (F66).
     #[cfg(windows)]
     live_stats: live_stats::LiveStats,
+    #[cfg(windows)]
+    stats_ui: stats_view::StatsUi,
     #[cfg(windows)]
     stats: plugged_core::stats::Options,
     /// Closing the window hid it instead (live_stats.rs).
@@ -832,6 +837,8 @@ impl Main {
             #[cfg(windows)]
             live_stats: live_stats::LiveStats::new(&saved.live_stats, window, cx),
             #[cfg(windows)]
+            stats_ui: stats_view::StatsUi::new(cx),
+            #[cfg(windows)]
             stats: saved.live_stats,
             #[cfg(windows)]
             in_tray: false,
@@ -904,6 +911,14 @@ impl Main {
             .collect();
         let had_snapshot = self.snap.is_some();
         self.issues = issues(&snap, &self.history.dropouts, today);
+        #[cfg(windows)]
+        self.live_stats.tell(plugged_probe::strip::Notice {
+            problems: Some(crate::monitor::problems(&self.issues)),
+            arrived: self
+                .snap
+                .as_ref()
+                .and_then(|old| plugged_core::events::arrival(old, &snap)),
+        });
         // New problems while the window isn't in front: a notification (F31).
         let quiet = self.quiet.0
             && crate::settings::is_quiet(
@@ -1794,6 +1809,8 @@ fn kpi_device(label: &str, issues: &[Issue]) -> Option<String> {
 
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(windows)]
+        self.prepare_stats(window.scale_factor(), cx);
         // A move to another tab or view (a click, the palette, a KPI tile,
         // the tray) goes on the Back list and clears Forward, as in a
         // browser. Back and Forward themselves set nav_seen first.

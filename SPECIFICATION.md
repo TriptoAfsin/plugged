@@ -172,7 +172,8 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F63 | Accent colour | Presets plus any hex, adjusted for contrast (as Kitab). | ✓ | ✓ | ✓ | M2 |
 | F64 | Portable build | Windows `.zip` that runs without installing and keeps settings next to the exe. | ✓ | — | ✓ (`.tar.gz`, AppImage) | M1 |
 | F65 | Translations | All UI text from Fluent catalogs; English first; a check that no string is hard-coded. | ✓ | ✓ | ✓ | M2 |
-| F66 | Live stats in the taskbar | Off by default. Upload, download, CPU, memory, and an NVIDIA card's load and temperature in a small window over the taskbar, left of the notification area; never inside Explorer's own windows. At most one reading a second; none while a full-screen app, a hidden taskbar or the lock screen covers it, and a system event (not polling) brings it back. Drawn with GDI, without graphics memory. While it's on, closing the window keeps Plugged in the tray and a second start opens that window. No CPU temperature: it takes a kernel driver (§2). | ✓ | — | — | M3 |
+| F66 | Live stats in the taskbar | Off by default. Network, CPU, memory, disk, an NVIDIA card's load, temperature and memory, Bluetooth devices with their battery, free space, issues, a device just connected and a ping (F67), from 20 presets or chosen one by one, in a small window over the taskbar, left of the notification area; never inside Explorer's own windows. At most one reading a second; none while a full-screen app, a hidden taskbar or the lock screen covers it, and a system event (not polling) brings it back. Drawn with GDI, without graphics memory. While it's on, closing the window keeps Plugged in the tray and a second start opens that window. CPU and drive temperature only from a monitor the user already runs (Argus, HWiNFO, Core Temp): reading it takes a kernel driver (§2), and Plugged has none. "Only the live stats" runs the strip without the window, tray icon or history. | ✓ | — | — | M3 |
+| F67 | Connection check | Off until the user adds Ping to the live stats. One ICMP echo at a time to a server from a fixed list, a place from Valve's public list, the router, or the user's own address, every 2 to 60 s, only while the strip can be seen; once a minute after five without an answer. An own address must be a plain name or address, not this computer or a reserved range (also after the name is looked up), is asked at most every 5 s, and only after the user confirms it. | ✓ | — | — | M3 |
 
 ### Not now
 
@@ -198,7 +199,8 @@ All calls are read-only queries. No helper process, no driver.
 | Bluetooth | Device properties (battery: `DEVPKEY_Bluetooth_*` battery level where reported), radio info from `BluetoothFindFirstRadio`. |
 | Audio | MMDevice API endpoints mapped to their device nodes (format, sample rate). |
 | Motherboard, CPU and BIOS | SMBIOS types 0, 2, 4 and 7 (`GetSystemFirmwareTable`, already read for memory); cores, threads and the hybrid split from `GetLogicalProcessorInformationEx` (`RelationProcessorCore`). |
-| Live stats (F66) | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2` byte counters of connected hardware adapters, and the `nvmlDeviceGet…` functions of the NVIDIA driver's own `nvml.dll` (System32 only). |
+| Live stats (F66) | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2` once a minute to find the connected hardware adapters and `GetIfEntry2` for their byte counters, a PDH counter for disk activity, `GetDiskFreeSpaceExW`, CfgMgr32 properties for Bluetooth, and the `nvmlDeviceGet…` functions of the NVIDIA driver's own `nvml.dll` (System32 only). Temperatures: Argus's own read-only tool server (`argus.exe --mcp`, from Program Files), else the memory HWiNFO or Core Temp shares, opened with `FILE_MAP_READ`. |
+| Connection check (F67) | `IcmpSendEcho` and `Icmp6SendEcho2`; Valve's list with Windows' own `curl.exe`. Neither needs rights or opens a port. |
 
 ### macOS
 
@@ -214,7 +216,7 @@ sysfs (`/sys/bus/usb/devices/*/speed`, `bMaxPower`, `/sys/bus/pci/devices/*/curr
 - **Scan (F5):** re-queries everything (section 3), diffs against the current model, reports the count of changes.
 - **Selection:** clicking a device selects it and opens the detail panel. Esc clears. Arrow keys move through the list or cards.
 - **Text never wraps** in rows, cells and card lines: one line, ellipsis, full text in a tooltip (DESIGN.md).
-- **Privacy:** no telemetry, no accounts. Network use: the daily update check and searches the user starts. Serials, volume labels and user names never leave the machine unless the user exports them on purpose.
+- **Privacy:** no telemetry, no accounts. Network use: the daily update check, searches the user starts, and the connection check if the user adds it (F67). Serials, volume labels and user names never leave the machine unless the user exports them on purpose.
 - **Data on disk:** settings, names (F42) and the 30-day event log (F30, F43) in the OS's app-data folder (next to the exe in portable mode). Clear history in Settings.
 
 ## 8. Release and packaging

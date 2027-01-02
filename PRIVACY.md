@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Plugged** · Effective 29 December 2026 · Applies to every version: the Windows installer and portable zip, the Microsoft Store app, the macOS app and Homebrew cask, the Linux packages (deb, rpm, AppImage, Flatpak) and the `plugged` command.
+**Plugged** · Effective 2 January 2027 · Applies to every version: the Windows installer and portable zip, the Microsoft Store app, the macOS app and Homebrew cask, the Linux packages (deb, rpm, AppImage, Flatpak) and the `plugged` command.
 
 Plugged is a hardware inspector that runs entirely on your computer. It is made by Tripto Afsin ("we") and published as open source at https://github.com/TriptoAfsin/plugged. This policy explains what Plugged does with information about you and your computer. The short version: **we don't collect anything.**
 
@@ -29,6 +29,7 @@ One small settings file on your computer, `settings.json`, holding:
 - the Board view you last used;
 - where you said devices are plugged in (back panel, front panel or on the board), keyed by port;
 - names you gave devices;
+- your live stats choices (Windows), with the ping server and any address of your own you gave it;
 - the Fleet folder you chose, if any, and whether this computer puts its report there;
 - the update check: whether it's on, when it last got an answer, the latest version and its notes, and a version you chose to skip.
 
@@ -48,7 +49,7 @@ Delete the files and Plugged forgets. Reports and the `plugged report` command w
 
 ## 4. When Plugged goes online
 
-Plugged's only network connection of its own is the update check below. Otherwise it only hands a web address to your browser when you click one of these:
+Plugged makes two kinds of network connection of its own: the update check, and the ping in live stats if you add it, both below. Otherwise it only hands a web address to your browser when you click one of these:
 
 - **Search online**: opens a search for the selected device's model and hardware ID on the engine you choose (Google, DuckDuckGo, Bing or devicehunt.com). The query never contains serial numbers, drive labels or user names.
 - **About → GitHub repository, Report an issue, Releases, Privacy, Terms, Download**: opens the project's pages on GitHub.
@@ -56,6 +57,10 @@ Plugged's only network connection of its own is the update check below. Otherwis
 Once your browser opens those sites, their own privacy policies apply, not this one.
 
 **Update check, on unless you turn it off.** Ten seconds after Plugged opens if the last answer is more than a day old, and then once a day while it stays open, Plugged asks three places at once for the latest release's number and notes: Plugged's website (`plugged.t21.dev/latest.json`), GitHub's public API (`api.github.com/repos/TriptoAfsin/plugged/releases/latest`) and GitHub's latest-release page (`github.com/TriptoAfsin/plugged/releases/latest`, only to see which version it points to). Asking all three means one of them being down, busy or behind doesn't matter. The requests carry nothing about you or your devices; Cloudflare (which hosts the website) and GitHub see your IP address, as with any web request. Turn it off in About › Check for updates once a day; Check now still works when you press it. **Updates install by themselves, unless you turn it off.** Where Plugged can install itself (the Windows installer, the Windows portable zip, macOS and the Linux AppImage), a check that finds a newer version downloads it from the release on GitHub (`github.com/TriptoAfsin/plugged/releases`), checks it against the release's SHA-256 checksums, and installs it when Plugged quits or you press Restart now. The installed Windows version asks for administrator permission at that point; Plugged itself never runs elevated. Turn it off in Settings › Updates › Install updates automatically; Install still works when you press it. The Scoop and Homebrew versions never replace themselves (the package manager would lose track of them): they offer their update command (`scoop update plugged`, `brew upgrade --cask plugged`) to copy. The .deb, .rpm and tarball open the release page in your browser. **The Microsoft Store and Flatpak versions don't check at all**: the Store or Flatpak brings their updates.
+
+**Ping in the live stats (Windows), off until you add it.** If you add Ping to the live stats in the taskbar, Plugged sends a small ICMP echo request (an ordinary ping) to the server you choose and to your own router, every 2 to 60 seconds as you set, and only while the live stats can be seen. The servers are public ones (Cloudflare, Google, Quad9, OpenDNS, AdGuard), Epic Games', Blizzard's and Valve's, Amazon's data centres (also used for Valorant), or an address you type and confirm. For Counter-Strike 2, Dota 2 and Deadlock, Plugged first reads Valve's public list of servers (`api.steampowered.com`), and when you open that list in Settings it pings each place once to sort them. The requests carry nothing about you or your devices; the server you ping, and Valve, see your IP address, as with any connection. Remove Ping from the live stats to stop it. The Microsoft Store version has it too.
+
+**Temperatures (Windows)** come from Argus, HWiNFO or Core Temp on your own computer, if you run one. Nothing is sent anywhere.
 
 ## 5. Stores and package managers
 
@@ -75,7 +80,7 @@ Because we hold no personal data about you, there is nothing for us to access, c
 
 ## 9. Security
 
-Plugged has no network service, makes no connection other than the update check and downloading an update it found, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, [send it privately on GitHub](https://github.com/TriptoAfsin/plugged/security/advisories/new); [SECURITY.md](SECURITY.md) says what to include.
+Plugged has no network service, makes no connection other than the update check, downloading an update it found and the ping you add yourself, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, [send it privately on GitHub](https://github.com/TriptoAfsin/plugged/security/advisories/new); [SECURITY.md](SECURITY.md) says what to include.
 
 ## 10. Changes
 

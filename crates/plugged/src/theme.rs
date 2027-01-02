@@ -93,25 +93,69 @@ impl Accent {
 
 /// The live stats strip's colours (F66) on a dark or a light taskbar, which
 /// follows Windows' own setting, not Plugged's theme. A colour for each item,
-/// bright on dark and deep on light, or `plain`: every label in `muted`.
+/// bright on dark and deep on light.
 #[cfg(windows)]
-pub fn stats_colours(mode: Mode, plain: bool) -> plugged_core::stats::Colours {
-    let (mut labels, muted, value) = match mode {
-        Mode::Dark => (
-            [0xf7cd45, 0xc5ef4d, 0xb3cafd, 0xd4adfb, 0xffcede, 0xfedbcc],
-            0xa3a6ae,
-            0xffffff,
-        ),
-        Mode::Light => (
-            [0x7a5600, 0x3f6b00, 0x2456c9, 0x6b3fc8, 0xa82a5c, 0x9a4a12],
-            0x50535c,
-            0x17181c,
-        ),
+pub fn stats_colours(mode: Mode) -> plugged_core::stats::Colours {
+    use plugged_core::stats::{Colours, Item};
+    let pick = |i: Item| match (mode, i) {
+        (Mode::Dark, Item::Upload) => 0xf7cd45,
+        (Mode::Dark, Item::Download) => 0xc5ef4d,
+        (Mode::Dark, Item::Network | Item::Arrived) => 0x7aa2f7,
+        (Mode::Dark, Item::Cpu) => 0xb3cafd,
+        (Mode::Dark, Item::CpuTemp | Item::Bluetooth) => 0xa0c0ff,
+        (Mode::Dark, Item::Memory) => 0xd4adfb,
+        (Mode::Dark, Item::Gpu) => 0xffcede,
+        (Mode::Dark, Item::GpuTemp | Item::GpuMemory) => 0xfedbcc,
+        (Mode::Dark, Item::Disk | Item::DriveTemp | Item::FreeSpace) => 0x9be3d0,
+        (Mode::Dark, Item::Problems) => 0xe5a445,
+        (Mode::Dark, Item::Ping) => 0x8fe3a0,
+        (Mode::Light, Item::Upload) => 0x7a5600,
+        (Mode::Light, Item::Download) => 0x3f6b00,
+        (Mode::Light, Item::Network | Item::Arrived | Item::Cpu) => 0x2456c9,
+        (Mode::Light, Item::CpuTemp | Item::Bluetooth) => 0x1f5fa8,
+        (Mode::Light, Item::Memory) => 0x6b3fc8,
+        (Mode::Light, Item::Gpu) => 0xa82a5c,
+        (Mode::Light, Item::GpuTemp | Item::GpuMemory) => 0x9a4a12,
+        (Mode::Light, Item::Disk | Item::DriveTemp | Item::FreeSpace) => 0x0f6b5c,
+        (Mode::Light, Item::Problems) => 0x8a5200,
+        (Mode::Light, Item::Ping) => 0x1d6b35,
     };
-    if plain {
-        labels = [muted; 6];
+    let items = Item::ALL.map(pick);
+    match mode {
+        Mode::Dark => Colours {
+            items,
+            muted: 0xa3a6ae,
+            value: 0xffffff,
+            accent: 0x7aa2f7,
+            track: 0x34353d,
+            low: 0xe5a445,
+            card: 0x2a2a31,
+        },
+        Mode::Light => Colours {
+            items,
+            muted: 0x4a4d57,
+            value: 0x17181c,
+            accent: 0x2456c9,
+            track: 0xc3c6cf,
+            low: 0xa84300,
+            card: 0xf7f8fa,
+        },
     }
-    plugged_core::stats::Colours { labels, value }
+}
+
+/// What stands for the taskbar behind a preset's picture in Settings.
+#[cfg(windows)]
+pub fn taskbar(mode: Mode) -> u32 {
+    match mode {
+        Mode::Dark => 0x16141c,
+        Mode::Light => 0xe9eaef,
+    }
+}
+
+/// A colour the user gave a live stats item.
+#[cfg(windows)]
+pub fn own_colour(c: u32) -> Hsla {
+    rgb(c).into()
 }
 
 /// A coloured dot before a tray menu line. Native menus follow the
