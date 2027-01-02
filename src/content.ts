@@ -100,6 +100,18 @@ export const TOUR: TourItem[] = [
     ],
   },
   {
+    id: "stats",
+    shot: "live-stats",
+    alt: "Live stats in the Windows taskbar: the Classic preset with its details above it, and eight more presets: Colour Values, Meters, Columns, Colour Columns, Quiet, Just Bars, Network, and Classic + Bluetooth",
+    title: "Live stats in the taskbar",
+    body: "Network, CPU, memory, temperatures, an NVIDIA card and Bluetooth batteries beside the clock. Windows only, and off until you turn it on.",
+    points: [
+      "20 presets, or your own mix of values, colours and sizes",
+      "Runs without the rest of Plugged if that's all you want",
+      "Hides behind full-screen games and reads nothing while hidden",
+    ],
+  },
+  {
     id: "lanes",
     shot: "board-dark-lanes",
     alt: "Board view, dark theme, lane map: the CPU's lanes to the graphics card and two NVMe drives, and six devices sharing the chipset's PCIe 4.0 x4 link",
@@ -127,11 +139,11 @@ export const TOUR: TourItem[] = [
 
 // Things Plugged never does. README "Safe by design" and SPECIFICATION.md §3.
 export const NEVER: string[] = [
-  "Install, update, disable or uninstall a driver",
+  "Install, update, disable or uninstall a driver for your devices",
   "Change power, USB or PCIe settings",
   "Reset, power-cycle or re-enumerate a port or device",
   "Write to a disk, firmware or the registry",
-  "Run as administrator (only the Windows installer asks, once)",
+  "Run as administrator (only the Windows installer and the optional sensor ask, once)",
 ];
 
 // Package managers. Flip `live` once a package installs for real; only live ones render.

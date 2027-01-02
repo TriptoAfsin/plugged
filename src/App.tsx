@@ -151,8 +151,8 @@ function Principles() {
       <div className="rise">
         <h2>Event-driven.</h2>
         <p>
-          No polling, no web view, no background service. Scan with F5, and the list also updates live whenever something
-          is plugged in or removed.
+          No web view, and nothing polls your devices. Scan with F5, and the list also updates live whenever something is
+          plugged in or removed. Only live stats read on a timer, when you turn them on.
         </p>
       </div>
     </section>
@@ -236,6 +236,11 @@ function Safety() {
           operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS
           and Linux equivalents) so you do it there on purpose.
         </p>
+        <p>
+          One optional part is different. To show the CPU temperature on Windows, you can add Plugged's sensor: a small
+          service with the PawnIO driver, signed by Microsoft. It asks first, only reads that temperature, and isn't in
+          the Microsoft Store version.
+        </p>
         <p className="hint">
           <a href={SITE.safety}>The full rule, in the specification</a>
         </p>
@@ -285,7 +290,8 @@ function Privacy() {
         <h2 id="privacy-title">Nothing leaves your computer.</h2>
         <p>
           No telemetry, no accounts, nothing uploaded. Plugged only goes online for a daily update check, which you can
-          turn off, and when you click Search online or a link.
+          turn off, when you click Search online or a link, and for two things you add yourself: the ping in live stats
+          and the temperature sensor's driver.
         </p>
       </div>
       <div className="perf-notes rise">
