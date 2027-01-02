@@ -14,7 +14,7 @@ Remove the older `.msix` files and upload both (version `1.2.0.0`):
 ```
 • Live stats: 20 presets to start from, and your own order, labels, colours, fonts and graphs
 • New in the taskbar: Bluetooth devices with their battery, graphics memory, disk activity, free space, issues, and a device you just connected
-• SSD temperature, and CPU temperature if you run Argus, HWiNFO or Core Temp
+• SSD temperature, and CPU temperature if you run HWiNFO
 • Ping to your router, Cloudflare, Google or game servers, or a server of your own
 • Only the live stats: run the taskbar part by itself, in less than half the memory
 • Home page: switch between ports grouped by place and one list, with one button

@@ -183,8 +183,7 @@ fn slow(shared: &Shared) {
             return;
         }
         if !b.shown {
-            // Argus's helper goes too: nothing runs while nobody looks.
-            reader.rest();
+            // Nothing runs while nobody looks.
             temps_at = None;
             b = shared.sleep_until(b, None);
             continue;
@@ -212,10 +211,9 @@ fn slow(shared: &Shared) {
             let mut drive = t.and_then(|(t, _)| t.drive);
             if w.drive_temp {
                 // Windows doesn't know it for every drive.
-                let others = |r: &mut temps::Reader| r.read_others().and_then(|(t, _)| t.drive);
-                drive = drives.hottest().or(drive).or_else(|| others(&mut reader));
+                let hwinfo = || temps::hwinfo_now().and_then(|t| t.drive);
+                drive = drives.hottest().or(drive).or_else(hwinfo);
             }
-            reader.settle();
             let soon = w.cpu_temp && reader.pending();
             temps_at = Some(Instant::now() + if soon { w.every.min(SOON) } else { w.every });
             b = shared.board();

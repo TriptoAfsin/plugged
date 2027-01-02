@@ -1108,9 +1108,9 @@ mod tests {
             router: Some(1),
             ..Default::default()
         };
-        let l = lines(&config, &sample, Some("Argus"));
+        let l = lines(&config, &sample, Some("HWiNFO"));
         let find = |n: &str| l.iter().find(|(a, _)| a == n).map(|(_, b)| b.as_str());
-        assert_eq!(find("CpuTemp"), Some("76°C  ·  Argus"));
+        assert_eq!(find("CpuTemp"), Some("76°C  ·  HWiNFO"));
         assert_eq!(find("Cloudflare"), Some("3ms"));
         assert_eq!((find("Router"), find("Lost")), (Some("1ms"), Some("0%")));
     }

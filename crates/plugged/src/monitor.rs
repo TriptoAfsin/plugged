@@ -119,7 +119,8 @@ pub fn problems(issues: &[plugged_core::Issue]) -> u32 {
 /// Plugged's temperature sensor (F68) beside this program, if this copy may
 /// add it: never the Microsoft Store's, which has no such file either.
 pub fn sensor_exe() -> Option<std::path::PathBuf> {
-    if crate::login::packaged() {
+    // It reads Intel and AMD processors only.
+    if crate::login::packaged() || cfg!(not(target_arch = "x86_64")) {
         return None;
     }
     let exe = std::env::current_exe().ok()?;

@@ -41,7 +41,7 @@ FIND AND FOLLOW UP
 • Copy a device's ID, or open Device Manager to make a change yourself
 • Scan for hardware changes (F5), and live updates whenever something is plugged in or removed
 • Live stats in the taskbar, if you turn them on: network, CPU, memory, disk, an NVIDIA card, Bluetooth batteries, free space and ping, from 20 presets or your own mix. They hide behind full-screen games
-• SSD temperature there too, and CPU temperature if you run Argus, HWiNFO or Core Temp
+• SSD temperature there too, and CPU temperature if you run HWiNFO
 • The plugged command in your terminal: plugged list, ports, issues, and a report as Markdown, JSON or CSV
 
 SAFE BY DESIGN

@@ -51,11 +51,11 @@ Same machine, a game running. The strip drew off the edge of the screen, so the 
 | 1.1.0, in the tray, six values | 0.31–0.35 % | 84–91 MB | 170–172 MB |
 | 1.2.0, in the tray, same values | 0.21–0.34 % | 85–92 MB | 171–173 MB |
 | 1.2.0, only the live stats, same values | 0.15 % | 37 MB | 24 MB |
-| 1.2.0, only the live stats, Classic (with CPU temperature) | 0.15 % + 0.04 % Argus's helper | 37 + 12 MB | 24 + 3 MB |
-| 1.2.0, only the live stats, all 16 values | 0.34 % + 0.04 % Argus's helper | 48 + 12 MB | 30 + 3 MB |
+| 1.2.0, only the live stats, Classic (with CPU temperature) | 0.15 % | 37 MB | 24 MB |
+| 1.2.0, only the live stats, all 16 values | 0.34 % | 48 MB | 30 MB |
 | TrafficMonitor | 3.0 % | 50 MB | 152 MB |
 
-Hidden behind a full-screen game, only the live stats takes no measurable CPU, 13 MB of working set and 3 MB private. Argus's helper is closed then.
+Hidden behind a full-screen game, only the live stats takes no measurable CPU, 13 MB of working set and 3 MB private.
 
 What one value costs, each second unless it says otherwise (`costs` in `windows/background.rs`), as a share of one core:
 

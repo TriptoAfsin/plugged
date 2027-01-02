@@ -209,10 +209,7 @@ mod tests {
                 read()
             })
             .find(|r| *r != Reading::Soon);
-        println!(
-            "{r:?}, Argus says {:?}",
-            temps::Reader::default().read_others()
-        );
+        println!("{r:?}, HWiNFO says {:?}", temps::hwinfo_now());
         assert!(matches!(r, Some(Reading::Degrees(_))));
     }
 }
