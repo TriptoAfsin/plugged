@@ -49,7 +49,7 @@ Desktop device inspector. Needs Win32 device APIs (CfgMgr32, USB hub, SMBIOS) to
 Longer, if the box allows it (about 400):
 
 ```
-Plugged is a Win32 desktop application written in Rust, packaged as MSIX, not a UWP app. It needs full trust to read the device tree and its change notifications through the Configuration Manager API (CfgMgr32), each USB port's connection speed through read-only USB hub queries, and memory modules from the SMBIOS table. It only reads: no administrator rights, drivers, services or startup entries.
+Plugged is a Win32 desktop application written in Rust, packaged as MSIX, not a UWP app. It needs full trust to read the device tree and its change notifications through the Configuration Manager API (CfgMgr32), each USB port's connection speed through read-only USB hub queries, and memory modules from the SMBIOS table. It only reads: no administrator rights, drivers or services.
 ```
 
 Full version, for the Notes for certification box or to reply to a reviewer's question:

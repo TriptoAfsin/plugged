@@ -40,6 +40,7 @@ FIND AND FOLLOW UP
 • Search online for a device by its model and hardware ID, on Google, DuckDuckGo, Bing or a hardware-ID site. Your drive labels and serial numbers are never part of the search
 • Copy a device's ID, or open Device Manager to make a change yourself
 • Scan for hardware changes (F5), and live updates whenever something is plugged in or removed
+• Live stats in the taskbar, if you turn them on: upload, download, CPU, memory, and an NVIDIA card's load and temperature. They hide behind full-screen games
 • The plugged command in your terminal: plugged list, ports, issues, and a report as Markdown, JSON or CSV
 
 SAFE BY DESIGN
@@ -86,6 +87,7 @@ Find box and filter chips: USB, USB-C, PCIe, NVMe, SATA, Bluetooth, Display, Mem
 Search online by model and hardware ID, never by your drive labels or serials
 Live updates when something is plugged in or removed, and Scan (F5)
 The plugged command: list, ports, issues, and Markdown, JSON or CSV reports
+Optional live stats in the taskbar: network, CPU, memory, and an NVIDIA card's load and temperature
 Read-only: never changes drivers, devices or settings, never asks for administrator rights
 Dark and light themes that follow Windows
 No account, no ads, no telemetry
