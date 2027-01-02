@@ -7,6 +7,7 @@
 //! temps.rs, echo.rs, CfgMgr32 properties and `GetDiskFreeSpaceExW`.
 
 use super::cm::{self, Val};
+use super::drive_temps::Drives;
 use super::{echo, temps};
 use plugged_core::ping::{Choice, Recent, Target, wait_seconds};
 use plugged_core::stats::{BtDevice, Item, Options, Sample};
@@ -24,7 +25,8 @@ const LOOK_UP_AFTER: u32 = 3;
 
 #[derive(Clone, Default, PartialEq)]
 struct Wants {
-    temps: bool,
+    cpu_temp: bool,
+    drive_temp: bool,
     bluetooth: bool,
     space: bool,
     every: Duration,
@@ -34,7 +36,8 @@ struct Wants {
 impl Wants {
     fn of(o: &Options) -> Wants {
         Wants {
-            temps: o.has(Item::CpuTemp) || o.has(Item::DriveTemp),
+            cpu_temp: o.has(Item::CpuTemp),
+            drive_temp: o.has(Item::DriveTemp),
             bluetooth: o.has(Item::Bluetooth),
             space: o.has(Item::FreeSpace),
             every: Duration::from_millis(o.interval_ms().into()),
@@ -42,8 +45,12 @@ impl Wants {
         }
     }
 
+    fn temps(&self) -> bool {
+        self.cpu_temp || self.drive_temp
+    }
+
     fn slow(&self) -> bool {
-        self.temps || self.bluetooth || self.space
+        self.temps() || self.bluetooth || self.space
     }
 }
 
@@ -163,6 +170,7 @@ fn spawn(name: &str, shared: &Arc<Shared>, run: fn(&Shared)) -> bool {
 /// Temperatures, Bluetooth and free space.
 fn slow(shared: &Shared) {
     let mut reader = temps::Reader::default();
+    let mut drives = Drives::default();
     let (mut temps_at, mut space_at, mut bluetooth_at) = (None, None, None);
     let due = |at: Option<Instant>| at.is_none_or(|at| at <= Instant::now());
     let mut b = shared.board();
@@ -195,20 +203,21 @@ fn slow(shared: &Shared) {
             b.found.free_gb = free;
             continue;
         }
-        if w.temps && due(temps_at) {
+        if w.temps() && due(temps_at) {
             drop(b);
             temps_at = Some(Instant::now() + w.every);
-            let t = reader.read();
+            let t = if w.cpu_temp { reader.read() } else { None };
+            let hottest = if w.drive_temp { drives.hottest() } else { None };
             b = shared.board();
             b.source = t.map(|(_, from)| from);
             let t = t.map(|(t, _)| t).unwrap_or_default();
-            (b.found.cpu_temp, b.found.drive_temp) = (t.cpu, t.drive);
+            (b.found.cpu_temp, b.found.drive_temp) = (t.cpu, hottest.or(t.drive));
             continue;
         }
         let next = [
             w.bluetooth.then_some(bluetooth_at),
             w.space.then_some(space_at),
-            w.temps.then_some(temps_at),
+            w.temps().then_some(temps_at),
         ];
         b = shared.sleep_until(b, next.into_iter().flatten().flatten().min());
     }
@@ -342,7 +351,17 @@ pub fn free_gb() -> Option<f32> {
 
 /// Who would tell the temperatures now, if anyone. Blocks for a moment.
 pub fn temperature_source() -> Option<&'static str> {
-    temps::Reader::default().read().map(|(_, from)| from)
+    let mut r = temps::Reader::default();
+    // Plugged's own sensor takes a moment to start.
+    (0..20)
+        .find_map(|i| {
+            if i > 0 {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            let found = r.read();
+            (found.is_some() || !r.starting()).then_some(found)
+        })?
+        .map(|(_, from)| from)
 }
 
 #[cfg(test)]

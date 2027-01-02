@@ -116,6 +116,8 @@ def main() -> int:
         shutil.rmtree(layout)
     layout.mkdir(parents=True)
     shutil.copy2(REL / "plugged.exe", layout / "plugged.exe")
+    # Without plugged-sensor.exe: the Store doesn't allow drivers, or what
+    # installs them (Store Policies 10.2.4).
     # The plugged command: bin\plugged.exe, which terminals reach through the
     # application's plugged.exe app execution alias.
     (layout / "bin").mkdir()

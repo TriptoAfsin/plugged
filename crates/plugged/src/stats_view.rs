@@ -5,7 +5,7 @@
 //! what the taskbar will. DESIGN.md › Live stats.
 
 use super::*;
-use crate::monitor::{item_name, preset_name};
+use crate::monitor::{self, item_name, preset_name};
 use crate::theme::{own_colour, stats_colours, taskbar};
 use gpui::StyledImage;
 use plugged_core::ping::{
@@ -33,6 +33,18 @@ enum Field {
 type Timed = Vec<(Place, Option<u32>)>;
 type Pictures = Vec<Arc<gpui::RenderImage>>;
 
+/// Adding Plugged's own sensor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SensorStep {
+    #[default]
+    Idle,
+    /// It says what it does and waits for a yes.
+    Asking,
+    Working,
+    /// Why it didn't work: a key in the catalogs.
+    Ended(&'static str),
+}
+
 /// The pages' own state: nothing here is saved.
 pub(super) struct StatsUi {
     page: Page,
@@ -53,6 +65,7 @@ pub(super) struct StatsUi {
     /// Who tells the processor's temperature; none until it was looked for.
     source: Option<Option<&'static str>>,
     looking: bool,
+    sensor: SensorStep,
     /// The presets' pictures, for a light taskbar or not, at a scale.
     pictures: Option<((bool, i32), Pictures)>,
 }
@@ -76,6 +89,7 @@ impl StatsUi {
             places: None,
             source: None,
             looking: false,
+            sensor: SensorStep::Idle,
             pictures: None,
         }
     }
@@ -414,7 +428,7 @@ impl Main {
                         )
                     }),
             )
-            .children(self.stats_source(t))
+            .children(self.stats_source(t, cx))
             .child(heading(t, tr("stats-running")));
         let col = match self.at_login {
             Some(on) => col.child(self.stats_check(
@@ -445,22 +459,113 @@ impl Main {
         .child(help(t, tr("stats-help")))
     }
 
-    /// Where a temperature comes from, when one is chosen.
-    fn stats_source(&self, t: &Theme) -> Option<gpui::Div> {
-        if !self.stats.has(Item::CpuTemp) && !self.stats.has(Item::DriveTemp) {
+    /// Where the processor's temperature comes from, when it's chosen, and
+    /// Plugged's own sensor (F68): added after a click and a yes.
+    fn stats_source(&self, t: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if !self.stats.has(Item::CpuTemp) {
             return None;
         }
-        let (text, colour) = match self.stats_ui.source? {
-            Some(app) => (msg!("stats-source", app = app), t.faint),
-            None => (tr("stats-no-source").to_string(), t.warn),
-        };
-        Some(
+        let ui = &self.stats_ui;
+        let col = div().pt(px(8.0)).flex().flex_col().gap(px(8.0));
+        let line = |text: String, colour| {
             div()
-                .pt(px(8.0))
                 .text_size(px(11.5))
                 .text_color(colour)
-                .child(text),
+                .child(SharedString::from(text))
+        };
+        if ui.sensor == SensorStep::Working {
+            return Some(col.child(line(tr("sensor-working").into(), t.faint)));
+        }
+        let exe = monitor::sensor_exe();
+        let source = ui.source?;
+        let col = col.child(match source {
+            Some(app) => line(msg!("stats-source", app = app), t.faint),
+            None if exe.is_none() => line(tr("sensor-store").into(), t.warn),
+            None => line(tr("stats-no-source").into(), t.warn),
+        });
+        let col = match ui.sensor {
+            SensorStep::Ended(key) => col.child(line(tr(key).into(), t.warn)),
+            _ => col,
+        };
+        let Some(exe) = exe else { return Some(col) };
+        if ui.sensor == SensorStep::Asking {
+            return Some(
+                col.child(
+                    div()
+                        .p(px(12.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .rounded(px(9.0))
+                        .bg(t.well)
+                        .border_1()
+                        .border_color(t.warn)
+                        .child(tr("sensor-confirm"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.0))
+                                .child(button(t, "sensor-yes", tr("sensor-yes")).press(
+                                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        this.change_sensor(exe.clone(), true, cx)
+                                    }),
+                                ))
+                                .child(button(t, "sensor-no", tr("sensor-no")).press(cx.listener(
+                                    |this, _: &ClickEvent, _, cx| {
+                                        this.stats_ui.sensor = SensorStep::Idle;
+                                        cx.notify();
+                                    },
+                                ))),
+                        ),
+                ),
+            );
+        }
+        let ours = source == Some("Plugged");
+        let (id, label) = if ours {
+            ("sensor-remove", tr("sensor-remove"))
+        } else {
+            ("sensor-add", tr("sensor-add"))
+        };
+        Some(
+            col.child(div().flex().child(button(t, id, label).press(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    if ours {
+                        this.change_sensor(exe.clone(), false, cx);
+                    } else {
+                        this.stats_ui.sensor = SensorStep::Asking;
+                        cx.notify();
+                    }
+                },
+            )))),
         )
+    }
+
+    /// Add or remove the sensor: Windows asks for the rights.
+    fn change_sensor(&mut self, exe: std::path::PathBuf, add: bool, cx: &mut Context<Self>) {
+        use plugged_probe::sensor::{Outcome, change};
+        self.stats_ui.sensor = SensorStep::Working;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (ended, source) = cx
+                .background_executor()
+                .spawn(async move {
+                    let ended = change(&exe, add);
+                    (ended, plugged_probe::temperature_source())
+                })
+                .await;
+            let _ = this.update(cx, |m, cx| {
+                m.stats_ui.source = Some(source);
+                m.stats_ui.sensor = match ended {
+                    Outcome::Done | Outcome::Cancelled => SensorStep::Idle,
+                    Outcome::Unsupported => SensorStep::Ended("sensor-unsupported"),
+                    Outcome::Download => SensorStep::Ended("sensor-download"),
+                    Outcome::Restart => SensorStep::Ended("sensor-restart"),
+                    Outcome::Failed => SensorStep::Ended("sensor-failed"),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn stats_customise(&self, col: gpui::Div, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -521,7 +626,7 @@ impl Main {
                     .children(rest),
             )
         })
-        .children(self.stats_source(t))
+        .children(self.stats_source(t, cx))
         .when(o.has(Item::Ping), |e| e.child(self.stats_ping(t, cx)))
         .child(heading(t, tr("stats-look")))
         .child(row(

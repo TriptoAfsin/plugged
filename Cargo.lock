@@ -4235,6 +4235,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugged-sensor"
+version = "1.1.0"
+dependencies = [
+ "sha2 0.10.9",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

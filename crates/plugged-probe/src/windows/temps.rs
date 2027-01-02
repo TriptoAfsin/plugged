@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The processor's temperature for live stats (F66). On Windows only a
-//! kernel driver can read it, and Plugged has none (SPECIFICATION.md §2): it
-//! asks a monitor the user already runs. In this order:
+//! kernel driver can read it, and Plugged itself has none (SPECIFICATION.md
+//! §2): it asks another program. In this order:
 //!
+//! - Plugged's own sensor, if the user added it (sensor.rs)
 //! - Argus: its own read-only tool server (`argus.exe --mcp`), over pipes;
 //!   the user turns on its AI access first. Also knows drive temperatures.
 //! - HWiNFO: `Global\HWiNFO_SENS_SM2`, the memory it shares with other apps
@@ -11,6 +12,7 @@
 //!
 //! Shared memory is opened with `FILE_MAP_READ`, so nothing can be written.
 
+use super::sensor::{Reading, Sensor};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -43,6 +45,11 @@ const SELDOM: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Reader {
+    sensor: Option<Sensor>,
+    /// When the sensor was last looked for.
+    looked: Option<Instant>,
+    /// Readings in a row that it was still starting.
+    starting: u32,
     argus: Option<Argus>,
     /// When Argus had no answer, and how often in a row.
     failed: Option<(Instant, u32)>,
@@ -55,6 +62,30 @@ fn pause(failures: u32) -> Duration {
 impl Reader {
     /// The temperatures, and who they came from.
     pub fn read(&mut self) -> Option<(Temps, &'static str)> {
+        if self.sensor.is_none() && self.looked.is_none_or(|t| t.elapsed() > AGAIN) {
+            self.looked = Some(Instant::now());
+            self.sensor = Sensor::open();
+        }
+        match self.sensor.as_ref().map(Sensor::read) {
+            Some(Reading::Degrees(c)) => {
+                self.starting = 0;
+                let cpu = Some(c);
+                return Some((Temps { cpu, drive: None }, "Plugged"));
+            }
+            // Don't start Argus's helper for the second that takes.
+            Some(Reading::Soon) if self.starting < 5 => {
+                self.starting += 1;
+                return None;
+            }
+            // It may have been removed.
+            Some(_) => self.sensor = None,
+            None => {}
+        }
+        self.read_others()
+    }
+
+    /// From other programs only.
+    pub(super) fn read_others(&mut self) -> Option<(Temps, &'static str)> {
         if self.argus.is_none() && self.failed.is_none_or(|(t, n)| t.elapsed() > pause(n)) {
             self.argus = Argus::start();
             if self.argus.is_none() {
@@ -80,6 +111,11 @@ impl Reader {
         }
         let core_temp = view(w!("CoreTempMappingObjectEx"), core_temp).flatten()?;
         Some((core_temp, "Core Temp"))
+    }
+
+    /// Whether the last reading was none because the sensor is starting.
+    pub fn starting(&self) -> bool {
+        self.sensor.is_some() && self.starting > 0
     }
 
     fn fail(&mut self) {
@@ -262,7 +298,7 @@ fn argus(text: &str) -> Option<Temps> {
 /// Read another app's shared memory, if it's there. The bytes are copied, as
 /// the app goes on writing them.
 #[allow(unsafe_code)]
-fn view<T>(name: PCWSTR, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
+pub(super) fn view<T>(name: PCWSTR, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
     /// More than either app shares.
     const MOST: usize = 4 * 1024 * 1024;
     struct Mapping(HANDLE);
@@ -484,7 +520,7 @@ mod tests {
     #[test]
     #[ignore]
     fn asks_argus_here() {
-        let (t, from) = Reader::default().read().unwrap();
+        let (t, from) = Reader::default().read_others().unwrap();
         println!("{t:?} from {from}");
         assert!(t.cpu.is_some());
     }

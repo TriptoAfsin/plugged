@@ -116,6 +116,17 @@ pub fn problems(issues: &[plugged_core::Issue]) -> u32 {
     n.count() as u32
 }
 
+/// Plugged's temperature sensor (F68) beside this program, if this copy may
+/// add it: never the Microsoft Store's, which has no such file either.
+pub fn sensor_exe() -> Option<std::path::PathBuf> {
+    if crate::login::packaged() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let sensor = exe.with_file_name("plugged-sensor.exe");
+    sensor.is_file().then_some(sensor)
+}
+
 pub fn open_task_manager() {
     let dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     plugged_probe::desktop::open_program(&std::path::Path::new(&dir).join(r"System32\Taskmgr.exe"));

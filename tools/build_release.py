@@ -3,7 +3,8 @@
 
 Windows: the C runtime is linked in (Rust `+crt-static`), so plugged.exe
 needs no Visual C++ Redistributable. Builds the app and the console command
-(plugged-cli.exe, shipped as bin\\plugged.exe). On macOS and Linux the app
+(plugged-cli.exe, shipped as bin\\plugged.exe), and the optional temperature
+sensor (plugged-sensor.exe, never in the Store package). On macOS and Linux the app
 binary runs the commands itself, so only the app is built.
 
 Run: python tools/build_release.py [extra cargo args]
@@ -17,7 +18,7 @@ def main() -> int:
     env = dict(os.environ)
     packages = ["-p", "plugged"]
     if sys.platform == "win32":
-        packages += ["-p", "plugged-cli"]
+        packages += ["-p", "plugged-cli", "-p", "plugged-sensor"]
         flags = env.get("RUSTFLAGS", "")
         if "crt-static" not in flags:
             env["RUSTFLAGS"] = (flags + " -C target-feature=+crt-static").strip()

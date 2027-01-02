@@ -23,12 +23,12 @@ mod smbios;
 
 pub use locale::ui_languages;
 
-/// The live stats strip over the Windows taskbar (F66).
-#[cfg(windows)]
-pub use windows::strip;
 /// What Settings › Live stats asks before the strip does (F66, F67).
 #[cfg(windows)]
 pub use windows::{background::temperature_source, echo::nearest, echo::places};
+/// The live stats strip over the Windows taskbar (F66).
+#[cfg(windows)]
+pub use windows::{sensor, strip};
 
 /// The Store copy's "start when I sign in" (F61).
 #[cfg(windows)]

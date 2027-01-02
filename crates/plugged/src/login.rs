@@ -17,7 +17,7 @@ pub const TRAY_ARG: &str = "--tray";
 /// The Store's copy can't write to the Startup folder (its files are kept
 /// apart from the system's): Windows starts it from its package.
 #[cfg(windows)]
-fn packaged() -> bool {
+pub fn packaged() -> bool {
     crate::update::Channel::current() == crate::update::Channel::Store
 }
 
