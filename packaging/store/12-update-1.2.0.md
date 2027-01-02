@@ -18,6 +18,7 @@ Remove the older `.msix` files and upload both (version `1.2.0.0`):
 • Ping to your router, Cloudflare, Google or game servers, or a server of your own
 • Only the live stats: run the taskbar part by itself, in less than half the memory
 • Home page: switch between ports grouped by place and one list, with one button
+• Now in Ukrainian too
 ```
 
 ## Listing and certification
