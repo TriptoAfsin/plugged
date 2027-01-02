@@ -22,6 +22,14 @@ mod smbios;
 
 pub use locale::ui_languages;
 
+/// The live stats strip over the Windows taskbar (F66).
+#[cfg(windows)]
+pub use windows::strip;
+
+/// The Store copy's "start when I sign in" (F61).
+#[cfg(windows)]
+pub use windows::startup_task;
+
 #[cfg(target_os = "linux")]
 mod linux;
 // Also built for tests on macOS, where its parsing can be checked.

@@ -381,6 +381,9 @@ pub fn run(cmd: TrayCmd, main: &Entity<Main>, main_window: AnyWindowHandle, cx: 
     let _ = main_window.update(cx, |_, window, cx| {
         // Scan runs without bringing the window forward.
         if cmd != TrayCmd::Scan {
+            #[cfg(windows)]
+            main.update(cx, |m, _| m.bring_forward(window));
+            #[cfg(not(windows))]
             window.activate_window();
         }
         main.update(cx, |m, cx| {

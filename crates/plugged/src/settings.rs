@@ -101,6 +101,9 @@ pub struct Settings {
     /// Show virtual and software devices too (F54).
     #[serde(default)]
     pub show_hidden: bool,
+    /// Settings › Live stats (F66): the strip in the Windows taskbar.
+    #[serde(default)]
+    pub live_stats: plugged_core::stats::Options,
 }
 
 impl Default for Settings {
@@ -126,6 +129,7 @@ impl Default for Settings {
             fleet_share: false,
             notifications: true,
             show_hidden: false,
+            live_stats: Default::default(),
             quiet: false,
             quiet_from: quiet_from(),
             quiet_to: quiet_to(),

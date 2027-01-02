@@ -115,6 +115,8 @@ impl Main {
                 settings_view::Section::Appearance,
             ),
             (tr("settings-startup"), settings_view::Section::Startup),
+            #[cfg(windows)]
+            (tr("settings-live-stats"), settings_view::Section::LiveStats),
             (tr("settings-devices"), settings_view::Section::Devices),
             (tr("settings-updates"), settings_view::Section::Updates),
             (

@@ -13,6 +13,8 @@ use plugged_core::i18n::MESSAGES;
 pub(super) enum Section {
     Appearance,
     Startup,
+    #[cfg(windows)]
+    LiveStats,
     Devices,
     Notifications,
     Data,
@@ -35,9 +37,11 @@ const STEP: f32 = 34.0;
 const CLOSE_MS: u64 = 160;
 
 impl Section {
-    const TOP: [Section; 7] = [
+    const TOP: &[Section] = &[
         Section::Appearance,
         Section::Startup,
+        #[cfg(windows)]
+        Section::LiveStats,
         Section::Devices,
         Section::Notifications,
         Section::Data,
@@ -48,13 +52,19 @@ impl Section {
 
     /// Every section, rail order.
     pub(super) fn every() -> Vec<Section> {
-        Section::TOP.into_iter().chain(Section::BOTTOM).collect()
+        Section::TOP
+            .iter()
+            .copied()
+            .chain(Section::BOTTOM)
+            .collect()
     }
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Section::Appearance => tr("appearance"),
             Section::Startup => tr("startup"),
+            #[cfg(windows)]
+            Section::LiveStats => tr("live-stats"),
             Section::Devices => tr("devices"),
             Section::Notifications => tr("notifications"),
             Section::Data => tr("log-and-data"),
@@ -69,6 +79,8 @@ impl Section {
         match self {
             Section::Appearance => "sun",
             Section::Startup => "power",
+            #[cfg(windows)]
+            Section::LiveStats => "bolt",
             Section::Devices => "plug",
             Section::Notifications => "warn",
             Section::Data => "history",
@@ -490,7 +502,7 @@ impl Main {
                     .h(px(1.0))
                     .bg(t.line),
             );
-        for s in Section::TOP.into_iter().chain(Section::BOTTOM) {
+        for s in Section::every() {
             let on = s == self.settings_section;
             let badge = s == Section::Updates && self.update_pill().is_some();
             rail = rail.child(
@@ -714,6 +726,18 @@ impl Main {
                 .rounded(px(7.0))
                 .bg(t.well)
         };
+        let segment = |id: String, on: bool| {
+            div()
+                .id(SharedString::from(id))
+                .flex_none()
+                .whitespace_nowrap()
+                .px(px(9.0))
+                .py(px(2.0))
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .text_color(if on { t.text } else { t.faint })
+                .when(on, |e| e.bg(t.raised).shadow(t.elev()))
+        };
         match self.settings_section {
             Section::Startup => {
                 let Some(on) = self.at_login else {
@@ -731,18 +755,6 @@ impl Main {
                 }))
             }
             Section::Appearance => {
-                let segment = |id: String, on: bool| {
-                    div()
-                        .id(SharedString::from(id))
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .px(px(9.0))
-                        .py(px(2.0))
-                        .rounded(px(5.0))
-                        .cursor_pointer()
-                        .text_color(if on { t.text } else { t.faint })
-                        .when(on, |e| e.bg(t.raised).shadow(t.elev()))
-                };
                 let mut seg = group();
                 for (label, pref) in [
                     (tr("system"), None),
@@ -840,6 +852,123 @@ impl Main {
                         !self.panel_hidden,
                         |m, on, cx| m.set_panel_hidden(!on, cx),
                     ))
+            }
+            #[cfg(windows)]
+            Section::LiveStats => {
+                use plugged_core::stats::{Item, Options, SECONDS, SIZES};
+                type Set = fn(&mut Main, bool, &mut Context<Main>);
+                let o = &self.stats;
+                let items: [(&'static str, &'static str, Item, Set); 6] = [
+                    ("stats-up", tr("stats-upload"), Item::Upload, |m, on, cx| {
+                        m.set_stats(|o| o.set(Item::Upload, on), cx)
+                    }),
+                    (
+                        "stats-down",
+                        tr("stats-download"),
+                        Item::Download,
+                        |m, on, cx| m.set_stats(|o| o.set(Item::Download, on), cx),
+                    ),
+                    ("stats-cpu", tr("stats-cpu"), Item::Cpu, |m, on, cx| {
+                        m.set_stats(|o| o.set(Item::Cpu, on), cx)
+                    }),
+                    ("stats-mem", tr("memory"), Item::Memory, |m, on, cx| {
+                        m.set_stats(|o| o.set(Item::Memory, on), cx)
+                    }),
+                    ("stats-gpu", tr("stats-gpu"), Item::Gpu, |m, on, cx| {
+                        m.set_stats(|o| o.set(Item::Gpu, on), cx)
+                    }),
+                    (
+                        "stats-temp",
+                        tr("stats-gpu-temp"),
+                        Item::GpuTemp,
+                        |m, on, cx| m.set_stats(|o| o.set(Item::GpuTemp, on), cx),
+                    ),
+                ];
+                // Two columns, as in the strip's own pairs.
+                let pairs = items.chunks(2).map(|pair| {
+                    div().flex().gap(px(12.0)).children(
+                        pair.iter()
+                            .map(|(id, label, item, set)| {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(check(id, label, o.has(*item), *set))
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                });
+                let pairs: Vec<_> = pairs.collect();
+                // A segmented switch: each choice's label, whether it's the
+                // one now, and what the chosen one's place changes.
+                let pick = |id: &'static str,
+                            choices: Vec<(String, bool)>,
+                            set: fn(&mut Options, usize)| {
+                    let mut g = group();
+                    for (n, (label, on)) in choices.into_iter().enumerate() {
+                        g = g.child(
+                            segment(format!("{id}-{n}"), on)
+                                .press(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.set_stats(|o| set(o, n), cx)
+                                }))
+                                .child(label),
+                        );
+                    }
+                    g.into_any_element()
+                };
+                let layout = pick(
+                    "stats-rows",
+                    vec![
+                        (tr("stats-two-rows").into(), !o.one_row),
+                        (tr("stats-one-row").into(), o.one_row),
+                    ],
+                    |o, n| o.one_row = n == 1,
+                );
+                let colours = pick(
+                    "stats-colours",
+                    vec![
+                        (tr("stats-per-item").into(), !o.plain),
+                        (tr("stats-plain").into(), o.plain),
+                    ],
+                    |o, n| o.plain = n == 1,
+                );
+                let size = pick(
+                    "stats-size",
+                    [tr("stats-small"), tr("stats-medium"), tr("stats-large")]
+                        .into_iter()
+                        .zip(SIZES)
+                        .map(|(label, v)| (label.into(), o.points() == v))
+                        .collect(),
+                    |o, n| o.size = SIZES[n],
+                );
+                let every = pick(
+                    "stats-every",
+                    SECONDS
+                        .iter()
+                        .map(|v| (format!("{v} s"), o.seconds == *v))
+                        .collect(),
+                    |o, n| o.seconds = SECONDS[n],
+                );
+                let on = o.on;
+                col.child(check("stats-on", tr("stats-show"), on, |m, on, cx| {
+                    m.set_stats(|o| o.on = on, cx)
+                }))
+                .child(help(tr("stats-help")))
+                .when(on, |e| {
+                    e.child(div().h(px(1.0)).my(px(4.0)).bg(t.line))
+                        .children(pairs)
+                        .child(help(tr("stats-items-help")))
+                        .child(div().h(px(1.0)).my(px(4.0)).bg(t.line))
+                        .child(row(tr("stats-layout"), layout))
+                        .child(row(tr("stats-colours"), colours))
+                        .child(row(tr("stats-text"), size))
+                        .child(row(tr("stats-every"), every))
+                        .child(check(
+                            "stats-taskmgr",
+                            tr("stats-task-manager"),
+                            o.task_manager,
+                            |m, on, cx| m.set_stats(|o| o.task_manager = on, cx),
+                        ))
+                })
             }
             Section::Devices => col
                 .child(check(

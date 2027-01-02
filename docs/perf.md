@@ -31,4 +31,15 @@ Both sleep until a key, a resize or the system's own device notification; there'
 
 Ratatui makes the Windows command 2.0 → 2.5 MB (`plugged-cli.exe`). The static Linux command is 4.3 MB. On macOS and Linux the app holds the command too, so it grows by about as much.
 
+## 2 January 2027: live stats in the taskbar (F66)
+
+Release build, started with `--tray`, all six values, one reading a second, on the machine above with a game running. CPU is the share of one core, both programs measured over the same seconds.
+
+| | CPU, strip shown (30 s) | CPU, behind a full-screen game (15 s) | Working set | Private |
+|---|---|---|---|---|
+| Plugged 1.1.0 | 0.31 % | 0 ms | 84 MB | 171 MB |
+| TrafficMonitor (six values, one a CPU temperature, every 1.5 s) | 2.71 % | 2.3–2.6 % | 51 MB | 152 MB |
+
+The strip has its own thread and GDI drawing, so the gpui window stays asleep. Most of Plugged's memory is that window (see above), not the strip: the same strip alone, as a prototype, took 22 MB private. With live stats off there's no thread, window or reading.
+
 The patches and their off switches are described in tools/patch_gpui.py.

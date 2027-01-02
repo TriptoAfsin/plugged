@@ -91,6 +91,29 @@ impl Accent {
     }
 }
 
+/// The live stats strip's colours (F66) on a dark or a light taskbar, which
+/// follows Windows' own setting, not Plugged's theme. A colour for each item,
+/// bright on dark and deep on light, or `plain`: every label in `muted`.
+#[cfg(windows)]
+pub fn stats_colours(mode: Mode, plain: bool) -> plugged_core::stats::Colours {
+    let (mut labels, muted, value) = match mode {
+        Mode::Dark => (
+            [0xf7cd45, 0xc5ef4d, 0xb3cafd, 0xd4adfb, 0xffcede, 0xfedbcc],
+            0xa3a6ae,
+            0xffffff,
+        ),
+        Mode::Light => (
+            [0x7a5600, 0x3f6b00, 0x2456c9, 0x6b3fc8, 0xa82a5c, 0x9a4a12],
+            0x50535c,
+            0x17181c,
+        ),
+    };
+    if plain {
+        labels = [muted; 6];
+    }
+    plugged_core::stats::Colours { labels, value }
+}
+
 /// A coloured dot before a tray menu line. Native menus follow the
 /// system's theme, not Plugged's, so these are mid tones that read on both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

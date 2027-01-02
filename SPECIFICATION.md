@@ -167,11 +167,12 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | ID | Feature | Done when | Win | mac | Linux | Phase |
 |---|---|---|---|---|---|---|
 | F60 | Auto-update | Checks at most once a day: `plugged.t21.dev/latest.json`, GitHub's API and the latest-release redirect, newest answer wins (as Kitab does). Installs updates by itself, on by default: the Windows installer, the Windows portable zip, macOS and the AppImage download the new release from GitHub, check it against `SHA256SUMS.txt` and install it when Plugged quits (or Restart now); "Install updates automatically" turns that off and leaves an Install button. Scoop and Homebrew copies never replace themselves and offer their update command; the .deb, .rpm and tarball open the release page. The check can be turned off. Store and Flatpak don't check. | ✓ | ✓ | ◐ (package managers update themselves) | M1 |
-| F61 | Start at login, tray only | Off by default. When on, starts hidden in the tray. A shortcut in the Startup folder (Windows), a LaunchAgent (macOS) or an autostart file (Linux): never the registry. Flatpak and Store copies use the system's own setting. | ✓ | ✓ | ✓ | M1 |
+| F61 | Start at login, tray only | Off by default. When on, starts hidden in the tray. A shortcut in the Startup folder (Windows), a LaunchAgent (macOS) or an autostart file (Linux): never the registry. The Store copy turns on the startup task in its package, through Windows' `StartupTask` API; what the user sets in Windows' Settings › Apps › Startup wins. Flatpak uses the system's own setting. | ✓ | ✓ | ✓ | M1 |
 | F62 | Density | Dense, Compact (default), Standard. | ✓ | ✓ | ✓ | M1 |
 | F63 | Accent colour | Presets plus any hex, adjusted for contrast (as Kitab). | ✓ | ✓ | ✓ | M2 |
 | F64 | Portable build | Windows `.zip` that runs without installing and keeps settings next to the exe. | ✓ | — | ✓ (`.tar.gz`, AppImage) | M1 |
 | F65 | Translations | All UI text from Fluent catalogs; English first; a check that no string is hard-coded. | ✓ | ✓ | ✓ | M2 |
+| F66 | Live stats in the taskbar | Off by default. Upload, download, CPU, memory, and an NVIDIA card's load and temperature in a small window over the taskbar, left of the notification area; never inside Explorer's own windows. At most one reading a second; none while a full-screen app, a hidden taskbar or the lock screen covers it, and a system event (not polling) brings it back. Drawn with GDI, without graphics memory. While it's on, closing the window keeps Plugged in the tray and a second start opens that window. No CPU temperature: it takes a kernel driver (§2). | ✓ | — | — | M3 |
 
 ### Not now
 
@@ -197,6 +198,7 @@ All calls are read-only queries. No helper process, no driver.
 | Bluetooth | Device properties (battery: `DEVPKEY_Bluetooth_*` battery level where reported), radio info from `BluetoothFindFirstRadio`. |
 | Audio | MMDevice API endpoints mapped to their device nodes (format, sample rate). |
 | Motherboard, CPU and BIOS | SMBIOS types 0, 2, 4 and 7 (`GetSystemFirmwareTable`, already read for memory); cores, threads and the hybrid split from `GetLogicalProcessorInformationEx` (`RelationProcessorCore`). |
+| Live stats (F66) | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2` byte counters of connected hardware adapters, and the `nvmlDeviceGet…` functions of the NVIDIA driver's own `nvml.dll` (System32 only). |
 
 ### macOS
 

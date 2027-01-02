@@ -257,6 +257,10 @@ mod fleet_view;
 #[path = "settings_view.rs"]
 mod settings_view;
 
+#[cfg(windows)]
+#[path = "live_stats.rs"]
+mod live_stats;
+
 #[path = "palette_view.rs"]
 mod palette_view;
 
@@ -460,6 +464,14 @@ pub struct Main {
     settings_prev: settings_view::Section,
     /// Virtual and software devices shown too (Settings, F54).
     show_hidden: bool,
+    /// Settings › Live stats, and the strip they're for (F66).
+    #[cfg(windows)]
+    live_stats: live_stats::LiveStats,
+    #[cfg(windows)]
+    stats: plugged_core::stats::Options,
+    /// Closing the window hid it instead (live_stats.rs).
+    #[cfg(windows)]
+    in_tray: bool,
     /// The command palette (F52): open, what's typed, the highlighted row.
     palette_open: bool,
     palette_query: String,
@@ -814,6 +826,12 @@ impl Main {
             settings_section: start_section(),
             settings_prev: start_section(),
             show_hidden: saved.show_hidden,
+            #[cfg(windows)]
+            live_stats: live_stats::LiveStats::new(&saved.live_stats, window, cx),
+            #[cfg(windows)]
+            stats: saved.live_stats,
+            #[cfg(windows)]
+            in_tray: false,
             // PLUGGED_PALETTE=text: start with the palette open (screenshots).
             palette_open: std::env::var("PLUGGED_PALETTE").is_ok(),
             palette_query: std::env::var("PLUGGED_PALETTE").unwrap_or_default(),

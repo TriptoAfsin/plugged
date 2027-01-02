@@ -4,7 +4,8 @@
 //! own in the place the system starts apps from. Off unless turned on, and
 //! turning it off deletes the file. It starts hidden, in the tray.
 //!
-//! - Windows: `Plugged.lnk` in the user's Startup folder (no registry)
+//! - Windows: `Plugged.lnk` in the user's Startup folder (no registry); the
+//!   Store's copy has a startup task in its package instead
 //! - macOS: `~/Library/LaunchAgents/<app ID>.plist`
 //! - Linux: `~/.config/autostart/<app ID>.desktop`
 
@@ -13,9 +14,32 @@ use std::path::{Path, PathBuf};
 /// Start without showing the window.
 pub const TRAY_ARG: &str = "--tray";
 
-/// Whether this copy can offer it: the Store's and Flatpak's copies can't
-/// write there (their files are kept apart from the system's).
+/// The Store's copy can't write to the Startup folder (its files are kept
+/// apart from the system's): Windows starts it from its package.
+#[cfg(windows)]
+fn packaged() -> bool {
+    crate::update::Channel::current() == crate::update::Channel::Store
+}
+
+/// Whether Windows started the Store's copy at sign-in: it takes no `--tray`.
+pub fn started_at_sign_in() -> bool {
+    #[cfg(windows)]
+    {
+        packaged() && plugged_probe::startup_task::started_by_it()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Whether this copy can offer it: Flatpak's can't write there (its files
+/// are kept apart from the system's).
 pub fn available() -> bool {
+    #[cfg(windows)]
+    if packaged() {
+        return plugged_probe::startup_task::state().is_some();
+    }
     crate::update::Channel::current().checks() && file().is_some()
 }
 
@@ -49,11 +73,24 @@ fn program() -> Option<PathBuf> {
 }
 
 pub fn is_on() -> bool {
+    #[cfg(windows)]
+    if packaged() {
+        use plugged_probe::startup_task::{State, state};
+        return state() == Some(State::On);
+    }
     file().is_some_and(|f| f.exists())
 }
 
 /// Turn it on or off. Blocks on the disk: call it off the UI thread.
 pub fn set(on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    if packaged() {
+        use plugged_probe::startup_task::{State, set};
+        return match set(on)? {
+            State::Blocked if on => Err(plugged_core::i18n::tr("startup-blocked").into()),
+            _ => Ok(()),
+        };
+    }
     let f = file().ok_or("no startup folder")?;
     if !on {
         return match std::fs::remove_file(&f) {

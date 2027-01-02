@@ -4187,6 +4187,7 @@ dependencies = [
  "plugged-cli",
  "plugged-core",
  "plugged-probe",
+ "raw-window-handle",
  "resvg",
  "serde",
  "serde_json",

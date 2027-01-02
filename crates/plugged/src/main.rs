@@ -81,7 +81,12 @@ fn main() {
     }
     // The portable zip keeps its settings beside the exe (F64).
     plugged_core::paths::set_up_portable();
-    let hidden = std::env::args_os().any(|a| a == login::TRAY_ARG);
+    let hidden = std::env::args_os().any(|a| a == login::TRAY_ARG) || login::started_at_sign_in();
+    // It may be in the tray, with the live stats strip (F66).
+    #[cfg(windows)]
+    if plugged_probe::strip::already_running(!hidden) {
+        return;
+    }
     let mut saved = settings::load();
     saved.language = plugged_core::i18n::MESSAGES
         .set_language(saved.language.as_deref(), &plugged_probe::ui_languages())
@@ -208,6 +213,13 @@ fn main() {
             // Settings › Appearance › UI scale (DESIGN.md › UI scale).
             window.set_ui_zoom(f32::from(view.read(cx).ui_scale) / 100.0);
             window.focus(&view.read(cx).focus_handle_clone());
+            #[cfg(windows)]
+            {
+                let main = view.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    main.update(cx, |m, _| m.may_close(window))
+                });
+            }
             view
         });
         match opened {

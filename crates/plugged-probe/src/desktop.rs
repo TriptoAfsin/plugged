@@ -84,6 +84,18 @@ fn windows_reduce_motion() -> bool {
     read.is_ok() && !on.as_bool()
 }
 
+/// Hide Plugged's own window (`hwnd`), which stays open in the tray, or show
+/// it again as it was.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn set_window_shown(hwnd: isize, shown: bool) {
+    use ::windows::Win32::Foundation::HWND;
+    use ::windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNA, ShowWindowAsync};
+    let how = if shown { SW_SHOWNA } else { SW_HIDE };
+    // SAFETY: shows or hides a window, by handle; one that has gone fails.
+    let _ = unsafe { ShowWindowAsync(HWND(hwnd as *mut _), how) };
+}
+
 /// The signed-in user's Startup folder: Windows starts what's in it at
 /// sign-in, and lists it under Settings › Apps › Startup.
 #[cfg(windows)]

@@ -11,6 +11,9 @@ pub mod leftovers;
 mod net;
 pub mod process;
 mod smbios;
+pub mod startup_task;
+mod stats;
+pub mod strip;
 mod usb;
 mod wmi;
 

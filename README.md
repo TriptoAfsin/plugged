@@ -50,6 +50,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines, with an interactive screen (`plugged tui`).
 - **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Safe eject, Scan, Settings and the MCP server's status.
+- **Live stats in the taskbar** (Windows, off until you turn it on): upload, download, CPU, memory, and an NVIDIA card's load and temperature beside the clock. It hides behind full-screen games and reads nothing while hidden.
 - **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
 - **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,). Press `?` for every shortcut.
 

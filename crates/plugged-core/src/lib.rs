@@ -20,6 +20,7 @@ pub mod ports;
 pub mod query;
 pub mod report;
 pub mod speed;
+pub mod stats;
 pub mod system;
 
 pub use board::{Board, LaneSource, Placement};
