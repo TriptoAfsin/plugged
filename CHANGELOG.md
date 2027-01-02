@@ -4,6 +4,8 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-02
+
 ### Added
 - **Group ports by place, or not** (F03): a button beside Filter switches the cards between headings such as "Rear USB", new in 1.0.0, and the single list with full port names from before. Also in Settings › Appearance and Ctrl+K. Headings stay the default.
 - **Live stats: 20 presets** (F66), each shown as it will look in the taskbar: Classic, Quiet, Meters, Columns, history graphs, temperatures, batteries and more. Change one from there, or right-click the live stats to switch.

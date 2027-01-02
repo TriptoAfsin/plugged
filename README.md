@@ -92,6 +92,11 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 </p>
 <p align="center"><i>Tray menu (right-click the tray icon)</i></p>
 
+<p align="center">
+  <img src="docs/screenshots/live-stats.png" width="900" alt="Live stats in the Windows taskbar: the Classic preset with its details above it, and eight more of the 20 presets: Colour Values, Meters, Columns, Colour Columns, Quiet, Just Bars, Network, and Classic + Bluetooth">
+</p>
+<p align="center"><i>Live stats in the taskbar (Windows): nine of the 20 presets</i></p>
+
 ## Safe by design
 
 Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. One optional part is different: to show the **CPU temperature on Windows**, you can add Plugged's sensor, a small service with the PawnIO driver (signed by Microsoft). It asks first, needs administrator rights once, only reads that temperature, and isn't in the Microsoft Store version. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
@@ -283,7 +288,7 @@ If something doesn't build or run on your system, [open an issue](https://github
 
 ## Privacy
 
-No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices), for the ping in live stats if you add it, and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
+No telemetry, no accounts, nothing uploaded. Plugged goes online for the daily update check (turn it off in Settings › Updates; it sends nothing about you or your devices), for the ping in live stats if you add it, to download the temperature sensor's driver if you add that, and when you click Search online or a link, and searches never include serial numbers, drive labels or user names. Details in the [Privacy Policy](PRIVACY.md); terms of use in [TERMS.md](TERMS.md).
 
 ## For contributors
 

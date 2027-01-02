@@ -67,7 +67,8 @@ What one value costs, each second unless it says otherwise (`costs` in `windows/
 | NVIDIA load | 0.0223 % |
 | NVIDIA temperature, memory | 0.0001 % each |
 | Disk activity | 0.0051 % |
-| CPU and drive temperature, without the helper | 0.0062 % |
+| CPU and drive temperature, in Plugged itself | 0.0062 % |
+| The optional temperature sensor (its own service, 1.5 MB private memory) | 0.04 % |
 | Bluetooth, once a minute | 0.0022 % |
 | Free space (once a minute), ping (every 5 s) | too little to measure |
 

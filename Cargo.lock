@@ -4176,7 +4176,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugged"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "plugged-core",
  "plugged-probe",
@@ -4209,7 +4209,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "fluent-bundle",
  "fluent-langneg",
@@ -4221,7 +4221,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-probe"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "core-foundation 0.10.0",
  "core-foundation-sys",
@@ -4236,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "plugged-sensor"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "sha2 0.10.9",
  "windows 0.61.3",
