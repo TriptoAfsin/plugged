@@ -41,8 +41,9 @@ Plugged is a **viewer**. It reads. It never changes the system (section 3).
 | `plugged-theme` | Colour tokens, density, accent maths, the icon set. The only place colours are written. |
 | `plugged` | The GPUI app: main window, tray popover, settings. |
 | `plugged-cli` | The `plugged` command. Uses `plugged-core` and `plugged-probe`, no GPUI. |
+| `plugged-sensor` | Windows, optional (F68): the CPU temperature service and its set-up. |
 
-- No web view, no Electron, no background service, no kernel driver.
+- No web view, no Electron, no background service, no kernel driver, unless the user adds the temperature sensor (F68).
 - Probing runs on a background thread; the UI thread only renders.
 
 ### Performance budgets
@@ -68,6 +69,8 @@ Plugged **only reads**. It must never:
 - reset, power-cycle or re-enumerate a port, hub or device;
 - write to a disk, or send a disk any command except read-only identify, health (SMART / NVMe log page) and performance queries;
 - ask for administrator rights at start. If a read needs them (some SMART reads), Plugged shows "Needs administrator rights" for that value and moves on. It does not elevate itself or ask in a loop.
+
+**The one exception** is the temperature sensor (F68, Windows, never in the Microsoft Store version): a separate program that the user adds on purpose, and that installs a driver and a service to read the CPU temperature. Plugged itself stays without rights and without a driver.
 
 **The one action:** **Safe eject** for removable drives. It calls the OS's own eject (Windows `CM_Request_Device_Eject`, macOS DiskArbitration unmount + eject, Linux UDisks2 `PowerOff` after `Unmount`). That is the same thing the system tray, Finder and file managers do. If the OS refuses (files open), Plugged shows the OS's reason and does nothing else.
 
@@ -172,7 +175,8 @@ Each feature has an ID used in issues and commits. Phase: **M1** first Windows r
 | F63 | Accent colour | Presets plus any hex, adjusted for contrast (as Kitab). | ✓ | ✓ | ✓ | M2 |
 | F64 | Portable build | Windows `.zip` that runs without installing and keeps settings next to the exe. | ✓ | — | ✓ (`.tar.gz`, AppImage) | M1 |
 | F65 | Translations | All UI text from Fluent catalogs; English first; a check that no string is hard-coded. | ✓ | ✓ | ✓ | M2 |
-| F66 | Live stats in the taskbar | Off by default. Network, CPU, memory, disk, an NVIDIA card's load, temperature and memory, Bluetooth devices with their battery, free space, issues, a device just connected and a ping (F67), from 20 presets or chosen one by one, in a small window over the taskbar, left of the notification area; never inside Explorer's own windows. At most one reading a second; none while a full-screen app, a hidden taskbar or the lock screen covers it, and a system event (not polling) brings it back. Drawn with GDI, without graphics memory. While it's on, closing the window keeps Plugged in the tray and a second start opens that window. CPU and drive temperature only from a monitor the user already runs (Argus, HWiNFO, Core Temp): reading it takes a kernel driver (§2), and Plugged has none. "Only the live stats" runs the strip without the window, tray icon or history. | ✓ | — | — | M3 |
+| F66 | Live stats in the taskbar | Off by default. Network, CPU, memory, disk, an NVIDIA card's load, temperature and memory, Bluetooth devices with their battery, free space, issues, a device just connected and a ping (F67), from 20 presets or chosen one by one, in a small window over the taskbar, left of the notification area; never inside Explorer's own windows. At most one reading a second; none while a full-screen app, a hidden taskbar or the lock screen covers it, and a system event (not polling) brings it back. Drawn with GDI, without graphics memory. While it's on, closing the window keeps Plugged in the tray and a second start opens that window. CPU temperature from Plugged's own sensor (F68), else from a monitor the user already runs (Argus, HWiNFO, Core Temp): reading it takes a kernel driver (§2). Drive temperature from Windows, for SSDs inside the computer. "Only the live stats" runs the strip without the window, tray icon or history. | ✓ | — | — | M3 |
+| F68 | Temperature sensor | Off until the user adds it in Settings › Live stats, with administrator rights asked by Windows. Adds the PawnIO driver (Microsoft-signed, a fixed version checked by SHA-256, downloaded from its author) if it isn't there, and a service that reads the package temperature of Intel and AMD (17h–1Ah) processors when asked, at most five times a second, and ends after a minute without. Users signed in can start it and ask "read now", nothing else. Removed in Settings, with Plugged's uninstaller, or under Installed apps; the driver has its own entry there. Not in the Microsoft Store version. | ✓ (x64) | — | — | M3 |
 | F67 | Connection check | Off until the user adds Ping to the live stats. One ICMP echo at a time to a server from a fixed list, a place from Valve's public list, the router, or the user's own address, every 2 to 60 s, only while the strip can be seen; once a minute after five without an answer. An own address must be a plain name or address, not this computer or a reserved range (also after the name is looked up), is asked at most every 5 s, and only after the user confirms it. | ✓ | — | — | M3 |
 
 ### Not now
@@ -183,7 +187,7 @@ Deferred from the checklist; revisit after M3: USB error counters, What woke my 
 
 Status: Windows has everything below; Linux and macOS read USB, PCIe, storage, displays, memory, the CPU and the firmware, and watch for changes; both also list Bluetooth devices. Problem codes and free ports are Windows-only for now.
 
-All calls are read-only queries. No helper process, no driver.
+All calls are read-only queries. No helper process, no driver (the optional sensor, F68, is apart).
 
 ### Windows
 
@@ -199,7 +203,7 @@ All calls are read-only queries. No helper process, no driver.
 | Bluetooth | Device properties (battery: `DEVPKEY_Bluetooth_*` battery level where reported), radio info from `BluetoothFindFirstRadio`. |
 | Audio | MMDevice API endpoints mapped to their device nodes (format, sample rate). |
 | Motherboard, CPU and BIOS | SMBIOS types 0, 2, 4 and 7 (`GetSystemFirmwareTable`, already read for memory); cores, threads and the hybrid split from `GetLogicalProcessorInformationEx` (`RelationProcessorCore`). |
-| Live stats (F66) | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2` once a minute to find the connected hardware adapters and `GetIfEntry2` for their byte counters, a PDH counter for disk activity, `GetDiskFreeSpaceExW`, CfgMgr32 properties for Bluetooth, and the `nvmlDeviceGet…` functions of the NVIDIA driver's own `nvml.dll` (System32 only). Temperatures: Argus's own read-only tool server (`argus.exe --mcp`, from Program Files), else the memory HWiNFO or Core Temp shares, opened with `FILE_MAP_READ`. |
+| Live stats (F66) | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2` once a minute to find the connected hardware adapters and `GetIfEntry2` for their byte counters, a PDH counter for disk activity, `GetDiskFreeSpaceExW`, CfgMgr32 properties for Bluetooth, and the `nvmlDeviceGet…` functions of the NVIDIA driver's own `nvml.dll` (System32 only). Drive temperature: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceTemperatureProperty`, on a handle without access rights. CPU temperature: the sensor's shared memory (F68), else Argus's own read-only tool server (`argus.exe --mcp`, from Program Files), else the memory HWiNFO or Core Temp shares, opened with `FILE_MAP_READ`. |
 | Connection check (F67) | `IcmpSendEcho` and `Icmp6SendEcho2`; Valve's list with Windows' own `curl.exe`. Neither needs rights or opens a port. |
 
 ### macOS

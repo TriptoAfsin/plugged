@@ -7,6 +7,7 @@ Once Plugged is accepted: Free code signing provided by [SignPath.io](https://ab
 ## What will be signed
 
 - `plugged.exe`, in the installer and in the portable zip
+- `plugged-sensor.exe`, the optional temperature sensor, in both
 - the Windows installer, `Plugged_<version>_x64_setup.exe`
 
 Windows will show **SignPath Foundation** as the publisher of these files. Only files built from this repository's source by its [release workflow](.github/workflows/release.yml) on GitHub Actions will be signed, never a build from someone's own computer.
@@ -30,7 +31,7 @@ Plugged has no telemetry and no accounts. It goes online by itself only to check
 ## Uninstalling
 
 - **Installer:** Windows Settings › Apps › Installed apps › Plugged › Uninstall.
-- **Portable zip:** quit Plugged and delete its folder.
+- **Portable zip:** quit Plugged and delete its folder. If you added the temperature sensor, remove it first in Settings › Live stats, or later under Installed apps.
 - **Scoop:** `scoop uninstall plugged`
 - **Install script:** run it again with `-Uninstall`, as shown in the [README](README.md#install).
 

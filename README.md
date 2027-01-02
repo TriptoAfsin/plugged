@@ -50,7 +50,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 - **Safe eject** for drives, **notifications** for dropouts and new problems, **rename** devices, **export** a Markdown, JSON or CSV report, and a find box that understands `bus:usb is:slow speed:<5g`.
 - **The `plugged` command**: the same data in a terminal, for scripts, cron and headless machines, with an interactive screen (`plugged tui`).
 - **Tray icon** with a dot while there are problems. Click it to open the window; right-click for a menu with the issues, recently connected devices, Safe eject, Scan, Settings and the MCP server's status.
-- **Live stats in the taskbar** (Windows, off until you turn it on): network, CPU, memory, disk, an NVIDIA card, Bluetooth batteries, free space and ping beside the clock, from 20 presets or your own mix. CPU temperature too, if Argus, HWiNFO or Core Temp runs. It can run without the rest of Plugged, hides behind full-screen games and reads nothing while hidden.
+- **Live stats in the taskbar** (Windows, off until you turn it on): network, CPU, memory, disk, an NVIDIA card, Bluetooth batteries, free space and ping beside the clock, from 20 presets or your own mix. CPU temperature too, with Plugged's own sensor if you add it, or from Argus, HWiNFO or Core Temp. It can run without the rest of Plugged, hides behind full-screen games and reads nothing while hidden.
 - **For AI agents**: `plugged mcp`, a read-only MCP server you turn on in Settings › AI agents, and a skill file for agents that use a shell.
 - **Command palette** (Ctrl+K), a **tree view** of controller › port › device, **Back and Forward** (Alt+← and Alt+→, or the mouse's side buttons), six **accent colours**, and **Settings** (Ctrl+,). Press `?` for every shortcut.
 
@@ -94,7 +94,7 @@ Device Manager lists your hardware but never tells you that your 10 Gbps SSD is 
 
 ## Safe by design
 
-Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
+Plugged **only reads**. It never installs, updates or disables drivers, never changes power, USB or PCIe settings, never resets ports or devices, and never writes to a disk. Drive health is read with read-only queries. The one action it can take is **Safe eject**, through your operating system's own eject, the same as the system tray. Anything riskier opens Device Manager (or its macOS and Linux equivalents) so you do it there on purpose. One optional part is different: to show the **CPU temperature on Windows**, you can add Plugged's sensor, a small service with the PawnIO driver (signed by Microsoft). It asks first, needs administrator rights once, only reads that temperature, and isn't in the Microsoft Store version. Details: [SPECIFICATION.md §3](SPECIFICATION.md#3-safety-plugged-never-harms-the-computer).
 
 ## Features
 
@@ -108,7 +108,7 @@ The full list, with what "done" means for each feature and per-system support, i
 
 ## Fast and light
 
-Event-driven, no polling, no web view, no background service. Measured on Windows (details in [docs/perf.md](docs/perf.md)): about 0 % CPU when idle, window open or minimised, and 75 to 120 MB of memory with the window open, most of it the graphics driver.
+Event-driven, no polling, no web view, no background service (unless you add the temperature sensor). Measured on Windows (details in [docs/perf.md](docs/perf.md)): about 0 % CPU when idle, window open or minimised, and 75 to 120 MB of memory with the window open, most of it the graphics driver.
 
 ## Install
 

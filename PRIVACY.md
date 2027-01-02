@@ -49,7 +49,7 @@ Delete the files and Plugged forgets. Reports and the `plugged report` command w
 
 ## 4. When Plugged goes online
 
-Plugged makes two kinds of network connection of its own: the update check, and the ping in live stats if you add it, both below. Otherwise it only hands a web address to your browser when you click one of these:
+Plugged makes these network connections of its own: the update check, the ping in live stats if you add it, and one download if you add the temperature sensor, all below. Otherwise it only hands a web address to your browser when you click one of these:
 
 - **Search online**: opens a search for the selected device's model and hardware ID on the engine you choose (Google, DuckDuckGo, Bing or devicehunt.com). The query never contains serial numbers, drive labels or user names.
 - **About → GitHub repository, Report an issue, Releases, Privacy, Terms, Download**: opens the project's pages on GitHub.
@@ -60,7 +60,7 @@ Once your browser opens those sites, their own privacy policies apply, not this 
 
 **Ping in the live stats (Windows), off until you add it.** If you add Ping to the live stats in the taskbar, Plugged sends a small ICMP echo request (an ordinary ping) to the server you choose and to your own router, every 2 to 60 seconds as you set, and only while the live stats can be seen. The servers are public ones (Cloudflare, Google, Quad9, OpenDNS, AdGuard), Epic Games', Blizzard's and Valve's, Amazon's data centres (also used for Valorant), or an address you type and confirm. For Counter-Strike 2, Dota 2 and Deadlock, Plugged first reads Valve's public list of servers (`api.steampowered.com`), and when you open that list in Settings it pings each place once to sort them. The requests carry nothing about you or your devices; the server you ping, and Valve, see your IP address, as with any connection. Remove Ping from the live stats to stop it. The Microsoft Store version has it too.
 
-**Temperatures (Windows)** come from Argus, HWiNFO or Core Temp on your own computer, if you run one. Nothing is sent anywhere.
+**Temperature sensor (Windows), only if you add it.** If the PawnIO driver isn't on your computer yet, adding the sensor downloads its installer once from its author's releases on GitHub (`github.com/namazso/PawnIO.Setup`); GitHub sees your IP address. The Microsoft Store version never does this. Temperatures, whether from the sensor, Argus, HWiNFO or Core Temp, stay on your computer.
 
 ## 5. Stores and package managers
 
@@ -80,7 +80,7 @@ Because we hold no personal data about you, there is nothing for us to access, c
 
 ## 9. Security
 
-Plugged has no network service, makes no connection other than the update check, downloading an update it found and the ping you add yourself, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, [send it privately on GitHub](https://github.com/TriptoAfsin/plugged/security/advisories/new); [SECURITY.md](SECURITY.md) says what to include.
+Plugged has no network service, makes no connection other than the update check, downloading an update it found the ping you add yourself and the sensor's driver if you add it, and stores only the settings file above. Its source code is public, so anyone can check what it does. To report a security problem, [send it privately on GitHub](https://github.com/TriptoAfsin/plugged/security/advisories/new); [SECURITY.md](SECURITY.md) says what to include.
 
 ## 10. Changes
 
