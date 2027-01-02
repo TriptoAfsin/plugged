@@ -145,6 +145,8 @@ struct Smc {
     size: u32,
     kind: u32,
     attributes: u8,
+    /// C pads the "key info" struct these three are in.
+    pad: [u8; 3],
     result: u8,
     status: u8,
     command: u8,
