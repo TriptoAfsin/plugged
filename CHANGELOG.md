@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- Ukrainian localization for the full desktop interface, including Ukrainian plural forms.
+
 ## [1.0.1] - 2027-01-01
 
 ### Fixed
