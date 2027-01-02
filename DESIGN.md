@@ -125,6 +125,7 @@ Settings › Appearance › UI scale: 90, **100** (default), 110, 125, 140 or 15
 
 - **Title bar:** connection tabs only (All, then each bus with devices), quiet text with a mono count; the active tab is `raised` + `elev`. Tabs that don't fit go in **More ▾**. While a view is open, the connection tab it opened from stays lit.
 - **Find row:** find box, Filter, a hairline, then the **views**: Issues, Log, Leftovers (Windows), Fleet. A view replaces the device list in place; the open one is `raised` + `elev` with a ×. Back to the devices: ×, Esc, the lit connection tab, or Back. Leftovers shows no count (it isn't known until read). As the row narrows: the Ctrl+F hint goes, then the Details label, then views move into a **⋯** menu (`raised` while the open view is in it). Filter never shrinks.
+- **Group ports** switch: a 28 px icon button (`back-panel`) after Filter, over the cards only; `sel_bg` with an `accent` icon while ports are under headings, `raised` with a `faint` one while they're a single list.
 - **Details** toggle (Ctrl+D): `raised` + `elev` while the panel shows. The panel hides on Leftovers and Fleet.
 - **Back / Forward** (Alt+← / Alt+→, ⌘[ / ⌘] on macOS, mouse side buttons) step through the tabs and views visited.
 - **KPI strip:** five across while each tile gets 175 px, else three per row, then two.

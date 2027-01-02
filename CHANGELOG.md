@@ -4,6 +4,9 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+### Added
+- **Group ports by place, or not** (F03): a button beside Filter switches the cards between headings such as "Rear USB", new in 1.0.0, and the single list with full port names from before. Also in Settings › Appearance and Ctrl+K. Headings stay the default.
+
 ## [1.1.0] - 2027-01-02
 
 ### Added

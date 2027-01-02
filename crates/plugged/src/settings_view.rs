@@ -407,6 +407,15 @@ impl Main {
         cx.notify();
     }
 
+    /// Ports under a heading for each place, or one list (F03).
+    pub(super) fn set_group_ports(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.group_ports = on;
+        cx.background_executor()
+            .spawn(async move { crate::settings::change(|s| s.group_ports = on) })
+            .detach();
+        cx.notify();
+    }
+
     fn set_quiet(&mut self, quiet: (bool, u16, u16), cx: &mut Context<Self>) {
         self.quiet = quiet;
         cx.background_executor()
@@ -846,6 +855,13 @@ impl Main {
                     .child(help(tr("density-help")))
                     .child(row(tr("animations"), anim.into_any_element()))
                     .child(help(tr("animations-help")))
+                    .child(check(
+                        "set-group-ports",
+                        tr("group-ports"),
+                        self.group_ports,
+                        |m, on, cx| m.set_group_ports(on, cx),
+                    ))
+                    .child(help(tr("group-ports-help")))
                     .child(check(
                         "set-panel",
                         tr("settings-panel"),

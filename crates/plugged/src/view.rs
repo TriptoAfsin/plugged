@@ -464,6 +464,8 @@ pub struct Main {
     settings_prev: settings_view::Section,
     /// Virtual and software devices shown too (Settings, F54).
     show_hidden: bool,
+    /// The cards' USB ports under a heading for each place (F03).
+    group_ports: bool,
     /// Settings › Live stats, and the strip they're for (F66).
     #[cfg(windows)]
     live_stats: live_stats::LiveStats,
@@ -826,6 +828,7 @@ impl Main {
             settings_section: start_section(),
             settings_prev: start_section(),
             show_hidden: saved.show_hidden,
+            group_ports: saved.group_ports,
             #[cfg(windows)]
             live_stats: live_stats::LiveStats::new(&saved.live_stats, window, cx),
             #[cfg(windows)]
@@ -2929,7 +2932,12 @@ impl Main {
                 .px(px(14.0))
                 .pt(px(12.0))
                 .pb(px(12.0));
-            for group in state::grouped(snap, cards) {
+            let groups = if self.group_ports {
+                state::grouped(snap, cards)
+            } else {
+                state::ungrouped(cards)
+            };
+            for group in groups {
                 if let Some(h) = group.heading {
                     page = page.child(place_heading(t, h, self.list_w - 28.0).pt(px(4.0)));
                 }
@@ -3273,7 +3281,8 @@ impl Main {
             .iter()
             .map(|f| text_w(f.label(), 12.0, false) + 48.0)
             .sum();
-        let fixed = 28.0 + 240.0 + 110.0 + filters_w + 5.0 * 12.0;
+        let group_w = if self.shows_cards() { 36.0 } else { 0.0 };
+        let fixed = 28.0 + 240.0 + 110.0 + group_w + filters_w + 5.0 * 12.0;
         let all_views = self.views_w();
         let roomy = self.list_w >= fixed + all_views + 90.0 + 60.0;
         let details_label = self.list_w >= fixed + all_views + 90.0;
@@ -3632,6 +3641,44 @@ impl Main {
         .detach();
     }
 
+    /// Whether the cards are what's listed now.
+    fn shows_cards(&self) -> bool {
+        self.view == ViewMode::Cards
+            && matches!(self.tab, Tab::All | Tab::Bus(_))
+            && !self.filters.contains(&Filter::Free)
+    }
+
+    /// Beside Filter, over the cards only: ports under headings or one list.
+    fn group_switch(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.group_ports;
+        div()
+            .id("group-ports")
+            .flex_none()
+            .size(px(28.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(8.0))
+            .cursor_pointer()
+            .border_1()
+            .border_color(t.line)
+            .when(on, |e| e.bg(t.sel_bg))
+            .when(!on, |e| e.bg(t.raised).hover(|e| e.bg(t.row_hover)))
+            .tooltip(tip(
+                t,
+                tr(if on {
+                    "ungroup-ports-tip"
+                } else {
+                    "group-ports-tip"
+                }),
+            ))
+            .press(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.set_group_ports(!this.group_ports, cx)
+            }))
+            .child(ico("back-panel", 14.0, if on { t.accent } else { t.faint }))
+            .into_any_element()
+    }
+
     /// The filter chips: connection, then state, then Clear when any is on.
     fn chips(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let n = self.filters.len();
@@ -3841,6 +3888,7 @@ impl Main {
                         .with_priority(1),
                 )
             }))
+            .when(self.shows_cards(), |e| e.child(self.group_switch(t, cx)))
             .child(active)
             .into_any_element()
     }
