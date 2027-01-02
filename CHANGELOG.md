@@ -4,6 +4,15 @@ All notable changes to Plugged. Dates are UTC.
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-02
+
+### Added
+- **Live stats in the Windows taskbar** (F66): upload, download, CPU, memory, and an NVIDIA card's load and temperature, beside the clock. Off until you turn it on in Settings › Live stats, where you choose the values, one or two rows, colours, text size and how often they update. It hides behind full-screen games and reads nothing while hidden. A double click opens Task Manager; a right click opens its settings. CPU temperature isn't offered: on Windows, reading it takes a driver.
+- **Start when I sign in, for the Microsoft Store version** (F61): the switch in Settings › Startup works there too. It was only in the other downloads.
+
+### Changed
+- While live stats are on, closing the window keeps Plugged in the tray, and starting Plugged again opens that window. Quit from the tray menu. With live stats off, closing the window quits, as before.
+
 ## [1.0.1] - 2027-01-01
 
 ### Fixed
