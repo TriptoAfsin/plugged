@@ -20,8 +20,6 @@ Remove the older `.msix` files and upload both (version `1.1.0.0`):
 
 ## Notes for certification
 
-Paste [06-certification-notes.md](06-certification-notes.md), and add:
-
-> New in 1.1.0: the package declares a startup task (windows.startupTask), off by default. It starts Plugged in the tray at sign-in only after the user turns on Settings › Startup › Start when I sign in. Settings › Live stats (off by default) shows a small window of Plugged's own over the taskbar with network, CPU, memory and GPU readings from documented, read-only Windows APIs; it does not modify the taskbar or Explorer.
+Paste [06-certification-notes.md](06-certification-notes.md) again: it changed in this version (the startup task and the taskbar window).
 
 If 0.9.9 or later was never submitted, start with the line in [07-update-0.9.9.md](07-update-0.9.9.md#notes-for-certification) about the native Arm64 package.
