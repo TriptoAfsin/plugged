@@ -260,6 +260,7 @@ pub fn label(key: &str) -> &str {
         "Efficiency cores" => tr("efficiency-cores"),
         "Threads" => tr("threads"),
         "Base clock" => tr("base-clock"),
+        "Temperature" => tr("temperature"),
         "Max clock" => tr("max-clock"),
         "Clock speed" => tr("clock-speed"),
         "L1 cache" => tr("cache-l1"),

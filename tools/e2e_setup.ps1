@@ -14,7 +14,7 @@ $app = "$env:ProgramFiles\Plugged"
 $tmp = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetRandomFileName())
 $src = "$tmp\src"
 New-Item -ItemType Directory "$src\bin", "$tmp\old" | Out-Null
-'plugged.exe', 'bin\plugged.exe', 'README.md' | ForEach-Object { Set-Content "$src\$_" 'stand-in' }
+'plugged.exe', 'plugged-sensor.exe', 'bin\plugged.exe', 'README.md' | ForEach-Object { Set-Content "$src\$_" 'stand-in' }
 
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }

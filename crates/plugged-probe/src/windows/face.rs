@@ -102,12 +102,12 @@ impl Face<'_> {
         }
     }
 
-    /// Between a label and its value: a colon is enough by itself.
+    /// Between a label and its value.
     fn after(&self, label: &str) -> i32 {
-        if label.is_empty() || label.ends_with(':') {
+        if label.is_empty() {
             0
         } else {
-            self.px(5.0) as i32
+            self.px(6.0) as i32
         }
     }
 
@@ -122,16 +122,17 @@ impl Face<'_> {
             c.width(Font::Text, &o.widest(e.item))
                 .max(c.width(Font::Text, &o.text(e.item, self.sample)))
         };
-        let w = rows
-            .iter()
-            .map(|e| label_w(c, e) + widest(c, e))
-            .max()
-            .unwrap_or(0);
+        // Values start below each other, whatever their labels' lengths.
+        let most = |f: &dyn Fn(&Entry) -> i32| rows.iter().map(|e| f(e)).max().unwrap_or(0);
+        let labels = most(&|e| label_w(c, e));
+        let w = labels + most(&|e| widest(c, e));
         // Large text on a low taskbar: rows move closer, never outside it.
         let n = rows.len().max(if o.one_row { 1 } else { 2 }) as i32;
-        let line = c.line(Font::Text).min(self.height / n);
+        let full = c.line(Font::Text);
+        // A little closer than lines of prose: the two read as a pair.
+        let line = (full * 9 / 10).min(self.height / n);
         // A lone value sits in the first row's place, as its neighbours do.
-        let top = (self.height - n * line) / 2;
+        let top = ((self.height - (n - 1) * line - full) / 2).max(0);
         for (i, e) in rows.iter().enumerate() {
             let y = top + i as i32 * line;
             c.text(Font::Text, x, y, e.label(), self.label_colour(e));
@@ -139,7 +140,7 @@ impl Face<'_> {
             let at = if o.right {
                 x + w - c.width(Font::Text, &value)
             } else {
-                x + label_w(c, e)
+                x + labels
             };
             let colour = match self.sample.problems {
                 Some(n) if n > 0 && e.item == Item::Problems => self.colours.low,

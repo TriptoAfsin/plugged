@@ -117,7 +117,7 @@ function Test-PluggedDir([string]$path, [string]$current) {
 
     # desktop.ini and Thumbs.db are Windows' own; data.part is Plugged's
     # half-finished copy of the settings.
-    $files = @('plugged.exe', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'NOTICE.txt', 'desktop.ini', 'Thumbs.db')
+    $files = @('plugged.exe', 'plugged-sensor.exe', 'README.md', 'CHANGELOG.md', 'LICENSE.txt', 'NOTICE.txt', 'desktop.ini', 'Thumbs.db')
     $folders = @('bin', 'data', 'data.part')
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $exe = $null

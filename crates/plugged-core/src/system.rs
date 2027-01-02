@@ -30,6 +30,9 @@ pub struct Cpu {
     /// Why there's no clock speed, when the system never gives one
     /// ("Not reported by macOS").
     pub clock_note: Option<String>,
+    /// °C when it was scanned, where the system tells it without a driver.
+    #[serde(default)]
+    pub temperature_c: Option<i32>,
 }
 
 /// The firmware the machine booted from.
@@ -181,6 +184,9 @@ pub fn add_system(snap: &mut Snapshot, cpu: Option<&Cpu>, fw: Option<&Firmware>)
             && let Some(n) = &c.clock_note
         {
             x.push(("Clock speed".into(), n.clone()));
+        }
+        if let Some(t) = c.temperature_c {
+            x.push(("Temperature".into(), format!("{t} °C")));
         }
         for (label, kb) in [
             ("L1 cache", c.l1_kb),
